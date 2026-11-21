@@ -49,6 +49,9 @@ email sender, reverse proxy, systemd, environment variables).
 2. Reorder rows with ▲/▼ or by dragging, or add your own files: PDFs, Word,
    Markdown, images, spreadsheets and more.
 3. Click **Merge Files** and download your merged, numbered PDF.
+4. Follow the walkthrough that opens on a first visit, or start it with
+   **Take the walkthrough** in the intro or **Walkthrough** at the foot of
+   any page: nine steps show each tool and the API.
 
 Then try the **Packet Builder** at http://localhost:5010/packet: add files of
 any kind, click **All pages** to see every page, drag pages between files, add

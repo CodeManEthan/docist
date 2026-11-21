@@ -23,8 +23,8 @@ function topLevelNames(source) {
     return [...source.matchAll(re)].map((m) => m[1] || m[2]);
 }
 
-test('the head lists the three fetch wrappers', () => {
-    assert.deepEqual(headScripts(), ['csrf.js', 'upload-limit.js', 'usage.js']);
+test('the head lists the three fetch wrappers, then the walkthrough', () => {
+    assert.deepEqual(headScripts(), ['csrf.js', 'upload-limit.js', 'usage.js', 'walkthrough.js']);
 });
 
 test('no two head scripts declare the same top-level name', () => {
@@ -42,4 +42,19 @@ test('no two head scripts declare the same top-level name', () => {
         }
     }
     assert.deepEqual(clashes, []);
+});
+
+// walkthrough.js shares the global scope with the head scripts and with each
+// page's own scripts, and runs before the deferred packet.js, so it declares
+// one name only and no other static script may declare that name.
+test('walkthrough.js declares one global name that no other static script declares', () => {
+    const dir = path.join(ROOT, 'static');
+    const own = topLevelNames(fs.readFileSync(path.join(dir, 'walkthrough.js'), 'utf8'));
+    assert.deepEqual(own, ['DocistWalkthrough']);
+    const others = fs.readdirSync(dir).filter((f) => f.endsWith('.js') && f !== 'walkthrough.js');
+    assert.ok(others.length > 5);
+    for (const file of others) {
+        const names = topLevelNames(fs.readFileSync(path.join(dir, file), 'utf8'));
+        assert.ok(!names.includes('DocistWalkthrough'), file);
+    }
 });

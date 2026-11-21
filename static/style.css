@@ -1558,3 +1558,152 @@ body .login-form input[type="text"] {
     .file-item > .file-size { grid-area: size; align-self: start; font-size: 0.85em; }
     .file-item > .file-actions { grid-area: actions; }
 }
+
+/* ---- Walkthrough: the strip's start button, the panel and the ring ---- */
+/* The strip's buttons sit in a row and wrap flush left on a phone. */
+.intro-strip .intro-btn {
+    margin-right: 6px;
+}
+
+/* Sets no display, so the button's hidden attribute still hides it. */
+.intro-btn-quiet {
+    border-color: var(--line);
+    color: var(--ink-soft);
+    font-weight: 500;
+}
+
+/* Non-modal, no backdrop. z-index 30 keeps it under the nav (50), the
+   Packet Builder's bulk bar (40), menus (60), the toast (70) and dialogs.
+   --walkthrough-lift (set by the script on /packet) is the height of the
+   sticky Build bar it must stay above. */
+.walkthrough-panel {
+    position: fixed;
+    right: 20px;
+    bottom: calc(20px + var(--walkthrough-lift, 0px));
+    z-index: 30;
+    width: min(360px, calc(100vw - 40px));
+    padding: 16px 18px;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+    color: var(--ink-soft);
+    font-family: var(--font);
+    font-size: 0.92rem;
+    line-height: 1.5;
+    text-align: left;
+    animation: walkthrough-in 0.18s ease-out;
+}
+
+.walkthrough-panel[hidden] {
+    display: none;
+}
+
+@keyframes walkthrough-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
+
+.walkthrough-count {
+    color: var(--faint);
+    font-size: 0.8em;
+    font-weight: 600;
+}
+
+.walkthrough-title {
+    margin: 2px 0 6px;
+    color: var(--ink);
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.walkthrough-title:focus {
+    outline: none;
+}
+
+.walkthrough-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.walkthrough-btn {
+    font: inherit;
+    font-weight: 600;
+    padding: 8px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.walkthrough-btn:hover:not(:disabled) {
+    background: var(--tint-strong);
+}
+
+.walkthrough-btn:disabled {
+    color: var(--faint);
+    border-color: var(--line);
+    cursor: default;
+}
+
+.walkthrough-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+.walkthrough-primary:hover:not(:disabled) {
+    background: #ff705f;
+}
+
+.walkthrough-quiet {
+    border-color: var(--line);
+    color: var(--muted);
+    font-size: 0.88em;
+    font-weight: 500;
+}
+
+.walkthrough-ring,
+.walkthrough-ring:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 4px;
+}
+
+/* Read by screen readers, not shown. */
+.walkthrough-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* A phone, upright or sideways: a bottom sheet that scrolls on its own. */
+@media (max-width: 520px), (max-height: 500px) {
+    .walkthrough-panel {
+        left: 10px;
+        right: 10px;
+        bottom: calc(10px + var(--walkthrough-lift, 0px));
+        width: auto;
+        max-height: 45vh;
+        overflow-y: auto;
+        padding: 14px;
+    }
+
+    .walkthrough-btn {
+        min-height: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .walkthrough-panel {
+        animation: none;
+    }
+}

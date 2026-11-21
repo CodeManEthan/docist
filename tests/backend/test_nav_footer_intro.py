@@ -13,7 +13,7 @@ from pypdf import PdfReader
 import app as flask_app_module
 from models import EmailToken, User, db
 
-NAV_RE = re.compile(r'<nav class="tool-nav">(.*?)</nav>', re.S)
+NAV_RE = re.compile(r'<nav class="tool-nav"[^>]*>(.*?)</nav>', re.S)
 FOOTER_RE = re.compile(r'<footer class="site-footer">(.*?)</footer>', re.S)
 
 # The eight tool pages and the nav link each marks active.
@@ -79,7 +79,7 @@ def test_every_page_has_the_footer_links(every_page):
         footers = FOOTER_RE.findall(body)
         assert len(footers) == 1, page
         footer = footers[0]
-        assert footer.startswith("Docist by Ethan · "), page
+        assert footer.startswith("Docist by Ethan · <a href="), page
         assert '<a href="https://github.com/CodeManEthan/docist">Source on GitHub</a>' in footer, page
         assert '<a href="https://codemanethan.github.io">Portfolio</a>' in footer, page
 
@@ -114,7 +114,8 @@ def test_index_has_the_intro_strip_and_sample_button(client):
     assert body.index('class="intro-strip"') < body.index("<h1>")
     assert ("Docist merges, converts, OCRs, stamps and protects documents in your "
             "browser: seven tools and a REST API.") in strip
-    assert '<button type="button" class="intro-btn" id="sampleBtn">Try with sample files</button>' in strip
+    assert re.search(r'<button type="button" class="intro-btn" id="sampleBtn"[^>]*>Try with sample files</button>',
+                     strip)
     # Only / has the strip.
     assert 'class="intro-strip"' not in client.get("/convert").get_data(as_text=True)
 
@@ -141,7 +142,7 @@ def test_strip_limit_is_the_anonymous_limit_the_nav_shows(client, monkeypatch):
     monkeypatch.setitem(app.config, "LIMIT_ANON", 4)
     body = client.get("/").get_data(as_text=True)
     assert "No account needed: 4 operations a day" in body
-    assert '<span class="nav-usage">4 of 4 left today</span>' in body
+    assert re.search(r'<span class="nav-usage"[^>]*>4 of 4 left today</span>', body)
 
 
 @pytest.mark.parametrize("name, magic", [

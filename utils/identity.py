@@ -69,7 +69,10 @@ def load_identity():
     if request.endpoint == 'static':
         return None
 
-    if request.blueprint == 'api':
+    # The /api docs page is an ordinary page: it reads the browser session like
+    # every other page, so its nav shows who is signed in. Only the /api/v1
+    # endpoints identify callers by API key.
+    if request.blueprint == 'api' and request.endpoint != 'api.api_docs':
         header = request.headers.get('Authorization')
         if header is not None:
             key = ApiKey.lookup(_bearer_token(header))

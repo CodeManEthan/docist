@@ -6,8 +6,9 @@ which static/csrf.js copies into an ``X-CSRF-Token`` header on same-origin
 fetch() calls. The header is read first, so a fetch upload is never parsed
 just to find the token.
 
-Exempt: the ``api`` blueprint (it never authenticates from the cookie, so
-there is nothing to forge) and ``healthz``. ``CSRF_ENABLED`` switches the
+Exempt: the ``api`` blueprint and ``healthz``. The ``/api/v1`` endpoints
+never authenticate from the cookie, so there is nothing to forge; the
+``/api`` docs page reads the cookie but answers GET only. ``CSRF_ENABLED`` switches the
 check off for tests.
 """
 import hmac

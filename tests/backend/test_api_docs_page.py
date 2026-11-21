@@ -22,7 +22,7 @@ def text(fragment):
 
 
 def first_paragraph(body):
-    match = re.search(r'<p class="subtitle">(.*?)</p>', body, re.S)
+    match = re.search(r'<p class="subtitle"[^>]*>(.*?)</p>', body, re.S)
     assert match, "no first paragraph"
     return text(match.group(1))
 
@@ -119,7 +119,7 @@ def test_keyed_only_server(client, config):
     body = page(client)
     first = first_paragraph(body)
     assert "every POST needs an API key" in first
-    assert 'href="/account"' in re.search(r'<p class="subtitle">(.*?)</p>', body, re.S).group(1)
+    assert 'href="/account"' in re.search(r'<p class="subtitle"[^>]*>(.*?)</p>', body, re.S).group(1)
     assert "guest limit" not in first and "keyless" not in first
     errors = text(section(body, "errors"))
     assert "API key required. Create one at /account." in errors

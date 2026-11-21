@@ -43,6 +43,7 @@ fires without 30 rapid submits.
 6. `06-api.md` — REST API via curl, every `/api/v1` endpoint (20 checks)
 7. `07-auth-hardening.md` — accounts, daily limits, API keys, owner-bound downloads, CSRF, throttles (16 checks)
 8. `08-packet.md` — Packet Builder at /packet: drag, touch, keyboard, screen reader, card states, drafts, sections, contents, page numbers (15 checks)
+9. `09-walkthrough.md` — the guided walkthrough: auto-open, steps across pages, end and dismiss, start links, phone width (10 checks)
 
 Roughly 2–2.5 hours for a full pass.
 
@@ -51,6 +52,7 @@ per feature. Run it after small changes; run everything before a release.
 
 ## Tips
 
+- The walkthrough opens by itself on `/` the first time in each browser; press "Don't show again" once and it stays out of the way for the other checklists.
 - Results land in `output/` and are pruned after 24 h; re-running the
   same operation on the same file yields a `_1`-suffixed second result.
 - Where a checklist quotes an error message, expect that exact text —
