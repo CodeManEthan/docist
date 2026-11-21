@@ -293,3 +293,13 @@ test('the template check reads the nav, account and footer partials', () => {
     assert.ok(source.includes('class="nav-usage"'));
     assert.ok(source.includes('class="site-footer"'));
 });
+
+test('footLift: clears the Build bar wherever it sits in the window', () => {
+    const bar = (top, height) => ({ top, bottom: top + height, height });
+    assert.equal(W.footLift(bar(830, 70), 900), 70);     // stuck to the bottom
+    assert.equal(W.footLift(bar(624, 70), 900), 276);    // higher up on a short page
+    assert.equal(W.footLift(bar(950, 70), 900), 0);      // below the window
+    assert.equal(W.footLift(bar(-100, 70), 900), 0);     // scrolled past
+    assert.equal(W.footLift(bar(500, 0), 900), 0);       // not shown
+    assert.equal(W.footLift(null, 900), 0);
+});

@@ -206,6 +206,14 @@ const DocistWalkthrough = (function () {
         return null;
     }
 
+    // How far to lift the panel to clear a bar whose box is `box` in a window
+    // `view` px tall: from the bar's top edge to the foot of the window, or 0
+    // when the bar is out of sight.
+    function footLift(box, view) {
+        if (!box || box.height <= 0 || box.bottom <= 0 || box.top >= view) return 0;
+        return Math.max(0, view - box.top);
+    }
+
     // ============================ Browser wiring ==========================
 
     function install(win) {
@@ -315,21 +323,24 @@ const DocistWalkthrough = (function () {
         }
 
         function scrollTo(el) {
+            // Clear of a sticky nav, and far enough down that the ring shows.
             const nav = doc.querySelector('nav.tool-nav');
-            if (nav && win.getComputedStyle(nav).position === 'sticky') {
-                el.style.scrollMarginTop = (nav.offsetHeight + 12) + 'px';
-            }
+            const sticky = nav && win.getComputedStyle(nav).position === 'sticky';
+            el.style.scrollMarginTop = ((sticky ? nav.offsetHeight : 0) + 12) + 'px';
             el.scrollIntoView({
                 block: media(SHEET_QUERY) ? 'start' : 'center',
                 behavior: media('(prefers-reduced-motion: reduce)') ? 'auto' : 'smooth',
             });
         }
 
-        // On /packet the panel sits above the sticky Build bar.
+        // On /packet the panel sits above the sticky Build bar: lifted by the
+        // distance from the bar's top edge to the foot of the window, which is
+        // the bar's height once it sticks and more while a short page leaves
+        // it higher up.
         function lift() {
             if (!panel) return;
             const foot = doc.querySelector('.pk-footer');
-            const h = foot && current !== null ? foot.getBoundingClientRect().height : 0;
+            const h = foot && current !== null ? footLift(foot.getBoundingClientRect(), win.innerHeight) : 0;
             panel.style.setProperty('--walkthrough-lift', Math.round(h) + 'px');
         }
 
@@ -337,13 +348,20 @@ const DocistWalkthrough = (function () {
             unwatch();
             const foot = doc.querySelector('.pk-footer');
             if (foot && typeof win.ResizeObserver === 'function') {
+                // The bar's own size, and the page around it, which moves the
+                // bar when files are added or removed.
                 footWatch = new win.ResizeObserver(lift);
                 footWatch.observe(foot);
+                if (foot.parentElement) footWatch.observe(foot.parentElement);
             }
             if (n === 4 && typeof win.MutationObserver === 'function') {
                 const swap = [doc.getElementById('pkEmpty'), doc.getElementById('pkWork')].filter(Boolean);
                 if (swap.length) {
-                    swapWatch = new win.MutationObserver(() => { if (current === 4) ring(4); });
+                    swapWatch = new win.MutationObserver(() => {
+                        if (current !== 4) return;
+                        ring(4);
+                        lift();
+                    });
                     swap.forEach((el) => swapWatch.observe(el, { attributes: true, attributeFilter: ['hidden'] }));
                 }
             }
@@ -496,6 +514,7 @@ const DocistWalkthrough = (function () {
         });
 
         win.addEventListener('resize', lift);
+        win.addEventListener('scroll', lift, { passive: true });
 
         if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', onLoad);
         else onLoad();
@@ -527,6 +546,7 @@ const DocistWalkthrough = (function () {
         removeKey,
         storageWorks,
         firstWithBox,
+        footLift,
     };
 }());
 
