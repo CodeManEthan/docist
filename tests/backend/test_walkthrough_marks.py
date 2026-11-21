@@ -158,8 +158,7 @@ def test_guest_with_no_limit_has_sign_in_marked_and_no_counter(client, monkeypat
 
 
 def test_signed_in_has_account_marked(signed_in):
-    # The nav partial is shared; /api itself reads no session (below).
-    body = _get(signed_in, "/")
+    body = _get(signed_in, "/api")
     assert '<a href="/account" data-walkthrough="account">Account</a>' in body
     assert '<a href="/login"' not in body
 
@@ -174,13 +173,8 @@ def test_nav_says_signed_out_to_a_guest(every_page):
         assert attrs[0] == f' data-signed-in="{expected}"', page
 
 
-# /api is served by the API blueprint, which identifies callers by API key
-# only, so its nav renders as a guest's even with a signed-in session.
-SESSION_PAGES = tuple(p for p in TOOL_PAGES if p != "/api")
-
-
 def test_nav_says_signed_in_on_every_tool_page_with_a_session(signed_in):
-    for path in SESSION_PAGES:
+    for path in TOOL_PAGES:
         attrs = NAV_OPEN_RE.findall(_get(signed_in, path))
         assert attrs == [' data-signed-in="1"'], path
 
