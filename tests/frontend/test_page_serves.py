@@ -110,7 +110,7 @@ def test_static_usage_js_served(client):
 
 def test_usage_js_text_matches_the_nav(client):
     # The script writes the same words the template renders.
-    nav = re.search(r'<span class="nav-usage">([^<]*)</span>',
+    nav = re.search(r'<span class="nav-usage"[^>]*>([^<]*)</span>',
                     client.get("/").get_data(as_text=True))
     assert nav, "an anonymous visitor has a daily limit"
     assert re.fullmatch(r"\d+ of \d+ left today", nav.group(1))
@@ -148,7 +148,7 @@ def test_packet_static_assets_served(client):
 
 
 TEMPLATES = os.path.join(PROJECT_ROOT, "templates")
-NAV_RE = re.compile(r'<nav class="tool-nav">(.*?)</nav>', re.S)
+NAV_RE = re.compile(r'<nav class="tool-nav"[^>]*>(.*?)</nav>', re.S)
 NAV_PAGES = ("/", "/packet", "/convert", "/pages", "/print", "/export",
              "/security", "/api", "/login", "/signup", "/forgot")
 

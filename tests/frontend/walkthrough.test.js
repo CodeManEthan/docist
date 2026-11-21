@@ -258,3 +258,38 @@ test('firstWithBox: the first element whose box is not empty', () => {
     assert.equal(W.firstWithBox([box(0, 10, 'a'), box(10, 0, 'b')]), null);
     assert.equal(W.firstWithBox([]), null);
 });
+
+// ---- Every key is marked in its page's template ----
+
+const fs = require('node:fs');
+
+const TEMPLATES = path.join(__dirname, '..', '..', 'templates');
+const PAGE_TEMPLATE = {
+    '/': 'index.html', '/packet': 'packet.html', '/convert': 'convert.html',
+    '/pages': 'pages.html', '/security': 'security.html', '/api': 'api.html',
+};
+
+// A template with every partial it includes, recursively.
+function templateSource(name, seen = new Set()) {
+    if (seen.has(name)) return '';
+    seen.add(name);
+    const src = fs.readFileSync(path.join(TEMPLATES, name), 'utf8');
+    const parts = [...src.matchAll(/\{%-?\s*include\s+["']([^"']+)["']/g)].map((m) => m[1]);
+    return src + parts.map((p) => templateSource(p, seen)).join('');
+}
+
+test('every step key is marked in its page template or the partials it includes', () => {
+    for (const step of W.STEPS) {
+        const source = templateSource(PAGE_TEMPLATE[step.path]);
+        for (const key of [step.key, step.altKey].filter(Boolean)) {
+            assert.ok(source.includes(`data-walkthrough="${key}"`), `${step.path}: ${key}`);
+        }
+    }
+});
+
+test('the template check reads the nav, account and footer partials', () => {
+    const source = templateSource('api.html');
+    assert.ok(source.includes('class="tool-nav"'));
+    assert.ok(source.includes('class="nav-usage"'));
+    assert.ok(source.includes('class="site-footer"'));
+});
