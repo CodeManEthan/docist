@@ -302,4 +302,8 @@ test('footLift: clears the Build bar wherever it sits in the window', () => {
     assert.equal(W.footLift(bar(-100, 70), 900), 0);     // scrolled past
     assert.equal(W.footLift(bar(500, 0), 900), 0);       // not shown
     assert.equal(W.footLift(null, 900), 0);
+    // A short window (a phone held sideways) keeps the step's target in view.
+    assert.equal(W.footLift(bar(320, 70), 390), 0);
+    assert.equal(W.footLift(bar(430, 70), 500), 0);
+    assert.equal(W.footLift(bar(431, 70), 501), 70);
 });

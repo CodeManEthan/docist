@@ -206,10 +206,15 @@ const DocistWalkthrough = (function () {
         return null;
     }
 
+    // A window this short (a phone held sideways) has no room for the panel,
+    // the Build bar and the step's target at once; the target wins there.
+    const SHORT_VIEW = 500;
+
     // How far to lift the panel to clear a bar whose box is `box` in a window
     // `view` px tall: from the bar's top edge to the foot of the window, or 0
-    // when the bar is out of sight.
+    // when the bar is out of sight or the window is short.
     function footLift(box, view) {
+        if (view <= SHORT_VIEW) return 0;
         if (!box || box.height <= 0 || box.bottom <= 0 || box.top >= view) return 0;
         return Math.max(0, view - box.top);
     }
@@ -481,6 +486,9 @@ const DocistWalkthrough = (function () {
             if (path !== '/') return;
             doc.querySelectorAll('[data-walkthrough-start]').forEach((el) => {
                 el.addEventListener('click', (e) => {
+                    // A modified or middle click on the footer link keeps its
+                    // usual meaning (a new tab or window).
+                    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                     e.preventDefault();
                     start(el.id === 'walkthroughBtn' ? el : null);
                 });
@@ -516,8 +524,10 @@ const DocistWalkthrough = (function () {
         win.addEventListener('resize', lift);
         win.addEventListener('scroll', lift, { passive: true });
 
-        if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', onLoad);
-        else onLoad();
+        // Deferred scripts run before DOMContentLoaded and before the page's
+        // own deferred scripts (packet.js), so wait for it.
+        if (doc.readyState === 'complete') onLoad();
+        else doc.addEventListener('DOMContentLoaded', onLoad);
     }
 
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
