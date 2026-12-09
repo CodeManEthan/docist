@@ -44,7 +44,7 @@ salt by default). The plain password is never stored or logged.
 
 **Retention.** Until the account is deleted: by the user from the Account
 page (`routes/account.py:141`), or by the operator with
-`flask delete-user EMAIL` (`app.py`, `delete_user`). Both run the same code
+`flask delete-user EMAIL` (`app.py:546-585`). Both run the same code
 (`utils/account_deletion.py`); see [Deleting an account](#deleting-an-account).
 The cleanup of old rows (see [Deleting old rows](#deleting-old-rows)) never
 deletes a `users` row. No env var controls how long a user row is kept.
@@ -62,7 +62,7 @@ that holds it, and nothing about the session is stored on the server.
 
 **How long.** A sign-in makes the session permanent
 (`utils/identity.py:110`), and `PERMANENT_SESSION_LIFETIME` is 30 days
-(`app.py:229`). A guest session (CSRF token, owner id) lasts until the
+(`app.py:261`). A guest session (CSRF token, owner id) lasts until the
 browser closes. Changing the password, "sign out everywhere" and a password
 reset bump `session_epoch`, which invalidates every earlier session
 (`models.py:90-92`, `routes/account.py:69-97`). A new account starts at a
@@ -72,7 +72,7 @@ removes the row the session check reads, which ends every session at once.
 The 30 days are fixed in code; no env var.
 
 **Secret key.** `DOCIST_SECRET_KEY`, or a key persisted in
-`instance/secret_key` (`app.py:215-222`). Not personal data, but it keys the
+`instance/secret_key` (`app.py:247-254`). Not personal data, but it keys the
 IP hashes, owner tags and session signatures below; rotating it signs everyone
 out and unlinks every stored IP hash from the address it came from.
 
@@ -120,7 +120,7 @@ old rows" below). Deleting an account also deletes its `u:<user id>` rows at
 once; `ip:` rows hold no user id, so they are left to this cleanup. Only today's row is ever read, by the daily limit and the
 usage line on `/account` and in the nav (`utils/metering.py`), so deleting
 older rows changes no limit or page. (The daily limits themselves are `DOCIST_LIMIT_ANON`,
-`DOCIST_LIMIT_FREE` and `DOCIST_LIMIT_PAID`, `app.py:239-241`.)
+`DOCIST_LIMIT_FREE` and `DOCIST_LIMIT_PAID`, `app.py:271-273`.)
 
 ## Deleting old rows
 
@@ -130,7 +130,8 @@ the limit, `email_tokens` rows used or expired more than the limit ago, and
 rows, active keys, live tokens or `billing_subscriptions` rows; those go
 only when the account is deleted. The cleanup and account deletion are
 both conditional DELETEs, so whichever runs first removes a row and the
-other finds nothing to do. The limit is `DOCIST_DATA_RETENTION_DAYS`
+other finds nothing to do, and they delete the three tables in the same
+order (`DELETE_ORDER` in `utils/retention.py`), so they can't deadlock. The limit is `DOCIST_DATA_RETENTION_DAYS`
 (default 90; `0` turns it off, and the three tables then keep their rows
 forever). It runs at most once an hour per worker on the next request
 (`RetentionJanitor` in `utils/cleanup.py`, called beside the output and
@@ -141,7 +142,7 @@ runs it by hand and prints the counts; `--dry-run` only counts.
 ## Raw IPs and email addresses in memory (throttles)
 
 **What.** The per-IP POST rate limiter keys on the raw client IP
-(`app.py:356-358`, `utils/ratelimit.py:17`). The sign-in, sign-up, resend and
+(`app.py:403-405`, `utils/ratelimit.py:17`). The sign-in, sign-up, resend and
 forgot-password throttles key on the raw IP and, for sign-in and
 forgot-password, on the normalized email address (`routes/auth.py:51-58`,
 used at `routes/auth.py:246`, `293`, `356`, `372`).
@@ -151,7 +152,7 @@ database.
 
 **How long.** A key's timestamps are dropped once they leave the window
 (`utils/ratelimit.py:19-23`): `DOCIST_RATE_WINDOW` seconds for the POST
-limiter (default 60, `app.py:231`), 15 minutes or 1 hour for the auth
+limiter (default 60, `app.py:263`), 15 minutes or 1 hour for the auth
 throttles (fixed in `routes/auth.py:53-58`). But a key whose window has
 passed is only removed from the dictionary once the limiter holds more than
 1024 keys (`utils/ratelimit.py:34-39`), so on a quiet instance an IP or email
@@ -172,7 +173,7 @@ temp directory for the length of one LibreOffice call
 `with` block exits. A worker killed mid-request can leave its directory behind
 in the system temp directory; Docist does not sweep that. No env var.
 
-`uploads/` (`app.py:207`, `210`) is created at start but no current route
+`uploads/` (`app.py:239`, `242`) is created at start but no current route
 writes to it.
 
 ## Results: `output/`
@@ -185,12 +186,12 @@ example `…_report-merged.pdf` (`utils/naming.py:22-34`, used e.g. at
 (`routes/merge.py:134-150`). API calls write nothing here: the file streams
 back from the request's temp directory (`routes/api.py:1-13`).
 
-**Where.** `OUTPUT_FOLDER` = `output/` (`app.py:208`).
+**Where.** `OUTPUT_FOLDER` = `output/` (`app.py:240`).
 
 **How long.** Files older than `DOCIST_OUTPUT_MAX_AGE_MINUTES` (default 1440,
-i.e. 24 hours; `app.py:233`) are deleted by the output janitor
-(`utils/cleanup.py:10-34`, `app.py:349`). The janitor runs at most every 5
-minutes and only when a request arrives (`app.py:380-383`), so a file can
+i.e. 24 hours; `app.py:265`) are deleted by the output janitor
+(`utils/cleanup.py:10-34`, `app.py:396`). The janitor runs at most every 5
+minutes and only when a request arrives (`app.py:427-430`), so a file can
 outlive the limit until the next request after it.
 
 ## Packet Builder staging: `staging/`
@@ -205,13 +206,13 @@ only the PDF made from it. `.ledger.json` repeats the owner, key, type and
 size per subject (`utils/staging.py:670-674`). Lane files are named by a hash
 of the subject (`utils/staging.py:203-204`, `631`).
 
-**Where.** `STAGING_FOLDER` = `staging/` (`app.py:209`).
+**Where.** `STAGING_FOLDER` = `staging/` (`app.py:241`).
 
 **How long.** An entry is dead `DOCIST_STAGING_TTL_MINUTES` after a tab last
 renewed it (default 120) or `DOCIST_STAGING_MAX_HOURS` after it was added
-(default 24), whichever comes first (`app.py:234-235`,
+(default 24), whichever comes first (`app.py:266-267`,
 `utils/staging.py:267-277`). The staging janitor deletes dead entries at most
-every 5 minutes, on the next request (`app.py:350`, `382`;
+every 5 minutes, on the next request (`app.py:397`, `429`;
 `utils/staging.py:572-595`). Lane files untouched for a day and temp
 directories older than an hour are removed by the same sweep
 (`utils/staging.py:79-80`).
@@ -252,7 +253,7 @@ reset email. Each carries the recipient's address and a link with a live,
 single-use token (`routes/auth.py:181-216`).
 
 Deleting an account sends one last email to the address, saying the account
-and its data were deleted (`utils/account_deletion.py:134-157`).
+and its data were deleted (`utils/account_deletion.py:139-162`).
 
 **Where it goes**, by `DOCIST_EMAIL_BACKEND` (`utils/mailer.py:41-42`):
 
@@ -302,7 +303,7 @@ user id sent to Polar.
 A signed-in user deletes their account at the bottom of `/account`, by typing
 their password again (`routes/account.py:141-170`); wrong passwords count
 against the sign-in throttles. The operator runs the same code with
-`flask delete-user EMAIL` (`app.py:458-497`). The code is
+`flask delete-user EMAIL` (`app.py:546-585`). The code is
 `utils/account_deletion.py`:
 
 1. **Subscription first.** If the user's `billing_subscriptions` row is not
@@ -311,9 +312,9 @@ against the sign-in throttles. The operator runs the same code with
    Polar id, or Polar can't be reached or refuses, nothing is deleted
    (`utils/account_deletion.py:57-76`). The operator command can override
    this with `--skip-billing`.
-2. **One transaction** deletes the rows (`utils/account_deletion.py:79-99`).
+2. **One transaction** deletes the rows (`utils/account_deletion.py:79-104`).
 3. **Files** are removed after the commit, best effort
-   (`utils/account_deletion.py:102-115`).
+   (`utils/account_deletion.py:107-120`).
 4. The user is signed out, sent to the home page, and sent the email above.
 
 Item by item, against this document:
