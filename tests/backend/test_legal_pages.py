@@ -1,0 +1,181 @@
+"""/privacy and /terms: served, in the footer, and filled from the app config.
+
+Every retention time, limit and the contact address on these pages comes from
+the config at render time, so these tests change the config and read the
+page, rather than matching the defaults.
+"""
+import re
+from datetime import timedelta
+
+import pytest
+
+import app as flask_app_module
+from routes.legal import PLACEHOLDER
+
+PAGES = ("/privacy", "/terms")
+FOOTER_RE = re.compile(r'<footer class="site-footer">(.*?)</footer>', re.S)
+
+
+@pytest.fixture
+def config(monkeypatch):
+    """Set app config keys for one test; monkeypatch restores them."""
+    app = flask_app_module.app
+
+    def _set(**values):
+        for key, value in values.items():
+            monkeypatch.setitem(app.config, key, value)
+    return _set
+
+
+def _body(client, path):
+    resp = client.get(path)
+    assert resp.status_code == 200, path
+    assert resp.mimetype == "text/html"
+    return resp.get_data(as_text=True)
+
+
+def _retention(body, name):
+    found = re.findall(r'<span data-retention="%s">([^<]*)</span>' % name, body)
+    assert found, name
+    return found
+
+
+# --- served, linked ----------------------------------------------------------
+
+@pytest.mark.parametrize("path", PAGES)
+def test_page_serves_with_nav_and_footer(client, path):
+    body = _body(client, path)
+    assert body.count('<nav class="tool-nav"') == 1
+    assert len(FOOTER_RE.findall(body)) == 1
+
+
+def test_footer_links_both_pages_on_every_page(client):
+    for path in ("/", "/convert", "/login", "/privacy", "/terms"):
+        footer = FOOTER_RE.findall(_body(client, path))[0]
+        assert '<a href="/privacy">Privacy</a>' in footer, path
+        assert '<a href="/terms">Terms</a>' in footer, path
+
+
+def test_pages_link_each_other(client):
+    assert '<a href="/terms">terms</a>' in _body(client, "/privacy")
+    assert '<a href="/privacy">privacy page</a>' in _body(client, "/terms")
+
+
+def test_pages_need_no_account_and_cost_nothing(client, metered):
+    for path in PAGES:
+        resp = client.get(path)
+        assert resp.status_code == 200
+        assert "X-Docist-Usage-Limit" not in resp.headers
+
+
+# --- the contact address ------------------------------------------------------
+
+@pytest.mark.parametrize("path", PAGES)
+def test_unset_contact_shows_a_visible_placeholder(client, config, path):
+    config(CONTACT_EMAIL="")
+    body = _body(client, path)
+    assert ('<span class="legal-placeholder" data-placeholder="contact">%s</span>'
+            % PLACEHOLDER) in body
+    assert "DOCIST_CONTACT_EMAIL" in PLACEHOLDER
+    assert "mailto:" not in body
+
+
+@pytest.mark.parametrize("path", PAGES)
+def test_set_contact_is_a_mailto_link(client, config, path):
+    config(CONTACT_EMAIL="privacy@docist.example")
+    body = _body(client, path)
+    assert ('<a href="mailto:privacy@docist.example" class="legal-contact">'
+            'privacy@docist.example</a>') in body
+    assert "legal-placeholder" not in body
+
+
+def test_contact_is_escaped(client, config):
+    config(CONTACT_EMAIL='a"><script>x</script>@x.io')
+    body = _body(client, "/privacy")
+    assert "<script>x</script>" not in body
+    assert "&lt;script&gt;" in body
+
+
+def test_contact_env_var_is_read_at_start():
+    # app.py reads DOCIST_CONTACT_EMAIL into CONTACT_EMAIL once, stripped; the
+    # pages then only read the config.
+    import inspect
+    source = inspect.getsource(flask_app_module)
+    assert ("app.config['CONTACT_EMAIL'] = "
+            "os.environ.get('DOCIST_CONTACT_EMAIL', '').strip()") in source
+
+
+# --- retention and limits come from the config --------------------------------
+
+def test_privacy_retention_follows_config(client, config):
+    config(OUTPUT_MAX_AGE=90 * 60, STAGING_TTL_MINUTES=45, STAGING_MAX_HOURS=6)
+    body = _body(client, "/privacy")
+    assert _retention(body, "results") == ["1 hour"]
+    assert _retention(body, "staging-ttl") == ["45 minutes"]
+    assert _retention(body, "staging-max") == ["6 hours"]
+    assert _retention(body, "drafts") == ["6 hours"]
+
+    config(OUTPUT_MAX_AGE=3 * 3600)
+    assert _retention(_body(client, "/privacy"), "results") == ["3 hours"]
+
+
+def test_privacy_defaults_match_app_defaults(client):
+    # Without overrides the page states the app's own defaults.
+    app = flask_app_module.app
+    body = _body(client, "/privacy")
+    assert _retention(body, "results") == [flask_app_module.kept_for(app.config["OUTPUT_MAX_AGE"])]
+
+
+def test_privacy_session_and_rate_window_follow_config(client, config):
+    config(PERMANENT_SESSION_LIFETIME=timedelta(days=7), RATE_LIMIT_WINDOW=90,
+           LIMIT_ANON=17)
+    body = _body(client, "/privacy")
+    assert "signed cookie in your browser that lasts 7 days" in body
+    assert "between 90 seconds and an hour" in body
+    assert "Guests get 17 operations a day." in body
+
+
+def test_terms_limits_and_retention_follow_config(client, config):
+    config(LIMIT_ANON=12, LIMIT_FREE=77, LIMIT_PAID=0, OUTPUT_MAX_AGE=30 * 60,
+           MAX_CONTENT_LENGTH=20 * 1024 * 1024, MAX_CONTENT_LENGTH_PAID=60 * 1024 * 1024,
+           RATE_LIMIT_REQUESTS=9, RATE_LIMIT_WINDOW=40)
+    body = _body(client, "/terms")
+    assert "Guests and unverified accounts: 12 operations a day." in body
+    assert "Verified free accounts: 77 a day." in body
+    assert "Other plans: no daily limit." in body
+    assert _retention(body, "results") == ["30 minutes"]
+    assert "Uploads up to 20 MB per request (60 MB for PDFs" in body
+    assert "At most 9 submissions per 40 seconds" in body
+
+    config(LIMIT_PAID=500, MAX_CONTENT_LENGTH_PAID=20 * 1024 * 1024)
+    body = _body(client, "/terms")
+    assert "Other plans: 500 a day." in body
+    assert "Uploads up to 20 MB per request." in body
+
+
+@pytest.mark.parametrize("backend, phrase", [
+    ("console", "including your address and the link, are written to the server"),
+    ("smtp", "outgoing mail server set up by the operator"),
+    ("resend", "sent through Resend"),
+])
+def test_privacy_names_the_configured_email_backend(client, monkeypatch, backend, phrase):
+    monkeypatch.setenv("DOCIST_EMAIL_BACKEND", backend)
+    body = _body(client, "/privacy")
+    assert phrase in body
+
+
+# --- the required notices ------------------------------------------------------
+
+def test_terms_is_marked_draft_at_the_top(client):
+    body = _body(client, "/terms")
+    container = body[body.index('<div class="container">'):]
+    first = re.search(r"<(p|h1)\b[^>]*>(.*?)</\1>", container, re.S)
+    assert first.group(2) == "Draft, not yet in effect."
+    assert "<title>Docist &mdash; Terms (draft)</title>" in body
+
+
+@pytest.mark.parametrize("path", PAGES)
+def test_teacher_note_on_both_pages(client, path):
+    body = _body(client, path)
+    assert "no FERPA agreement and no district data-privacy agreement" in body
+    assert "Keep student records out of it" in body

@@ -69,6 +69,7 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_OUTPUT_MAX_AGE_MINUTES` | `1440` | Results in `output/` older than this are pruned automatically (check runs at most every 5 minutes, piggybacked on requests). |
 | `DOCIST_STAGING_TTL_MINUTES` | `120` | A file staged in the Packet Builder is deleted this long after its last use. An open Packet Builder tab keeps renewing the files it holds. |
 | `DOCIST_STAGING_MAX_HOURS` | `24` | A staged file is deleted this long after it was added, however often it is renewed. |
+| `DOCIST_CONTACT_EMAIL` | *(unset)* | The address `/privacy` and `/terms` give for questions and data-deletion requests. Unset, both pages show a visible placeholder instead. `docs/DATA.md` lists everything the pages summarize. |
 | `DOCIST_COMMIT` | *(unset)* | The deployed commit. `/healthz` reports its first 12 characters as `commit`; when it is unset, Railway's `RAILWAY_GIT_COMMIT_SHA` is used, and with neither `commit` is `null`. Set it where the platform doesn't, e.g. `DOCIST_COMMIT=$(git rev-parse HEAD)` when you start the server. |
 | `POLAR_ACCESS_TOKEN` | *(unset)* | Polar organization access token, **sandbox** (scopes `checkouts:write`, `customer_sessions:write`). Checkout is off until this, `POLAR_PRODUCT_ID` and `POLAR_WEBHOOK_SECRET` are all set. See [Billing (Polar sandbox)](#billing-polar-sandbox). |
 | `POLAR_PRODUCT_ID` | *(unset)* | The id of the one paid product: $4, recurring monthly. |
