@@ -30,8 +30,6 @@ local development):
                                    (the drawn figure); see routes/landing.py
     DOCIST_MAKER                   the landing page's maker line (a visible
                                    placeholder when unset)
-    DOCIST_CONTACT_EMAIL           the landing page's contact address (a
-                                   visible placeholder when unset)
     DOCIST_HOST / DOCIST_PORT      dev-server bind (default 127.0.0.1:5010)
     DOCIST_MAX_UPLOAD_MB           request body cap in MiB for every tier but
                                    paid (default 50)
@@ -59,9 +57,9 @@ local development):
                                    this many days on (default 90; 0 keeps
                                    them forever; utils/retention.py)
     DOCIST_COOKIE_SECURE           set to 1 when serving over HTTPS
-    DOCIST_CONTACT_EMAIL           the address /privacy and /terms give for
-                                   questions and deletion requests (unset: the
-                                   pages show a placeholder)
+    DOCIST_CONTACT_EMAIL           the one contact address: /privacy, /terms,
+                                   /refunds and the landing page (unset: each
+                                   shows a visible placeholder)
     DOCIST_REFUND_DAYS             days after a charge in which /refunds and
                                    /terms offer a full refund on request
                                    (default 14; below 1 falls back to 14)
@@ -85,7 +83,9 @@ local development):
                                    '$4'); keep it equal to the Polar product's
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY,
-DOCIST_BASE_URL) are read by utils/mailer.py. DOCIST_PASSWORD and
+DOCIST_BASE_URL) are read by utils/mailer.py. DOCIST_BASE_URL is also the
+origin of canonical URLs, the sitemap and robots.txt (utils/seo.py) and the
+billing return URLs. DOCIST_PASSWORD and
 DOCIST_PUBLIC_DEMO are gone: accounts replaced the shared-password gate, and
 setting either only logs a warning.
 

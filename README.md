@@ -18,7 +18,7 @@ Live demo: [docist-production.up.railway.app](https://docist-production.up.railw
 - **A converter underneath.** 102 format pairs across images, documents and data. When no direct transform exists, the registry pivots through PDF, so `DOCX → PNG` works without anyone writing it. OCR reads scans and photos in 14 languages in the Docker image.
 - **The rest of the toolkit.** Merge & Convert, Page Tools (extract, remove, rotate, split, compress, make searchable), Export to images or text, and Watermark & Security (watermarks, headers and footers, Bates numbers, AES-256 passwords), with page thumbnails wherever you pick pages.
 - **Plugin architecture.** Converters (`anything → PDF`) and transforms (`anything → anything`) are modules the app finds at startup, with no registry file to edit.
-- **More than 1,800 backend tests and 400 frontend tests.** pytest and `node:test`, run in CI on Python 3.11 and 3.12, covering every converter, transform, PDF operation, route and hardening rule.
+- **More than 2,100 backend tests and 400 frontend tests.** pytest and `node:test`, run in CI on Python 3.11 and 3.12, covering every converter, transform, PDF operation, route and hardening rule.
 - **Accounts and daily limits.** Anonymous use with a per-IP daily allowance, email and password accounts with a larger one, per-user API keys, and results only their owner can download.
 - **Hardened for deployment.** CSRF protection, per-IP rate limiting, magic-byte content sniffing on every upload, traversal-proof downloads, each tool's work in its own capped child process, and AES-256 PDF encryption.
 
@@ -50,6 +50,10 @@ Accounts live in SQLite under `instance/` unless `DATABASE_URL` points at Postgr
 ### Landing page (`/`, behind `DOCIST_LANDING=1`)
 
 With `DOCIST_LANDING=1`, `/` serves a landing page that leads with the Packet Builder, and Merge & Convert moves to `/merge` (it answers there whatever the setting). Every figure on the page is read from the running config and code: the guest and free daily limits, how long results and staged files are kept, the number of formats and conversion pairs, and the `/api/v1` endpoint list. `DOCIST_MAKER` and `DOCIST_CONTACT_EMAIL` fill its maker line and contact address. `DOCIST_LANDING_HERO` picks the picture at the top: one of three stills of the Packet Builder (`still-1`, the default, `still-2`, `still-3`), a looping `clip`, or `none` for the drawn figure. The media is under `static/hero/`, made from the sample files in `docs/sample-packet/` by the capture script there.
+
+### Pricing, privacy, terms and refunds
+
+`/pricing` shows the free plan and the one paid plan, $4 a month through Polar (sandbox only for now); `/privacy`, `/terms` and `/refunds` describe what this server actually does, reading every figure from its config, and `docs/DATA.md` is the full inventory behind them. Users delete their own account from `/account`, and usage rows, spent email links and revoked keys are deleted after `DOCIST_DATA_RETENTION_DAYS` (90). The settings these add (`DOCIST_LANDING`, `DOCIST_LANDING_HERO`, `DOCIST_MAKER`, `DOCIST_CONTACT_EMAIL`, `DOCIST_REFUND_DAYS`, `DOCIST_LEGAL_DRAFT`, `DOCIST_LEGAL_EFFECTIVE_DATE`, `DOCIST_DATA_RETENTION_DAYS`, `DOCIST_PRICE_MONTHLY` and the `POLAR_*` keys) are in one table under [Launch settings](DEPLOYMENT.md#launch-settings). By default the landing page and billing are off and the terms and refunds pages say "Draft, not yet in effect."
 
 ### Packet Builder (`/packet`)
 
@@ -179,7 +183,7 @@ Docist ships hardened for deployment (`DEPLOYMENT.md` describes how the live dem
 - **Upload validation** — file content is sniffed (magic bytes) against the claimed extension before any converter runs.
 - **Isolated, self-cleaning storage** — every request works in its own temp directory; results get unguessable names (an owner tag plus a random key only the requester receives) and are pruned from `output/` after 24h (configurable). Files staged in the Packet Builder live under `staging/` and are deleted after two hours without use or 24 hours in all.
 - **Rate limiting** — sliding-window per-IP limit on all POSTs, `/login` included.
-- **Search engines** — `/sitemap.xml` lists the tool pages and the common-conversion pages, and `/robots.txt` points at it and keeps crawlers off downloads, the file API and the account pages. Both, and each page's canonical and Open Graph URLs, use the host the request came in on.
+- **Search engines** — `/sitemap.xml` lists the tool pages and the common-conversion pages, and `/robots.txt` points at it and keeps crawlers off downloads, the file API and the account pages. Both list the public pages too (pricing, privacy, terms, refunds, and the landing page when it is on) and keep billing out. They, and each page's canonical and Open Graph URLs, use `DOCIST_BASE_URL` when it is set, else the host the request came in on.
 - **Sane defaults** — dev server binds `127.0.0.1`, debug is off unless `FLASK_DEBUG=1`, request size capped at 50 MB.
 
 ## Plugin Architecture
@@ -238,6 +242,7 @@ docist/
 │   ├── security.py            # Watermark & security endpoints
 │   ├── preview.py             # Page-thumbnail endpoint (base64, nothing stored)
 │   ├── errors.py              # The one answer for a server error
+│   ├── legal.py               # /privacy, /terms and /refunds, from the config
 │   ├── seo.py                 # /sitemap.xml and /robots.txt, from the routes
 │   └── api.py                 # Versioned REST API (/api/v1) + docs page (/api)
 ├── pdf_ops/                   # Pure PDF operations (no Flask)
@@ -261,12 +266,15 @@ docist/
 ├── utils/                     # Web-layer helpers: identity, CSRF, metering,
 │                              #   mailer, owner-bound result names, upload
 │                              #   sniffing, packet staging, output pruning,
-│                              #   rate limiter
+│                              #   rate limiter, SEO, billing (Polar), account
+│                              #   deletion, old-data cleanup (retention.py)
 ├── templates/                 # Web interface (one page per tool area, the
 │                              #   auth and account pages, shared partials)
 │   └── api.html               # Rendered REST API reference served at /api
 ├── static/                    # Shared theme CSS + per-page JS
 │   ├── samples/               # The sample files the first-visit intro offers
+│   ├── fonts/                 # Inter and JetBrains Mono, served by Docist itself
+│   ├── vendor/                # SortableJS, served by Docist itself
 │   └── hero/                  # The landing hero's stills and clip
 ├── tests/                     # Backend (pytest), frontend (node:test) and
 │                              #   manual checklists
@@ -289,7 +297,7 @@ docist/
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest tests        # more than 1,800 backend tests (and the page-serving tests)
+.venv/bin/python -m pytest tests        # more than 2,100 backend tests (and the page-serving tests)
 node --test tests/frontend/*.test.js    # more than 400 frontend pure-logic tests
 ```
 

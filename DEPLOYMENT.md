@@ -49,11 +49,7 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_LIMIT_FREE` | `50` | Daily operations for verified free accounts. |
 | `DOCIST_LIMIT_PAID` | `0` | Daily operations for any plan other than `free`; `0` means unlimited. |
 | `DOCIST_API_ANONYMOUS` | `0` | `1` lets `/api/v1` POSTs run without a key (metered as anonymous). |
-| `DOCIST_LANDING` | `0` | `1` serves the landing page at `/`. The Merge & Convert page is at `/merge` either way, and also at `/` while this is off. |
-| `DOCIST_LANDING_HERO` | `still-1` | The picture at the top of the landing page: `still-1`, `still-2`, `still-3`, `clip` (a looping clip, poster only for visitors who prefer reduced motion) or `none` (the drawn before-and-after figure). An unknown value falls back to `still-1`. |
-| `DOCIST_MAKER` | unset | The landing page's "made by" name. Unset, the page shows `[maker name]`. |
-| `DOCIST_CONTACT_EMAIL` | unset | The landing page's contact address. Unset, the page shows `[contact address]`. |
-| `DOCIST_BASE_URL` | *(unset)* | Public origin for links in emails, e.g. `https://docist.example`. Required by the `smtp` and `resend` backends. |
+| `DOCIST_BASE_URL` | *(unset)* | Public origin, e.g. `https://docist.example`: links in emails, canonical URLs, the sitemap and robots.txt, and billing return links. Required by the `smtp` and `resend` backends. Unset, pages use the request's host. |
 | `DOCIST_EMAIL_BACKEND` | `console` | `console` (log the email), `smtp` or `resend`. |
 | `DOCIST_EMAIL_FROM` | `Docist <no-reply@localhost>` | Sender address. |
 | `DOCIST_SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | — / `587` / — / — | SMTP backend. |
@@ -73,18 +69,39 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_OUTPUT_MAX_AGE_MINUTES` | `1440` | Results in `output/` older than this are pruned automatically (check runs at most every 5 minutes, piggybacked on requests). |
 | `DOCIST_STAGING_TTL_MINUTES` | `120` | A file staged in the Packet Builder is deleted this long after its last use. An open Packet Builder tab keeps renewing the files it holds. |
 | `DOCIST_STAGING_MAX_HOURS` | `24` | A staged file is deleted this long after it was added, however often it is renewed. |
-| `DOCIST_DATA_RETENTION_DAYS` | `90` | Daily usage rows, used or expired email tokens and API keys revoked more than this many days ago are deleted (hourly, piggybacked on requests; or by hand with `flask --app app cleanup-data`). `0` keeps them forever. Active keys, live tokens and user rows are never touched. `/privacy` states the number. A negative or non-numeric value logs a warning and falls back to `90`. |
-| `DOCIST_CONTACT_EMAIL` | *(unset)* | The address `/privacy` and `/terms` give for questions and data-deletion requests. Unset, both pages show a visible placeholder instead. `docs/DATA.md` lists everything the pages summarize. |
-| `DOCIST_REFUND_DAYS` | `14` | The refund window `/refunds` and `/terms` state: a full refund within this many days of a charge, on request, and no partial refunds after it. A value under 1 falls back to 14. |
+| `DOCIST_COMMIT` | *(unset)* | The deployed commit. `/healthz` reports its first 12 characters as `commit`; when it is unset, Railway's `RAILWAY_GIT_COMMIT_SHA` is used, and with neither `commit` is `null`. Set it where the platform doesn't, e.g. `DOCIST_COMMIT=$(git rev-parse HEAD)` when you start the server. |
+| `FLASK_DEBUG` | off | Dev server debugger/reloader. **Never set in production**: the Werkzeug debugger is remote code execution for anyone who can reach it. |
+
+Settings for the landing page, the legal pages, the old-data cleanup and
+billing are in [Launch settings](#launch-settings) below.
+
+### Launch settings
+
+Every setting added with the landing page, pricing and billing, the privacy,
+terms and refunds pages, and the old-data cleanup, in one place. Each one is
+read once at start; change it and restart. The safe defaults keep today's
+site: no landing page, billing off, the legal pages marked as drafts.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DOCIST_LANDING` | `0` (off) | `1` serves the landing page at `/`. The Merge & Convert page is at `/merge` either way, and also at `/` while this is off. |
+| `DOCIST_LANDING_HERO` | `still-1` | The picture at the top of the landing page: `still-1`, `still-2`, `still-3`, `clip` (a looping clip, poster only for visitors who prefer reduced motion) or `none` (the drawn before-and-after figure). An unknown value falls back to `still-1`. |
+| `DOCIST_MAKER` | *(unset)* | The landing page's "made by" name. Unset, the page shows `[maker name]`. |
+| `DOCIST_CONTACT_EMAIL` | *(unset)* | The one contact address: `/privacy`, `/terms`, `/refunds` (questions, refunds, deletion requests from people who can't sign in) and the landing page. Unset, each page shows a visible placeholder instead. |
+| `DOCIST_REFUND_DAYS` | `14` | The refund window `/refunds`, `/terms` and `/pricing` state: a full refund within this many days of a charge, on request, and no partial refunds after it. A value under 1 falls back to 14. |
 | `DOCIST_LEGAL_DRAFT` | on | While on, `/terms` and `/refunds` open with "Draft, not yet in effect." Set it to `0` to publish them: the line is dropped and each page shows `DOCIST_LEGAL_EFFECTIVE_DATE` instead. |
 | `DOCIST_LEGAL_EFFECTIVE_DATE` | *(unset)* | The effective date `/terms` and `/refunds` show once `DOCIST_LEGAL_DRAFT` is off, printed as written (e.g. `1 January 2027`). Unset, the pages show a visible placeholder. |
-| `DOCIST_COMMIT` | *(unset)* | The deployed commit. `/healthz` reports its first 12 characters as `commit`; when it is unset, Railway's `RAILWAY_GIT_COMMIT_SHA` is used, and with neither `commit` is `null`. Set it where the platform doesn't, e.g. `DOCIST_COMMIT=$(git rev-parse HEAD)` when you start the server. |
-| `POLAR_ACCESS_TOKEN` | *(unset)* | Polar organization access token, **sandbox** (scopes `checkouts:write`, `customer_sessions:write`, `subscriptions:write`). Checkout is off until this, `POLAR_PRODUCT_ID` and `POLAR_WEBHOOK_SECRET` are all set. See [Billing (Polar sandbox)](#billing-polar-sandbox). |
+| `DOCIST_DATA_RETENTION_DAYS` | `90` | Daily usage rows, used or expired email tokens and API keys revoked more than this many days ago are deleted (hourly, piggybacked on requests; or by hand with `flask --app app cleanup-data`). `0` keeps them forever. Active keys, live tokens, subscriptions and user rows are never touched; deleting an account removes those. `/privacy` states the number. A negative or non-numeric value logs a warning and falls back to `90`. |
+| `POLAR_ACCESS_TOKEN` | *(unset)* | Polar organization access token, **sandbox** (scopes `checkouts:write`, `customer_sessions:write`, `subscriptions:write`). Billing is off until this, `POLAR_PRODUCT_ID` and `POLAR_WEBHOOK_SECRET` are all set. See [Billing (Polar sandbox)](#billing-polar-sandbox). |
 | `POLAR_PRODUCT_ID` | *(unset)* | The id of the one paid product: $4, recurring monthly. |
 | `POLAR_WEBHOOK_SECRET` | *(unset)* | The secret Polar shows for the webhook endpoint. Signs deliveries to `/billing/webhook`; without it that endpoint answers 404. |
 | `POLAR_SERVER` | `sandbox` | Only `sandbox` (`https://sandbox-api.polar.sh`) is supported. Any other value turns billing off and logs a warning. |
-| `DOCIST_PRICE_MONTHLY` | `$4` | The price `/pricing` shows. Display only: Polar charges what the product says, so keep the two equal. |
-| `FLASK_DEBUG` | off | Dev server debugger/reloader. **Never set in production**: the Werkzeug debugger is remote code execution for anyone who can reach it. |
+| `DOCIST_PRICE_MONTHLY` | `$4` | The price `/pricing` and the landing page's paid card show. Display only: Polar charges what the product says, so keep the two equal. While billing is off the landing card says "Coming soon" instead. |
+
+`DOCIST_BASE_URL` (in the table above) is not new, but it now also sets the
+origin of every canonical and Open Graph URL, the sitemap, robots.txt, the
+API page's and landing page's curl examples, and the billing return links.
+Unset, those use the host each request came in on.
 
 ### The Word engine
 
@@ -300,7 +317,8 @@ Sandbox only for now: nothing here can take a real payment.
 How it behaves:
 
 - `/pricing` shows Free and Monthly. With the variables unset, the paid card
-  says "Coming soon". The subscribe button is for signed-in, verified users.
+  (and the landing page's) says "Coming soon"; set, the landing card shows
+  `DOCIST_PRICE_MONTHLY` and links to `/pricing`. The subscribe button is for signed-in, verified users.
 - Checkout sends the user to Polar with `external_customer_id` = their user
   id and returns them to `/account?checkout_id=…`. That return only shows a
   "being confirmed" note; **only a signed webhook changes the plan.**
