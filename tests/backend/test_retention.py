@@ -384,3 +384,42 @@ def test_privacy_page_when_cleanup_is_off(client, monkeypatch):
     assert _records(body) == []
     assert "These daily counts are not deleted: this server has turned that cleanup off." in body
     assert "This server has turned off the cleanup of old records" in body
+
+
+# ---- The cleanup and account deletion never fight ----
+
+def test_cleanup_and_account_deletion_delete_in_the_same_order(user_id):
+    from utils import account_deletion
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        rows = account_deletion._delete_rows(user)
+    assert tuple(rows)[:3] == retention.DELETE_ORDER
+    assert set(retention.DELETE_ORDER) == set(retention.KINDS)
+
+
+def _old_and_new_rows(uid):
+    add(usage(TODAY - timedelta(days=200), subject=f"u:{uid}"),
+        usage(TODAY, subject=f"u:{uid}"),
+        token(uid, used_at=days_ago(200), expires_at=days_ago(199)),
+        token(uid, used_at=None, expires_at=NOW + timedelta(hours=1)),
+        key(uid, revoked_at=days_ago(200)),
+        key(uid))
+
+
+@pytest.mark.parametrize("cleanup_first", [True, False])
+def test_cleanup_and_deletion_in_either_order(make_user, cleanup_first):
+    from utils import account_deletion
+    gone, kept = make_user("gone@x.io").id, make_user("kept@x.io").id
+    _old_and_new_rows(gone)
+    _old_and_new_rows(kept)
+    with app.app_context():
+        if cleanup_first:
+            assert purge_old_data(90, now=NOW) == {"usage": 2, "email_tokens": 2, "api_keys": 2}
+        account_deletion.delete_account(db.session.get(User, gone))
+        after = purge_old_data(90, now=NOW)
+        assert after == ({"usage": 0, "email_tokens": 0, "api_keys": 0} if cleanup_first
+                         else {"usage": 1, "email_tokens": 1, "api_keys": 1})
+    state = snapshot()
+    assert [u[1] for u in state["users"]] == ["kept@x.io"]
+    assert {s for s, _d, _c in state["usage"]} == {f"u:{kept}"}
+    assert len(state["email_tokens"]) == 1 and len(state["api_keys"]) == 1

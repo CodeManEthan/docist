@@ -77,7 +77,12 @@ def _cancel_billing(user, skip_billing):
 
 
 def _delete_rows(user):
-    """Step 2: one transaction. Returns the number of rows per table."""
+    """Step 2: one transaction. Returns the number of rows per table.
+
+    Keys, tokens and usage go in the order the old-data cleanup uses
+    (``utils.retention.DELETE_ORDER``), so the two never deadlock. Both are
+    conditional DELETEs: whichever runs first removes a row and the other
+    finds nothing, and the cleanup never touches users or subscriptions."""
     uid = user.id
     counts = {}
     try:

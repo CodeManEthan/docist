@@ -32,6 +32,11 @@ from models import ApiKey, EmailToken, Usage, db, utcnow
 
 KINDS = ('usage', 'email_tokens', 'api_keys')
 
+# The order the DELETEs run in. Account deletion (utils/account_deletion.py)
+# deletes the same three tables in this same order, so the two never take
+# row locks in opposite orders and can't deadlock each other on Postgres.
+DELETE_ORDER = ('api_keys', 'email_tokens', 'usage')
+
 
 def _conditions(days, now):
     """``{kind: (table, where clause)}`` for rows older than ``days`` days."""
@@ -64,7 +69,7 @@ def purge_old_data(days, now=None, dry_run=False):
     except OverflowError:
         return counts          # a limit reaching past year 1: nothing is that old
     with db.engine.begin() as conn:
-        for kind in KINDS:
+        for kind in DELETE_ORDER:
             model, where = conditions[kind]
             if dry_run:
                 counts[kind] = conn.execute(
