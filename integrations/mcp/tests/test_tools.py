@@ -12,7 +12,8 @@ from helpers import call, error_text
 # Every API operation but Protect and Unlock, whose passwords would pass
 # through the assistant's chat.
 TOOL_NAMES = {
-    'docist_merge', 'docist_convert', 'docist_extract_pages', 'docist_remove_pages',
+    'docist_merge', 'docist_packet', 'docist_convert', 'docist_extract_pages',
+    'docist_remove_pages',
     'docist_rotate_pages', 'docist_split', 'docist_compress', 'docist_ocr',
     'docist_extract_text', 'docist_export_images', 'docist_booklet', 'docist_n_up',
     'docist_watermark', 'docist_header_footer', 'docist_bates_numbers',
@@ -280,3 +281,83 @@ def test_pdf_tools_refuse_other_types_locally(make_server, samples, tool, args):
     message = error_text(call(make_server(), tool,
                               {'path': str(samples['sample-note.md']), **args}))
     assert 'Unsupported file type' in message and '.pdf' in message
+
+
+# -- the packet -----------------------------------------------------------------
+def test_packet_with_cover_dividers_and_contents(make_server, samples, tmp_path):
+    report, note, chart = (samples[n] for n in
+                           ('sample-report.pdf', 'sample-note.md', 'sample-chart.png'))
+    other = tmp_path / 'other'
+    other.mkdir()
+    twin = other / 'sample-report.pdf'      # same name, another folder
+    shutil.copy(report, twin)
+    result = call(make_server(), 'docist_packet', {
+        'cover_title': 'Field Report', 'cover_subtitle': 'MCP test', 'contents': True,
+        'sections': [
+            {'title': 'Notes', 'divider': True,
+             'items': [{'path': str(note), 'label': 'The note'}]},
+            {'title': 'Evidence', 'divider': True, 'items': [
+                {'path': str(report), 'pages': '2,1', 'rotate': 90},
+                {'blank': True},
+                {'path': str(chart)},
+                {'path': str(twin), 'pages': '1'},
+                {'path': str(report), 'pages': '2'},
+            ]},
+        ],
+    })
+    out, summary = ok(result)
+    assert out.parent == note.parent
+    assert out.name == 'Field_Report.pdf'
+    # cover, contents, divider, note, divider, 2 report pages, blank, chart,
+    # the twin's page, the report's page again
+    assert pages(out) == 11
+    assert 'Built a packet of 4 files' in summary and '11 pages' in summary
+    reader = PdfReader(str(out))
+    assert 'Field Report' in reader.pages[0].extract_text()
+    contents = reader.pages[1].extract_text()
+    for line in ('Notes', 'Evidence', 'The note', 'sample-report.pdf', 'sample-chart.png',
+                 'sample-report-2.pdf'):
+        assert line in contents, line
+    assert reader.pages[5].rotation == 90 and reader.pages[6].rotation == 90
+    assert [o.title for o in reader.outline if not isinstance(o, list)] == ['Notes', 'Evidence']
+
+
+def test_packet_rotates_every_page_without_pages(make_server, samples):
+    report = samples['sample-report.pdf']
+    out, _ = ok(call(make_server(), 'docist_packet', {
+        'sections': [{'items': [{'path': str(report), 'rotate': 180}]}],
+        'page_numbers': False, 'output_name': 'turned'}))
+    assert out.name == 'turned.pdf'
+    reader = PdfReader(str(out))
+    assert len(reader.pages) == pages(report)
+    assert {page.rotation for page in reader.pages} == {180}
+
+
+def test_packet_refusal_names_the_item(make_server, samples):
+    message = error_text(call(make_server(), 'docist_packet', {
+        'sections': [{'items': [{'blank': True},
+                                {'path': str(samples['sample-report.pdf']), 'pages': '9'}]}]}))
+    assert 'out_of_range' in message and 'section 1 item 2 (out_of_range)' in message
+
+
+@pytest.mark.parametrize('item,needle', [
+    ({'blank': True}, 'at least one file'),
+    ({}, 'either a file'),
+    ({'path': 'X', 'blank': True}, 'either a file'),
+    ({'path': 'X', 'rotate': 45}, 'rotate must be one of'),
+    ({'path': 'X', 'colour': 'red'}, 'unknown key(s): colour'),
+    ({'path': '/no/such/file.pdf'}, 'File not found'),
+])
+def test_packet_refuses_before_uploading(make_server, samples, item, needle):
+    item = {k: (str(samples['sample-report.pdf']) if v == 'X' else v) for k, v in item.items()}
+    # The limited key would have answered 429: the refusal came first.
+    message = error_text(call(make_server('limited'), 'docist_packet',
+                              {'sections': [{'items': [item]}]}))
+    assert needle in message
+
+
+def test_packet_bad_page_syntax_is_the_servers_refusal(make_server, samples):
+    message = error_text(call(make_server(), 'docist_packet', {
+        'sections': [{'items': [{'path': str(samples['sample-report.pdf']),
+                                 'pages': 'one'}]}]}))
+    assert 'section 1 item 1 (invalid)' in message

@@ -13,7 +13,7 @@ from routes.errors import SERVER_ERROR_MESSAGE
 
 APP = flask_app_module.app
 ORIGIN = "https://docs.example"
-CLAIM = "Every one-file tool, scriptable. The Packet Builder is browser-only."
+CLAIM = "Every tool, scriptable, the Packet Builder included."
 
 
 def text(fragment):

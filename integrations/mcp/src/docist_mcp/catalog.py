@@ -12,7 +12,9 @@ expose the same names, titles, annotations and option parameters with the
 same JSON Schemas, and turn a call into the same ``/api/v1`` form. Only the
 file parameter differs, because a remote server cannot read a local path:
 each tool's file role (``one`` or ``many``) becomes ``path``/``paths``
-locally and ``file_id``/``file_ids`` remotely.
+locally and ``file_id``/``file_ids`` remotely, and in the ``items`` role (the
+packet's sections of items) each file item takes a ``path`` locally and a
+``file_id`` remotely.
 
 Every ``/api/v1`` operation has a tool here or sits in ``EXCLUDED`` with its
 reason; a test in the app's suite checks that against ``routes/api.py``.
@@ -23,6 +25,7 @@ from the package.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -34,7 +37,11 @@ REMOTE = 'remote'
 # File roles: how a tool takes its files.
 ONE = 'one'      # a single file
 MANY = 'many'    # an ordered list of files
-FILE_ROLES = (ONE, MANY)
+ITEMS = 'items'  # a packet's sections, each a list of file and blank items
+FILE_ROLES = (ONE, MANY, ITEMS)
+
+# In the items role, the key a file item names its file by, per server.
+ITEM_FILE_KEY = {LOCAL: 'path', REMOTE: 'file_id'}
 
 # /api/v1 operations that get no tool, each with its reason.
 EXCLUDED = {
@@ -198,6 +205,131 @@ def _merge_form(args):
     return data
 
 
+# -- the packet --------------------------------------------------------------------
+PACKET_FIELD = 'packet'
+ROTATIONS = (0, 90, 180, 270)
+COVER_FIELDS = ('title', 'subtitle', 'date', 'note')
+
+
+def _sections_schema(mode, help_text):
+    """The items role's parameter: sections of file and blank items, where a
+    file item names its file by ``path`` (local) or ``file_id`` (remote)."""
+    key = ITEM_FILE_KEY[mode]
+    where = ('Absolute path to a local file' if mode == LOCAL else
+             'Id of a Docist file (from docist_list_files or an earlier result)')
+    item = {
+        'type': 'object', 'additionalProperties': False,
+        'description': f'One file ({key}) or one blank page (blank: true).',
+        'properties': {
+            key: {'type': 'string', 'minLength': 1,
+                  'description': f'{where}. Leave out for a blank page.'},
+            'blank': _bool('True for one blank page instead of a file.', False),
+            'label': {'type': 'string', 'description': (
+                "The file's line in the contents and its bookmark (default: its file "
+                'name).')},
+            'pages': {'type': 'string', 'description': (
+                'Only these pages of the file, in this order: 1-based pages and inclusive '
+                'ranges, comma-separated, e.g. "3,1-2" (page 3, then 1 and 2). Leave out '
+                'for every page.')},
+            'rotate': _enum(ROTATIONS, "Turn this item's pages clockwise by this many "
+                                       'degrees.', 0, kind='integer'),
+        },
+    }
+    section = {
+        'type': 'object', 'additionalProperties': False, 'required': ['items'],
+        'description': 'One section: an optional heading, then its items in order.',
+        'properties': {
+            'title': {'type': 'string', 'default': '', 'description': (
+                'Section heading, on its divider, in the contents and as a bookmark.')},
+            'divider': _bool('Open the section with a divider page carrying its title.',
+                             False),
+            'items': {'type': 'array', 'minItems': 1, 'items': item,
+                      'description': "The section's files and blank pages, in order."},
+        },
+    }
+    return {'type': 'array', 'minItems': 1, 'items': section,
+            'description': 'The sections, in order. ' + help_text}
+
+
+def item_files(args, mode):
+    """The file every file item of ``args['sections']`` names, in packet
+    order; a file two items name is listed twice. Raises
+    :class:`InputError` for an item that is both a file and a blank, or
+    neither, and for a packet with no file."""
+    key = ITEM_FILE_KEY[mode]
+    files = []
+    for section in args.get('sections') or ():
+        for item in section.get('items') or ():
+            has_file = item.get(key) is not None
+            if has_file == bool(item.get('blank')):
+                raise InputError(f'Each packet item is either a file ({key}) or a blank '
+                                 'page (blank: true), not both or neither.')
+            if has_file:
+                files.append(item[key])
+    if not files:
+        raise InputError('A packet needs at least one file.')
+    return files
+
+
+def unique_names(names):
+    """An upload name for each of ``names``, no two alike: a name met again
+    gets a number before its extension (``scan.pdf``, ``scan-2.pdf``,
+    ``scan-3.pdf``), in the order given."""
+    used, unique = set(), []
+    for name in names:
+        stem, ext = os.path.splitext(name)
+        candidate, n = name, 1
+        while candidate in used:
+            n += 1
+            candidate = f'{stem}-{n}{ext}'
+        used.add(candidate)
+        unique.append(candidate)
+    return unique
+
+
+def _packet_form(args, names):
+    """The ``packet`` field: the call's sections and options as the API's
+    packet description. ``names`` are the upload names of the file items,
+    one per file item in packet order. Each item's id is where it sits
+    (``section 2 item 1``), which is how a refusal names it."""
+    names = iter(names)
+    sections = []
+    for s_number, section in enumerate(args['sections'], 1):
+        items = []
+        for i_number, item in enumerate(section['items'], 1):
+            # Refusals name items by id, so the id says where the item is.
+            item_id = f'section {s_number} item {i_number}'
+            if item.get('blank'):
+                items.append({'id': item_id, 'kind': 'blank'})
+                continue
+            entry = {'id': item_id, 'file': next(names)}
+            for key in ('label', 'pages'):
+                if isinstance(item.get(key), str) and item[key].strip():
+                    entry[key] = item[key].strip()
+            if item.get('rotate'):
+                entry['rotate'] = item['rotate']
+            items.append(entry)
+        sections.append({'title': section.get('title', ''),
+                         'divider': section.get('divider', False), 'items': items})
+    cover = {field: args[f'cover_{field}'] for field in COVER_FIELDS
+             if isinstance(args.get(f'cover_{field}'), str) and args[f'cover_{field}'].strip()}
+    options = {'paper': _paper(args), 'contents': args.get('contents', False),
+               'page_numbers': args.get('page_numbers', True),
+               'number_position': args.get('number_position', 'bottom-right'),
+               'start_number': args.get('start_number', 1),
+               'number_generated': args.get('number_generated', False),
+               'bookmarks': args.get('bookmarks', True),
+               'recto_starts': args.get('recto_starts', False)}
+    return {PACKET_FIELD: json.dumps({'cover': cover or None, 'options': options,
+                                      'sections': sections})}
+
+
+def _check_packet(args, names, formats):
+    allowed = set(formats().get('merge_extensions') or [])
+    for name in dict.fromkeys(names):
+        check_type(name, allowed, 'a packet')
+
+
 def target_ext(raw):
     """``"pdf"`` / ``".PDF "`` -> ``".pdf"``; ``""`` stays empty."""
     ext = str(raw or '').strip().lower()
@@ -282,6 +414,50 @@ TOOLS = (
         form=_merge_form,
         action=lambda args, names: f'Merged {len(names)} {_noun(names)}',
         check=_check_merge,
+    ),
+    ToolSpec(
+        name='docist_packet', title='Build a packet with a cover, dividers and contents',
+        lead=('Build one PDF "packet" the way Docist\'s Packet Builder does: files grouped '
+              'into sections, with an optional cover page (title, subtitle, date, note), a '
+              'divider page opening any section, an optional contents page whose lines '
+              'link to their pages, page numbers and bookmarks. Each item is a file (all '
+              'its pages, or only some, in any order, optionally turned) or a blank page. '
+              f'Files may be any of: {MERGE_TYPES}; one file may appear in several items. '
+              'Use this instead of docist_merge when the person wants a cover, sections, '
+              'dividers, a table of contents, or pages picked or reordered from inside '
+              'files.'),
+        first='first file', named='<cover title>.pdf', endpoint='/api/v1/packet',
+        field='files[]', files=ITEMS, pdf_only=False,
+        file_help='A packet with no headings is one section with no title.',
+        has_output_name=True, fallback='packet.pdf',
+        options={
+            'cover_title': {'type': 'string', 'default': '', 'description': (
+                'Title on a cover page. Give any cover_ field to get a cover.')},
+            'cover_subtitle': {'type': 'string', 'default': '',
+                               'description': 'Cover subtitle, e.g. a name.'},
+            'cover_date': {'type': 'string', 'default': '',
+                           'description': 'Cover date line, as text.'},
+            'cover_note': {'type': 'string', 'default': '', 'description': (
+                'A short line at the foot of the cover.')},
+            'contents': _bool('Add a contents page after the cover listing each section and '
+                              'file with its page number.', False),
+            'page_numbers': _bool("Number the pages, from the first section's first page.",
+                                  True),
+            'number_position': _enum(('bottom-right', 'bottom-center', 'bottom-left'),
+                                     'Where page numbers go.', 'bottom-right'),
+            'start_number': _int('Number printed on the first numbered page.', 1, 1),
+            'number_generated': _bool('Also print numbers on divider and padding pages.',
+                                      False),
+            'bookmarks': _bool('Add bookmarks: one per section, with its files under it.',
+                               True),
+            'recto_starts': _bool('Start every section on a right-hand page for '
+                                  'double-sided printing, adding a blank page where needed.',
+                                  False),
+            'paper': PAPER,
+        },
+        action=lambda args, names: (f'Built a packet of {len(set(names))} '
+                                    f'{_noun(set(names))}'),
+        check=_check_packet,
     ),
     ToolSpec(
         name='docist_convert', title='Convert a file to another format',
@@ -560,6 +736,8 @@ def file_parameter(spec, mode):
     """``(name, schema)`` of the tool's file parameter for the ``mode`` server."""
     if spec.files not in FILE_ROLES:
         raise ValueError(f'{spec.name}: unknown file role {spec.files!r}')
+    if spec.files == ITEMS:
+        return 'sections', _sections_schema(mode, spec.file_help)
     if mode == LOCAL:
         if spec.files == MANY:
             return 'paths', {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1,
@@ -612,7 +790,9 @@ def prepare(spec, args, names, formats):
     """Check a call and return ``(form data, action text)`` for the API.
 
     ``names`` are the input files' names (paths or display names: only the
-    extension and base name are read). ``formats`` returns the server's
+    extension and base name are read); for an items tool, the upload name of
+    each file item, in packet order (see :func:`item_files` and
+    :func:`unique_names`), since its form names the uploads. ``formats`` returns the server's
     ``/api/v1/formats`` document and is called only when a check needs it.
     The tool's fixed fields are added to the form last, so no argument can
     change them. Raises :class:`InputError` for a call that cannot work.
@@ -622,11 +802,13 @@ def prepare(spec, args, names, formats):
             check_type(name, PDF_ONLY, spec.name.removeprefix('docist_').replace('_', ' '))
     if spec.check is not None:
         spec.check(args, names, formats)
-    return {**spec.form(args), **spec.fixed}, spec.action(args, names)
+    data = _packet_form(args, names) if spec.files == ITEMS else spec.form(args)
+    return {**data, **spec.fixed}, spec.action(args, names)
 
 
 # -- argument validation (the remote server has no pydantic) ------------------------
-_TYPES = {'string': str, 'boolean': bool, 'array': list, 'null': type(None)}
+_TYPES = {'string': str, 'boolean': bool, 'array': list, 'object': dict,
+          'null': type(None)}
 
 
 def _type_ok(value, kind):
@@ -662,8 +844,21 @@ def _check_value(name, value, schema):
             raise InputError(f'{name} needs at least {schema["minItems"]} item(s).')
         if 'maxItems' in schema and len(value) > schema['maxItems']:
             raise InputError(f'{name} takes at most {schema["maxItems"]} items.')
-        for item in value:
-            _check_value(f'each of {name}', item, schema.get('items', {}))
+        for index, item in enumerate(value):
+            label = f'{name}[{index}]' if isinstance(item, dict) else f'each of {name}'
+            _check_value(label, item, schema.get('items', {}))
+    if isinstance(value, dict):
+        properties = schema.get('properties', {})
+        if schema.get('additionalProperties') is False:
+            unknown = sorted(set(value) - set(properties))
+            if unknown:
+                raise InputError(f'{name} has unknown key(s): {", ".join(unknown)}.')
+        for key in schema.get('required', []):
+            if key not in value:
+                raise InputError(f'{name} needs {key}.')
+        for key, item in value.items():
+            if key in properties:
+                _check_value(f'{name}.{key}', item, properties[key])
 
 
 def validate_arguments(schema, args):

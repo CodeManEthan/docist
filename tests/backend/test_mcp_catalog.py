@@ -17,6 +17,7 @@ standard library only and the app does not install its package.
 """
 import importlib.util
 import io
+import json
 import os
 import re
 import sys
@@ -125,9 +126,17 @@ def test_schemas_are_whole(spec):
 def test_remote_options_are_the_local_options(spec):
     local = catalog.input_schema(spec, catalog.LOCAL)
     remote = catalog.input_schema(spec, catalog.REMOTE)
-    local_file = 'paths' if spec.files == catalog.MANY else 'path'
-    remote_file = 'file_ids' if spec.files == catalog.MANY else 'file_id'
+    local_file, remote_file = {
+        catalog.ONE: ('path', 'file_id'), catalog.MANY: ('paths', 'file_ids'),
+        catalog.ITEMS: ('sections', 'sections')}[spec.files]
     assert local_file in local['properties'] and remote_file in remote['properties']
+    if spec.files == catalog.ITEMS:
+        # The sections differ only in the key a file item names its file by.
+        local_item = local['properties'][local_file]['items']['properties']['items']['items']
+        remote_item = remote['properties'][remote_file]['items']['properties']['items']['items']
+        assert (set(local_item['properties']) - {'path'}
+                == set(remote_item['properties']) - {'file_id'})
+        assert 'path' in local_item['properties'] and 'file_id' in remote_item['properties']
     local['properties'].pop(local_file)
     remote['properties'].pop(remote_file)
     assert local['properties'] == remote['properties']
@@ -190,6 +199,7 @@ def test_header_footer_needs_one_slot():
 # The required options (and any that make a short run) for each tool.
 SAMPLE_ARGS = {
     'docist_merge': {},
+    'docist_packet': {'cover_title': 'Catalog check', 'contents': True},
     'docist_convert': {'target': 'txt'},
     'docist_extract_pages': {'ranges': '1-2'},
     'docist_remove_pages': {'ranges': '2'},
@@ -232,23 +242,107 @@ def anonymous(client):
 def test_the_endpoint_accepts_the_catalog_form(spec, anonymous, tmp_path, builders):
     if spec.name == 'docist_ocr' and not ocr_is_available():
         pytest.skip('Tesseract is not installed')
-    args = SAMPLE_ARGS[spec.name]
-    count = 2 if spec.files == catalog.MANY else 1
+    args = dict(SAMPLE_ARGS[spec.name])
+    count = 1 if spec.files == catalog.ONE else 2
     paths = [builders.pdf(tmp_path / f'doc{i}.pdf', pages=3, marker=f'Doc{i}')
              for i in range(count)]
     file_param = catalog.file_parameter(spec, catalog.LOCAL)[0]
-    catalog.validate_arguments(catalog.input_schema(spec, catalog.LOCAL),
-                               {file_param: [str(p) for p in paths] if count > 1
-                                else str(paths[0]), **args})
+    if spec.files == catalog.ITEMS:
+        args[file_param] = [
+            {'title': 'One', 'divider': True, 'items': [{'path': str(paths[0])}]},
+            {'title': 'Two', 'items': [{'path': str(paths[1]), 'pages': '3,1', 'rotate': 90},
+                                       {'blank': True}, {'path': str(paths[0]), 'pages': '2'}]}]
+        names = catalog.item_files(args, catalog.LOCAL)
+        uploads = [(p.name, p) for p in paths]
+    else:
+        args[file_param] = [str(p) for p in paths] if count > 1 else str(paths[0])
+        names = [str(p) for p in paths]
+        uploads = [(p.name, p) for p in paths]
+    catalog.validate_arguments(catalog.input_schema(spec, catalog.LOCAL), args)
+    if spec.files != catalog.ITEMS:
+        args.pop(file_param)     # the other roles' prepare() never sees the files
 
     formats = anonymous.get('/api/v1/formats').get_json()
-    data, action = catalog.prepare(spec, args, [str(p) for p in paths], lambda: formats)
+    data, action = catalog.prepare(spec, args, [os.path.basename(n) for n in names],
+                                   lambda: formats)
     assert action
     form = {key: _form_value(value) for key, value in data.items()}
-    form[spec.field] = [(io.BytesIO(p.read_bytes()), p.name) for p in paths]
+    form[spec.field] = [(io.BytesIO(p.read_bytes()), name) for name, p in uploads]
 
     response = anonymous.post(spec.endpoint, data=form, content_type='multipart/form-data')
     assert response.status_code == 200, (spec.name, response.get_data(as_text=True)[:300])
     got = response.headers['Content-Disposition']
     expected_ext = os.path.splitext(catalog.fallback_name(spec, args))[1]
     assert re.search(re.escape(expected_ext) + r'"?$', got), (spec.name, got)
+
+
+# --------------------------------------------------------------------------
+# The packet tool's items role
+# --------------------------------------------------------------------------
+def test_unique_names_number_repeats_before_the_extension():
+    assert catalog.unique_names(['scan.pdf', 'a.md', 'scan.pdf', 'scan.pdf']) == [
+        'scan.pdf', 'a.md', 'scan-2.pdf', 'scan-3.pdf']
+    assert catalog.unique_names(['scan-2.pdf', 'scan.pdf', 'scan.pdf']) == [
+        'scan-2.pdf', 'scan.pdf', 'scan-3.pdf']
+    assert catalog.unique_names(['README', 'README']) == ['README', 'README-2']
+
+
+def test_item_files_lists_each_file_item_in_order():
+    args = {'sections': [{'items': [{'path': '/a.pdf'}, {'blank': True}]},
+                         {'items': [{'path': '/b.md'}, {'path': '/a.pdf'}]}]}
+    assert catalog.item_files(args, catalog.LOCAL) == ['/a.pdf', '/b.md', '/a.pdf']
+    remote = {'sections': [{'items': [{'file_id': 'f1'}, {'blank': True}]}]}
+    assert catalog.item_files(remote, catalog.REMOTE) == ['f1']
+
+
+@pytest.mark.parametrize('items,needle', [
+    ([{'blank': True}], 'at least one file'),
+    ([{}], 'either a file'),
+    ([{'path': '/a.pdf', 'blank': True}], 'either a file'),
+])
+def test_item_files_refuses_a_bad_item(items, needle):
+    with pytest.raises(catalog.InputError, match=needle):
+        catalog.item_files({'sections': [{'items': items}]}, catalog.LOCAL)
+
+
+def test_the_packet_form_is_the_apis_description():
+    spec = catalog.BY_NAME['docist_packet']
+    args = {'cover_title': 'Pack', 'cover_note': '  ', 'contents': True, 'paper': 'a4',
+            'sections': [{'title': 'S', 'divider': True, 'items': [
+                {'path': '/x/a.pdf', 'pages': '3,1', 'rotate': 90, 'label': 'First'},
+                {'blank': True}, {'path': '/y/a.pdf', 'pages': ' '}]}]}
+    data, action = catalog.prepare(spec, args, ['a.pdf', 'a-2.pdf'],
+                                   lambda: {'merge_extensions': ['.pdf']})
+    assert set(data) == {'packet'} and action == 'Built a packet of 2 files'
+    packet = json.loads(data['packet'])
+    assert packet['cover'] == {'title': 'Pack'}
+    assert packet['options']['paper'] == 'a4' and packet['options']['contents'] is True
+    assert packet['sections'] == [{'title': 'S', 'divider': True, 'items': [
+        {'id': 'section 1 item 1', 'file': 'a.pdf', 'label': 'First', 'pages': '3,1',
+         'rotate': 90},
+        {'id': 'section 1 item 2', 'kind': 'blank'},
+        {'id': 'section 1 item 3', 'file': 'a-2.pdf'}]}]
+
+
+def test_the_packet_tool_refuses_types_the_app_cannot_merge():
+    spec = catalog.BY_NAME['docist_packet']
+    args = {'sections': [{'items': [{'path': '/a.exe'}]}]}
+    with pytest.raises(catalog.InputError, match='Unsupported file type'):
+        catalog.prepare(spec, args, ['a.exe'], lambda: {'merge_extensions': ['.pdf']})
+
+
+@pytest.mark.parametrize('sections,needle', [
+    ([], 'at least 1'),
+    ([{'title': 'x'}], 'needs items'),
+    ([{'items': []}], 'at least 1'),
+    ([{'items': [{'path': '/a.pdf', 'rotate': 45}]}], 'rotate must be one of'),
+    ([{'items': [{'path': '/a.pdf', 'pages': 3}]}], 'pages must be string'),
+    ([{'items': [{'path': '/a.pdf', 'colour': 'red'}]}], 'unknown key'),
+    ([{'items': [{'file_id': 'f1'}]}], 'unknown key'),
+    ([{'items': [{'path': ''}]}], 'must not be empty'),
+    (['nope'], 'must be object'),
+])
+def test_the_sections_schema_is_checked(sections, needle):
+    schema = catalog.input_schema(catalog.BY_NAME['docist_packet'], catalog.LOCAL)
+    with pytest.raises(catalog.InputError, match=re.escape(needle)):
+        catalog.validate_arguments(schema, {'sections': sections})

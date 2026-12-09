@@ -18,24 +18,23 @@ def _pages(count):
     return f"{count} page{'' if count == 1 else 's'}"
 
 
-def parse_page_ranges(spec, page_count):
-    """Parse a page-range spec into a sorted list of unique 0-based indices.
+def _spec_pages(spec, page_count=None):
+    """The 1-based pages ``spec`` names, in the order written, repeats kept.
 
-    ``spec`` is a comma-separated list of single pages and inclusive ranges,
-    all 1-based, e.g. ``"1-3,5,8-10"``. Whitespace around tokens is ignored.
-
-    Returns a sorted list of distinct 0-based page indices.
-
-    Raises ``ValueError`` with a clear message when the spec is empty, has
-    bad syntax, or references a page outside ``1..page_count``.
+    The syntax :func:`parse_page_ranges` takes. With ``page_count`` None,
+    only the syntax is checked; otherwise a page past it is refused too.
+    Raises ``ValueError`` with a clear message.
     """
-    if page_count < 1:
-        raise ValueError("The PDF has no pages to select.")
-
     if spec is None or not str(spec).strip():
         raise ValueError("No page range provided. Try something like '1-3,5,8-10'.")
 
-    indices = set()
+    def check(page):
+        if page_count is not None and page > page_count:
+            raise ValueError(
+                f"Page {page} is out of range (the PDF has {_pages(page_count)})."
+            )
+
+    pages = []
     for raw in str(spec).split(","):
         token = raw.strip()
         if not token:
@@ -57,28 +56,49 @@ def parse_page_ranges(spec, page_count):
                 raise ValueError(
                     f"Range '{token}' is backwards; start must not exceed end."
                 )
-            if end > page_count:
-                raise ValueError(
-                    f"Page {end} is out of range (the PDF has {_pages(page_count)})."
-                )
-            for p in range(start, end + 1):
-                indices.add(p - 1)
+            check(end)
+            pages.extend(range(start, end + 1))
         else:
             if not token.isdigit():
                 raise ValueError(f"Invalid page number: '{token}'.")
             page = int(token)
             if page < 1:
                 raise ValueError("Page numbers start at 1.")
-            if page > page_count:
-                raise ValueError(
-                    f"Page {page} is out of range (the PDF has {_pages(page_count)})."
-                )
-            indices.add(page - 1)
+            check(page)
+            pages.append(page)
+    return pages
 
+
+def parse_page_ranges(spec, page_count):
+    """Parse a page-range spec into a sorted list of unique 0-based indices.
+
+    ``spec`` is a comma-separated list of single pages and inclusive ranges,
+    all 1-based, e.g. ``"1-3,5,8-10"``. Whitespace around tokens is ignored.
+
+    Returns a sorted list of distinct 0-based page indices.
+
+    Raises ``ValueError`` with a clear message when the spec is empty, has
+    bad syntax, or references a page outside ``1..page_count``.
+    """
+    if page_count < 1:
+        raise ValueError("The PDF has no pages to select.")
+
+    indices = {page - 1 for page in _spec_pages(spec, page_count)}
     if not indices:
         raise ValueError("No pages selected.")
 
     return sorted(indices)
+
+
+def page_sequence(spec, page_count=None):
+    """0-based indices for the pages ``spec`` names, in the order written,
+    a page named twice given twice: ``"3,1-2"`` is ``[2, 0, 1]``.
+
+    The same syntax and messages as :func:`parse_page_ranges`, which sorts
+    and de-duplicates instead. With ``page_count`` None only the syntax is
+    checked. Raises ``ValueError``.
+    """
+    return [page - 1 for page in _spec_pages(spec, page_count)]
 
 
 def extract_pages(input_path, output_path, indices):
