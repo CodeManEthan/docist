@@ -1,17 +1,27 @@
-"""Every page's nav and footer, the intro strip on /, and the sample files.
+"""Every page's head, nav and footer, the intro strip on /, and the sample files.
 
-The nav and the footer are shared partials (templates/_nav.html,
-templates/_footer.html); these tests read the served pages, so a template
-that drops either include, or marks the wrong link active, fails here.
+The head lines, the nav and the footer are shared partials
+(templates/_head.html, templates/_nav.html, templates/_footer.html); these
+tests read the served pages, so a template that drops an include, or marks
+the wrong link active, fails here.
 """
 import io
 import re
+from pathlib import Path
 
 import pytest
 from pypdf import PdfReader
 
 import app as flask_app_module
 from models import EmailToken, User, db
+
+# The three font lines every page loads, as _head.html renders them.
+FONT_LINES = (
+    '<link rel="preconnect" href="https://fonts.googleapis.com">\n'
+    '    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
+    '    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800'
+    '&family=JetBrains+Mono:wght@400;500&display=swap">\n'
+)
 
 NAV_RE = re.compile(r'<nav class="tool-nav"[^>]*>(.*?)</nav>', re.S)
 FOOTER_RE = re.compile(r'<footer class="site-footer">(.*?)</footer>', re.S)
@@ -106,6 +116,35 @@ def test_nav_lists_the_eight_tools_in_order(every_page):
     hrefs = re.findall(r'<a href="([^"]+)"', nav)
     assert hrefs[:8] == list(TOOL_PAGES)
     assert '<a href="/security">Watermark &amp; Security</a>' in nav
+
+
+def _page_templates():
+    folder = Path(flask_app_module.app.root_path) / flask_app_module.app.template_folder
+    return sorted(p for p in folder.glob("*.html") if not p.name.startswith("_"))
+
+
+def test_every_page_template_includes_the_shared_head():
+    pages = _page_templates()
+    assert len(pages) == 15
+    for page in pages:
+        source = page.read_text(encoding="utf-8")
+        head = source.split("</head>", 1)[0]
+        assert head.count('{% include "_head.html" %}') == 1, page.name
+        assert len(re.findall(r"""["']_head\.html["']""", source)) == 1, page.name
+        assert "fonts.googleapis.com" not in source, page.name
+        assert "fonts.gstatic.com" not in source, page.name
+
+
+def test_every_page_serves_the_font_lines_once_in_its_head(every_page):
+    for page, body in every_page.items():
+        head, _, rest = body.partition("</head>")
+        assert rest, page
+        assert head.count(FONT_LINES) == 1, page
+        # Nothing else on the page names the font hosts.
+        assert body.count("fonts.googleapis.com") == 2, page
+        assert body.count("fonts.gstatic.com") == 1, page
+        # The font lines come before the site stylesheet, as they always have.
+        assert head.index(FONT_LINES) < head.index('href="/static/style.css"'), page
 
 
 def test_index_has_the_intro_strip_and_sample_button(client):
