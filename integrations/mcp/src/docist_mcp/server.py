@@ -148,8 +148,10 @@ def build_server(settings: Settings | None = None, transport=None) -> MCPServer:
         inputs = list(dict.fromkeys(resolved))    # a file two items name: one upload
         upload_names = dict(zip(inputs, catalog.unique_names(
             [os.path.basename(path) for path in inputs])))
-        data, action = catalog.prepare(spec, args, [upload_names[p] for p in resolved],
-                                       formats)
+        names = [upload_names[p] for p in resolved]
+        # A renamed twin keeps its own name as its label.
+        args = catalog.label_renamed(args, [os.path.basename(p) for p in resolved], names)
+        data, action = catalog.prepare(spec, args, names, formats)
         uploads = [(spec.field, path, upload_names[path]) for path in inputs]
         return run(action, spec.endpoint, inputs, data, fallback=catalog.fallback_name(spec, args),
                    output_name=args.get('output_name'), uploads=uploads)

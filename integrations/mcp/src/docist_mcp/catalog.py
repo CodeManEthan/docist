@@ -287,6 +287,32 @@ def unique_names(names):
     return unique
 
 
+def label_renamed(args, originals, names):
+    """``args`` with each unlabelled file item whose upload was renamed
+    labelled with its file's own name.
+
+    ``originals`` are the file items' own file names and ``names`` their
+    upload names (:func:`unique_names`), one each per file item in packet
+    order. A same-named file from another folder goes up as ``scan-2.pdf``;
+    the packet labels an unlabelled item with its upload name, so without
+    this its contents line and bookmark would read ``scan-2.pdf`` for the
+    file the person knows as ``scan.pdf``. ``args`` is not changed.
+    """
+    pairs = iter(zip(originals, names))
+    sections = []
+    for section in args.get('sections') or ():
+        items = []
+        for item in section.get('items') or ():
+            if not item.get('blank'):
+                original, name = next(pairs)
+                label = item.get('label')
+                if original != name and not (isinstance(label, str) and label.strip()):
+                    item = {**item, 'label': original}
+            items.append(item)
+        sections.append({**section, 'items': items})
+    return {**args, 'sections': sections}
+
+
 def _packet_form(args, names):
     """The ``packet`` field: the call's sections and options as the API's
     packet description. ``names`` are the upload names of the file items,

@@ -315,11 +315,15 @@ def test_packet_with_cover_dividers_and_contents(make_server, samples, tmp_path)
     reader = PdfReader(str(out))
     assert 'Field Report' in reader.pages[0].extract_text()
     contents = reader.pages[1].extract_text()
-    for line in ('Notes', 'Evidence', 'The note', 'sample-report.pdf', 'sample-chart.png',
-                 'sample-report-2.pdf'):
+    for line in ('Notes', 'Evidence', 'The note', 'sample-report.pdf', 'sample-chart.png'):
         assert line in contents, line
+    # The twin goes up as sample-report-2.pdf but reads as its own name.
+    assert contents.count('sample-report.pdf') == 3 and 'sample-report-2' not in contents
     assert reader.pages[5].rotation == 90 and reader.pages[6].rotation == 90
     assert [o.title for o in reader.outline if not isinstance(o, list)] == ['Notes', 'Evidence']
+    evidence = reader.outline[reader.outline.index(
+        next(o for o in reader.outline if not isinstance(o, list) and o.title == 'Evidence')) + 1]
+    assert [o.title for o in evidence if not isinstance(o, list)].count('sample-report.pdf') == 3
 
 
 def test_packet_rotates_every_page_without_pages(make_server, samples):

@@ -287,6 +287,27 @@ def test_unique_names_number_repeats_before_the_extension():
     assert catalog.unique_names(['README', 'README']) == ['README', 'README-2']
 
 
+def test_a_renamed_unlabelled_item_is_labelled_with_its_own_name():
+    args = {'sections': [{'title': 'A', 'items': [
+        {'path': '/one/scan.pdf'}, {'blank': True}, {'path': '/two/scan.pdf'},
+        {'path': '/three/scan.pdf', 'label': 'Back page'},
+        {'path': '/four/scan.pdf', 'label': '  '}, {'path': '/one/scan.pdf'}]}]}
+    originals = ['scan.pdf'] * 5
+    names = ['scan.pdf', 'scan-2.pdf', 'scan-3.pdf', 'scan-4.pdf', 'scan.pdf']
+    labelled = catalog.label_renamed(args, originals, names)
+    items = labelled['sections'][0]['items']
+    assert [item.get('label') for item in items] == [
+        None, None, 'scan.pdf', 'Back page', 'scan.pdf', None]
+    assert labelled['sections'][0]['title'] == 'A'
+    assert 'label' not in args['sections'][0]['items'][2]       # the call's args unchanged
+
+    form = json.loads(catalog._packet_form(labelled, names)[catalog.PACKET_FIELD])
+    entries = [i for i in form['sections'][0]['items'] if i.get('kind') != 'blank']
+    assert [(e['file'], e.get('label')) for e in entries] == [
+        ('scan.pdf', None), ('scan-2.pdf', 'scan.pdf'), ('scan-3.pdf', 'Back page'),
+        ('scan-4.pdf', 'scan.pdf'), ('scan.pdf', None)]
+
+
 def test_item_files_lists_each_file_item_in_order():
     args = {'sections': [{'items': [{'path': '/a.pdf'}, {'blank': True}]},
                          {'items': [{'path': '/b.md'}, {'path': '/a.pdf'}]}]}
