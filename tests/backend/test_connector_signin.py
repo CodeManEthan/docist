@@ -8,6 +8,7 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
+import flask
 import pytest
 from sqlalchemy import func, select
 
@@ -101,6 +102,46 @@ def test_switch_off_every_connector_path_is_the_ordinary_404(client):
             assert _no_cors(resp), (method, path)
             if method == 'GET':
                 assert resp.data == unknown.data, path
+
+
+def _slash_variants(path):
+    """``path`` with a doubled slash at each of its slashes, a leading
+    ``//`` and ``///``, and a trailing slash added or taken away."""
+    variants = {path + '/', '//' + path.lstrip('/'), '///' + path.lstrip('/'),
+                path.rstrip('/') or '/'}
+    for at, ch in enumerate(path):
+        if ch == '/':
+            variants.add(path[:at] + '/' + path[at:])
+    return sorted(variants - {path})
+
+
+@pytest.mark.parametrize('path', CONNECTOR_PATHS)
+def test_switch_off_slash_variants_are_the_ordinary_404(client, path):
+    unknown = client.get('/no-such-page-anywhere')
+    for variant in _slash_variants(path):
+        for method in METHODS:
+            # PATH_INFO as a server passes it: the test client would read a
+            # leading // as a host.
+            resp = client.open('/', method=method, environ_overrides={'PATH_INFO': variant},
+                               headers={'Origin': 'https://evil.example',
+                                        'Access-Control-Request-Method': 'POST'})
+            assert resp.request.environ['PATH_INFO'] == variant
+            assert resp.status_code == 404, (method, variant)
+            assert 'Location' not in resp.headers, (method, variant)
+            assert _no_cors(resp), (method, variant)
+            if method == 'GET':
+                assert resp.data == unknown.data, variant
+
+
+def test_switch_off_a_queued_slash_redirect_to_a_connector_path_is_the_404():
+    from werkzeug.exceptions import NotFound
+    from werkzeug.routing import RequestRedirect
+    with app.test_request_context('/somewhere'):
+        flask.request.routing_exception = RequestRedirect('http://localhost/oauth/register/')
+        with pytest.raises(NotFound):
+            mcp_remote.gate()
+        flask.request.routing_exception = RequestRedirect('http://localhost/account/')
+        assert mcp_remote.gate() is None
 
 
 def test_switch_on_without_an_issuer_is_still_off(client, monkeypatch):

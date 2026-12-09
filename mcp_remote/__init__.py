@@ -10,8 +10,8 @@ header. ``app.config['MCP_REMOTE']`` holds the effective switch, and
 
 While the switch is off, every path of the feature (:data:`PATHS`) answers
 the ordinary 404, with no CORS headers, as the first step of app.py's
-before-request chain (:func:`gate`), whatever the method and whether or not
-a route exists there yet.
+before-request chain (:func:`gate`), whatever the method, however its
+slashes are written, and whether or not a route exists there yet.
 
 Modules:
 
@@ -20,7 +20,11 @@ Modules:
     clients    dynamic client registration: the redirect URI rule, the cap
                on unapproved registrations and their eviction and expiry
 """
+import re
+from urllib.parse import urlsplit
+
 from flask import abort, current_app, request
+from werkzeug.routing import RequestRedirect
 
 from utils import public_url
 
@@ -38,6 +42,7 @@ PATHS = (
     ('/connect', '/connect/'),
     ('/account/apps', '/account/apps/'),
 )
+_SLASHES = re.compile(r'/{2,}')
 
 
 def is_connector_path(path):
@@ -87,8 +92,21 @@ def resource_url():
     return url(MCP_PATH)
 
 
+def _gated_paths():
+    """The request's path as each layer of the app may read it: as sent,
+    with runs of slashes collapsed (Werkzeug's ``merge_slashes``), and the
+    target of the redirect URL matching has queued for it (a doubled or a
+    missing trailing slash). The gate runs before that redirect is sent."""
+    paths = {request.path, _SLASHES.sub('/', request.path)}
+    routing = getattr(request, 'routing_exception', None)
+    if isinstance(routing, RequestRedirect):
+        paths.add(urlsplit(routing.new_url).path)
+    return paths
+
+
 def gate():
-    """The ordinary 404 for every connector path while the switch is off."""
-    if is_connector_path(request.path) and not enabled():
+    """The ordinary 404 for every connector path while the switch is off,
+    whatever slashes the path is written with."""
+    if not enabled() and any(is_connector_path(path) for path in _gated_paths()):
         abort(404)
     return None
