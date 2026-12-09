@@ -12,14 +12,14 @@ read from the running app's config, so they follow the env vars below.
 
 | Data | Where | How long | Controlled by |
 |---|---|---|---|
-| Email address, password hash, account dates, plan | database, `users` table | until the operator deletes the row, which `/privacy` offers on request to the contact address (no delete feature) | none |
+| Email address, password hash, account dates, plan | database, `users` table | until the account is deleted, by its user (Account page) or the operator (`flask delete-user`) | none |
 | Session cookie (user id, session epoch, CSRF token, anonymous owner id) | the visitor's browser, signed | 30 days after sign-in; browser session when signed out | none (fixed at 30 days in `app.py`) |
-| API key hash, prefix, label, dates | database, `api_keys` table | active keys: until the operator deletes the row; revoked keys: `DOCIST_DATA_RETENTION_DAYS` after revoking (default 90) | `DOCIST_DATA_RETENTION_DAYS` (revoked keys only) |
+| API key hash, prefix, label, dates | database, `api_keys` table | active keys: until the account is deleted; revoked keys: `DOCIST_DATA_RETENTION_DAYS` after revoking (default 90) | `DOCIST_DATA_RETENTION_DAYS` (revoked keys only) |
 | Email verify / reset token hashes | database, `email_tokens` table | usable 48 h / 1 h; deleted `DOCIST_DATA_RETENTION_DAYS` after use or expiry (default 90) | lifetimes fixed in `models.py`; deletion by `DOCIST_DATA_RETENTION_DAYS` |
-| Subscription id, status, period end, end date, last event time | database, `billing_subscriptions` table | until the operator deletes the row | none |
+| Subscription id, status, period end, end date, last event time | database, `billing_subscriptions` table | until the account is deleted | none |
 | Handled webhook ids and event types (no personal data) | database, `billing_webhook_events` table | until the operator deletes the row | none |
 | Polar subscription ids still to be revoked, with retry counts (no user id, no email) | database, `billing_pending_revokes` table | until Polar confirms the revoke, then deleted | none |
-| Account id (as Polar's external customer id) and email address; what you type at checkout | Polar, the merchant of record | Polar's own retention | outside Docist |
+| Account id (as Polar's external customer id) and email address; what you type at checkout | Polar, the merchant of record | the customer: until the account is deleted, when Docist deletes it at Polar and asks Polar to anonymise its email and name; orders and payments: Polar's own retention | outside Docist |
 | Daily usage counts per hashed IP or per user | database, `usage` table | `DOCIST_DATA_RETENTION_DAYS` after the day (default 90) | `DOCIST_DATA_RETENTION_DAYS` |
 | Raw client IPs and emails in throttles | worker memory | at least the throttle window; until restart at worst | `DOCIST_RATE_WINDOW` (POST limiter only) |
 | Uploaded files | per-request temp directory | until the request ends | none |
@@ -42,16 +42,18 @@ salt by default). The plain password is never stored or logged.
 **Account metadata.** `verified_at`, `plan`, `session_epoch`, `disabled` and
 `created_at` (`models.py:65-69`).
 
-**Retention.** There is no account-deletion feature, in the web app or the
-operator CLI (`app.py` has `set-plan`, `verify-user` and `cleanup-data`,
-which never deletes a user). A user row, its active keys and live tokens stay
-until the operator deletes them in the database by hand; its old usage rows,
-spent tokens and revoked keys go earlier (see
-[Deleting old rows](#deleting-old-rows)). `/privacy` tells a user to email
-the contact address (`DOCIST_CONTACT_EMAIL`) to have their account, keys and
-usage removed. `DOCIST_DATA_RETENTION_DAYS` controls how long usage rows,
-used or expired tokens and revoked keys are kept; no env var controls the
-rest (the user row, active keys and live tokens).
+**Retention.** A user row, its active keys, live tokens and subscription row
+stay until the account is deleted (see
+[Deleting an account](#deleting-an-account)); its old usage rows, spent tokens
+and revoked keys go earlier (see [Deleting old rows](#deleting-old-rows)).
+`DOCIST_DATA_RETENTION_DAYS` controls how long usage rows, used or expired
+tokens and revoked keys are kept; no env var controls the rest.
+
+**Ids.** `users` is created with SQLite's `AUTOINCREMENT` (Postgres sequences
+never reuse ids either), so a deleted account's id is never handed to a later
+sign-up on a database created since. A new account's `session_epoch` starts
+at a random number, so a cookie left from a deleted account cannot match a
+later account that gets the same id on an older SQLite database.
 
 ## Sessions
 
@@ -241,7 +243,7 @@ reached Polar's checkout (`models.py`, `BillingSubscription`): Polar's
 subscription id, its status, the current period's end, whether it ends at
 that period's end, when it ends or ended, and the time of the newest event
 applied. It holds no card details, address or email. No env var controls how
-long a row is kept; it stays until the operator deletes it.
+long a row is kept; it stays until the account is deleted.
 
 **Handled webhooks.** `billing_webhook_events` (`models.py`,
 `ProcessedWebhook`): the `webhook-id` of each Polar event handled, its event
@@ -262,8 +264,37 @@ account's email address (`utils/billing.py`, `_account_customer_id`); the
 checkout and the customer portal then name that customer (`create_checkout_url`,
 `create_portal_url`). The name, card and billing address a subscriber types
 at checkout go to Polar directly and never pass through Docist. Polar, as
-merchant of record, keeps its customer, order and payment records under its
-own retention.
+merchant of record, keeps its order and payment records under its own
+retention. Deleting the account deletes the Polar customer whose external id
+is the account's id and asks Polar to anonymise its email and name
+(`utils/billing.py`, `delete_customer` with `anonymize=True`).
+
+## Deleting an account
+
+The account page's **Delete my account** (`POST /account/delete`, password
+typed again) and `flask --app app delete-user EMAIL` run the same function,
+`utils/account_deletion.py`, `delete_account`:
+
+1. It locks the user's row, the lock the Polar webhook also takes, and holds
+   it to the commit, so no webhook event for the user is applied meanwhile.
+2. With billing on, it revokes a subscription that has not ended, then
+   deletes the Polar customer (anonymised). If Polar refuses either, nothing
+   is deleted. With billing off, a user with any subscription row is refused.
+3. One transaction deletes the user's `api_keys`, `email_tokens` and `u:<id>`
+   `usage` rows (in the cleanup's `DELETE_ORDER`), its
+   `billing_subscriptions` row, then the `users` row. Sessions and API keys
+   stop working with it.
+4. After the commit it removes the user's results in `output/` and Packet
+   Builder entries in `staging/` (by the user's owner tag), best effort; what
+   it misses expires on the usual schedule.
+
+What stays: `usage` rows under a hashed IP (no user id; the cleanup removes
+them), results and staged files made while signed out (they belong to the
+browser session), `billing_webhook_events` and `billing_pending_revokes`
+(no user id), throttle memory until its window passes, mail already sent,
+server logs, the visitor's browser storage, and Polar's orders and payments.
+A webhook that arrives later for the deleted account matches no user; one
+for a subscription still charging revokes it (Billing, above).
 
 ## Email sends
 
@@ -282,6 +313,10 @@ single-use token (`routes/auth.py:181-216`).
 - `resend`: sent to Resend's API, `https://api.resend.com/emails`
   (`utils/mailer.py:36`, `111-135`). Resend then holds the address and the
   message under its own retention.
+
+Deleting an account sends one last email to its address, saying what was
+deleted and whether a subscription was cancelled, and naming the contact
+address (`utils/account_deletion.py`, `send_goodbye`).
 
 Every email ends with one footer line saying how to stop all email from
 Docist (delete the account) and the contact address (`utils/mailer.py`,
@@ -316,6 +351,8 @@ What can reach the log:
   event for a subscription with no live account behind it logs the
   subscription id and status, never its external id (a deleted account's
   user id).
+- Deleting an account: its user id, once when it is deleted, or when Polar
+  or the database refused and it was not (`utils/account_deletion.py`).
 - Console-backend emails, above.
 
 ## What Docist does not do

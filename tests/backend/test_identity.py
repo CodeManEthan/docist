@@ -1,5 +1,6 @@
 """Client IP (proxy trust, IPv6 grouping), anonymous subject, session
 loading (epoch, disabled users) and result owner tags."""
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -95,8 +96,9 @@ class TestAnonSubject:
         with app.test_request_context(environ_base={"REMOTE_ADDR": "203.0.113.10"}):
             c = identity.anon_subject()
         assert a == b != c
-        assert a.startswith("ip:") and len(a) == 3 + 16
-        assert "203" not in a
+        assert a.startswith("ip:") and re.fullmatch(r"[0-9a-f]{16}", a[3:])
+        # Hex can't hold the dotted address; a fragment like "203" turns up by chance.
+        assert "203.0.113.9" not in a
 
 
 def _session(client):
@@ -141,7 +143,7 @@ class TestLoadIdentity:
             from flask import session
             session["owner"] = "stale"
             identity.login_user(user)
-            assert session["uid"] == user.id and session["epoch"] == 0
+            assert session["uid"] == user.id and session["epoch"] == user.session_epoch
             assert session.permanent and "owner" not in session
             assert identity.current_user() is user
             identity.logout_user()

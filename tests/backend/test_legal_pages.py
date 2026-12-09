@@ -219,11 +219,16 @@ def test_contact_is_escaped(client, config):
     assert "&lt;script&gt;" in body
 
 
-def test_privacy_says_to_email_to_have_the_account_removed(client, config):
+def test_privacy_explains_deleting_the_account(client, config):
     config(CONTACT_EMAIL="support@docist.example")
-    assert ('There is no delete button yet: email <a href="mailto:support@docist.example" '
-            'class="legal-contact">support@docist.example</a> to have your account, '
-            'keys and usage removed.') in _body(client, "/privacy")
+    body = _body(client, "/privacy")
+    assert "There is no delete button yet" not in body
+    assert 'id="delete"' in body and 'href="/account#delete"' in body
+    assert "<strong>Delete my account</strong>" in body
+    assert "cancelled first, immediately" in body
+    assert ('For a privacy request this page doesn\'t cover, write to '
+            '<a href="mailto:support@docist.example" class="legal-contact">'
+            'support@docist.example</a>.') in body
 
 
 def _start(env_extra):

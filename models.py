@@ -57,15 +57,24 @@ def database_url(env):
     return url
 
 
+def _initial_epoch():
+    """A random starting ``session_epoch``, so a cookie left over from a
+    deleted account can never match a later account that gets the same id."""
+    return secrets.randbelow(2 ** 30)
+
+
 class User(db.Model):
     __tablename__ = 'users'
+    # SQLite would otherwise hand a deleted account's id to the next sign-up
+    # (Postgres sequences never reuse ids). Applies to new databases only.
+    __table_args__ = {'sqlite_autoincrement': True}
 
     id = db.Column(db.Integer, primary_key=True)
     email = db.Column(db.String(254), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     verified_at = db.Column(db.DateTime, nullable=True)
     plan = db.Column(db.String(20), nullable=False, default='free')
-    session_epoch = db.Column(db.Integer, nullable=False, default=0)
+    session_epoch = db.Column(db.Integer, nullable=False, default=_initial_epoch)
     disabled = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 

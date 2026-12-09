@@ -53,7 +53,32 @@
             {% else %}
             <p>This server has turned off the cleanup of old records: daily counts, revoked API keys, and used or expired verification and reset codes are kept until the account is deleted.</p>
             {% endif %}
-            <p>Everything else in your account is kept until the account is deleted. There is no delete button yet: email {% include "_contact.html" %} to have your account, keys and usage removed.</p>
+            <p>Everything else in your account (the account itself, active API keys, links that still work and the record of your subscription) is kept until you delete the account: see <a href="#delete">Deleting your account</a>. The cleanup never deletes an account.</p>
+        </section>
+
+        <section class="account-section" id="delete">
+            <h2>Deleting your account</h2>
+            <p>Sign in, open <a href="/account#delete">Account</a>, and use <strong>Delete my account</strong> at the bottom of the page. You type your password again to confirm. If you can't sign in, reset your password from the sign-in page first. For a privacy request this page doesn't cover, write to {% include "_contact.html" %}.</p>
+            <p>If you have a subscription, it is cancelled first, immediately rather than at the end of the period, so you are not charged again. Then your customer record at Polar, the payment provider, is deleted, and Polar is asked to anonymise the email address and name it held. If either can't be done at that moment, nothing is deleted and you can try again.</p>
+            <p>Deleting removes, straight away:</p>
+            <ul>
+                <li>your email address, password hash, plan and account dates;</li>
+                <li>your API keys, which stop working at once, and your verification and reset links;</li>
+                <li>your daily operation counts;</li>
+                <li>the record of your subscription on this server;</li>
+                <li>your results and Packet Builder files still on the server.</li>
+            </ul>
+            <p>Every browser signed in to the account is signed out.</p>
+            <p>Some things stay, because Docist can't tie them to you or doesn't hold them:</p>
+            <ul>
+                <li>Daily counts kept under a hash of your IP address, from before you verified your email or from using Docist signed out. They carry no account or email and are shared by everyone on that address; {% if retention_days %}they are deleted {{ retention_days }} day{{ '' if retention_days == 1 else 's' }} after their day, like every guest count{% else %}they are kept, since this server has turned that cleanup off{% endif %}.</li>
+                <li>Results and Packet Builder files made while signed out. They belong to that browser session and are deleted on the schedule above.</li>
+                <li>Your email address in the sign-in throttle's memory, until its window passes or the server restarts.</li>
+                <li>Emails already sent to you, and the server log, under the email provider's and the host's own retention. The deletion is logged by account number only.</li>
+                <li>Your orders and payment history at Polar, which as merchant of record keeps them under its own terms and the law (for example for tax).</li>
+                <li>What your browser stores (Packet Builder drafts, paper size, walkthrough). Clear this site's data in your browser to remove them.</li>
+            </ul>
+            <p>{% if email_backend != 'console' %}You get one last email confirming the deletion. {% endif %}You can sign up again later with the same address; it will be a new, empty account.</p>
         </section>
 
         <section class="account-section" id="payments">
