@@ -2,10 +2,10 @@
 (/refunds).
 
 They describe what this instance actually does, so every figure a setting can
-change is read from the app config when the page is rendered: how long results
-and staged files are kept, the daily limits, the upload caps, the rate limit,
-the session lifetime and which email backend sends mail. docs/DATA.md is the
-full inventory these pages summarize.
+change is read from the app config when the page is rendered: how long results,
+staged files and old account records are kept, the daily limits, the upload
+caps, the rate limit, the session lifetime and which email backend sends mail.
+docs/DATA.md is the full inventory these pages summarize.
 
 The contact address comes from DOCIST_CONTACT_EMAIL (app.py). When it is
 unset, the pages show a visible placeholder instead of an address, so an
@@ -64,6 +64,7 @@ def _facts():
         'session_days': config['PERMANENT_SESSION_LIFETIME'].days,
         'verify_hours': _hours(TOKEN_TTL['verify']),
         'reset_hours': _hours(TOKEN_TTL['reset']),
+        'retention_days': int(config['DATA_RETENTION_DAYS']),
         'limit_anon': config['LIMIT_ANON'],
         'limit_free': config['LIMIT_FREE'],
         'limit_paid': config['LIMIT_PAID'],
