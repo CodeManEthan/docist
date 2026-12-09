@@ -39,7 +39,7 @@ test('the table cannot be changed by a page script', () => {
 test('the step texts are the final wording', () => {
     assert.equal(W.stepText(1), 'Docist is seven document tools and an API that run in your browser. This walkthrough shows each one in about a minute: use Next, or end it any time.');
     assert.equal(W.stepText(4), 'For a document with sections, a cover, a contents page, or pages in your own order. Add files of any kind, arrange their pages, build one PDF.');
-    assert.equal(W.stepText(8), 'Every one-file tool is also an HTTP endpoint: send a file and the result comes back in the response. The Packet Builder is browser-only.');
+    assert.equal(W.stepText(8), 'Every tool is also an HTTP endpoint, the Packet Builder included: send the files and the result comes back in the response.');
 });
 
 test('stepUrl and countText', () => {

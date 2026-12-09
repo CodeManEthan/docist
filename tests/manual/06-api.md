@@ -32,7 +32,7 @@ print(len(d['convert_sources']), 'convert sources;', len(d['convert_matrix']), '
 print('paper:', d['paper'], '| ocr:', [l['code'] for l in d['ocr_languages']])"
 ```
 **Expect:** keys `convert_matrix`, `convert_sources`, `merge_extensions`,
-`ocr_languages`, `operations`, `paper`. 16 operations (every POST
+`ocr_languages`, `operations`, `paper`. 17 operations (every POST
 endpoint). 21 merge extensions: `.pdf` plus 20 more, 16 file types once
 aliases such as `.jpeg`/`.jpg` and `.htm`/`.html` fold. 24 convert
 sources. Paper `['letter', 'a4']`. OCR lists the host's Tesseract
@@ -277,6 +277,33 @@ and `400`; the right one gives `api-protected-unlocked.pdf` with
 `encrypted: False | 3 pages`, the DOC A pages, and no password prompt in
 a viewer. Without A19's file, `$FX/encrypted-aes256.pdf` (same password)
 works the same way.
+- [ ] Pass
+
+## A21 ⚡ Packet with a cover, dividers and contents
+```bash
+curl -sf -X POST $BASE/api/v1/packet \
+  -F "files[]=@$FX/odd-3p.pdf" -F "files[]=@$FX/sample.md" \
+  -F 'packet={"cover": {"title": "API Packet"}, "options": {"contents": true},
+    "sections": [
+      {"title": "Notes", "divider": true, "items": [{"file": "sample.md"}]},
+      {"title": "Document", "divider": true, "items": [
+        {"file": "odd-3p.pdf", "pages": "3,1", "rotate": 90}]}]}' \
+  -D - -o api-packet.pdf | grep -i -e disposition -e x-docist-pages && python -c "
+from pypdf import PdfReader; r = PdfReader('api-packet.pdf')
+print(len(r.pages), 'pages;', [o.title for o in r.outline if not isinstance(o, list)],
+      [p.rotation for p in r.pages][-2:])"
+curl -s -X POST $BASE/api/v1/packet -F "files[]=@$FX/odd-3p.pdf" \
+  -F 'packet={"sections": [{"items": [{"id": "x", "file": "odd-3p.pdf", "pages": "2,9"}]}]}' \
+  -w '\n%{http_code}\n'
+```
+**Expect:** `API_Packet.pdf`, `X-Docist-Pages` matching the page count:
+the cover, a contents page listing both sections, the Notes divider and
+the rendered markdown, the Document divider, then DOC A's third page and
+its first page, both turned a quarter clockwise (the last two rotations
+print `[90, 90]`); bookmarks `['Notes', 'Document']`. The contents lines
+link to their pages. The second call answers `400` with
+`"code": "out_of_range"` and `"items": [{"code": "out_of_range", "id": "x"}]`.
+Nothing appears in `output/` or `staging/`.
 - [ ] Pass
 
 Cleanup: `rm -f api-*.pdf api-*.zip api-*.txt`
