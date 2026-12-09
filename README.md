@@ -158,6 +158,10 @@ Call it with an API key from `/account`, sent as a bearer token. Sign up, verify
 
 ![The top of the /api page: the intro saying how to call the API on this server, with a key or keyless at the guest limit of 30 a day, and the merge endpoint's field table](docs/screenshots/api.png)
 
+## Use Docist from Claude
+
+[`integrations/`](integrations/README.md) holds a local MCP server and a Claude Code skill that put the API's merge, convert, extract, split, OCR, booklet and watermark tools inside Claude Code and Claude Desktop, called with your own API key. Say "merge these three files into a packet" and the result is written next to your files. The README there covers install (`claude mcp add` or Claude Desktop's config file), getting a key from `/account`, a worked example and troubleshooting.
+
 ## Security & Deployment
 
 Docist ships hardened for small self-hosted deployments (see `DEPLOYMENT.md` for the full recipe — gunicorn, nginx, systemd):

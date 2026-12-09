@@ -61,3 +61,32 @@ jobs:
 
       - name: Run the front-end tests
         run: node --test tests/frontend/*.test.js
+
+  mcp:
+    name: MCP server (Python 3.12)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            integrations/mcp/pyproject.toml
+
+      # The tests run the app from this repository; Tesseract and Ghostscript
+      # let the OCR tool's test take its success path.
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr ghostscript
+
+      - name: Install the app and the MCP server
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -e "integrations/mcp[test]"
+
+      - name: Run the MCP server's tests
+        run: python -m pytest integrations/mcp/tests -q
