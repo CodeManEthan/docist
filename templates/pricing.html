@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docist &mdash; Pricing</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link rel="stylesheet" href="/static/style.css">
+    {% include "_csrf_head.html" %}
+    <style>
+        /* Page-local layout only; the shared look comes from style.css. */
+        .container { max-width: 820px; }
+        .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+                 gap: 18px; margin-top: 20px; }
+        .plan-card { border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+        .plan-card h2 { font-size: 1.2em; margin-bottom: 4px; }
+        .plan-price { font-size: 1.6em; font-weight: 800; margin: 6px 0 12px; }
+        .plan-card ul { margin: 0 0 14px 18px; color: var(--ink-soft); }
+        .plan-card li { margin-bottom: 6px; }
+        .plan-card .btn { width: auto; padding: 10px 22px; }
+        .plan-terms { color: var(--ink-soft); font-size: 0.9em; margin-top: 10px; }
+        .plan-soon { display: inline-block; padding: 8px 16px; border: 1px dashed var(--line);
+                     border-radius: 10px; font-weight: 600; }
+        .plan-lapse { margin-top: 26px; color: var(--ink-soft); }
+    </style>
+</head>
+<body>
+    {% include "_nav.html" %}
+    <div class="container">
+        <h1>Pricing</h1>
+        <p class="subtitle">Every tool works for free within a daily limit. One paid plan lifts the limits.</p>
+
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+        <p class="{{ 'login-error' if category == 'error' else 'flash' }}">{{ message }}</p>
+        {% endfor %}
+
+        <div class="plans">
+            <section class="plan-card" id="plan-free">
+                <h2>Free</h2>
+                <p class="plan-price">$0</p>
+                <ul>
+                    <li>{{ free_limit }} operations a day with a verified account ({{ anon_limit }} as a guest)</li>
+                    <li>Uploads up to {{ upload_mb }} MB per request</li>
+                    <li>Every tool and the REST API</li>
+                </ul>
+            </section>
+
+            <section class="plan-card" id="plan-monthly">
+                <h2>Monthly</h2>
+                <p class="plan-price">{{ price }} <small>a month</small></p>
+                <ul>
+                    <li>{% if paid_limit %}{{ paid_limit }} operations a day{% else %}Unlimited daily operations{% endif %}</li>
+                    <li>Larger uploads: up to {{ paid_upload_mb }} MB of PDFs and Word files per request in Merge and Convert</li>
+                </ul>
+                {% if not billing_enabled %}
+                <p class="plan-soon">Coming soon</p>
+                {% elif not user %}
+                <p><a class="btn" href="/login?next=/pricing">Sign in to subscribe</a></p>
+                {% elif tier == 'unverified' %}
+                <p>Verify your email to subscribe. <a href="/account">Go to Account</a></p>
+                {% elif tier == 'paid' %}
+                <p>You're on a paid plan. <a href="/account">Manage it from Account</a></p>
+                {% else %}
+                <form method="post" action="/billing/checkout">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn">Subscribe for {{ price }} a month</button>
+                </form>
+                {% endif %}
+                <p class="plan-terms">{{ price }} a month, renews monthly until you cancel. Cancel anytime from Account → Manage billing.</p>
+            </section>
+        </div>
+
+        <p class="plan-lapse">If a subscription ends or a payment can't be collected, the account goes back
+           to the free limits ({{ free_limit }} operations a day, {{ upload_mb }} MB uploads). Your account,
+           API keys and settings stay. Payments are handled by Polar, the merchant of record.</p>
+    </div>
+    {% include "_footer.html" %}
+</body>
+</html>
