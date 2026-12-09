@@ -352,6 +352,34 @@ REFUSED = [
     '',
     None,
     42,
+    # Hosts a browser reads differently from how they print.
+    'https://evil.example\\.claude.ai/cb',             # a browser reads a backslash as /
+    'https://app.example\\@evil.example/cb',
+    'http://localhost\\.evil.example/cb',
+    'https://app.example/c\\b',
+    'https://evil%2Eexample/cb',                        # percent-encoded host
+    'https://evil.example%2F.claude.ai/cb',
+    'https://%65vil.example/cb',
+    'https://[fe80::1%25eth0]/cb',
+    'https://a..example/cb',
+    'https://app.example./cb',
+    'https://.app.example/cb',
+    'https://a_b.example/cb',
+    'https://a;b.example/cb',
+    'https://-app.example/cb',
+    'https://' + 'a' * 64 + '.example/cb',
+    'https://xn--zz.example/cb',                        # not a valid punycode label
+    'https://\u200b.example/cb',                        # zero-width space, not printable
+    'https://app\u200d.example/cb',                     # zero-width joiner
+    'https://0x7f000001/cb',                            # numbers a browser reads as IPv4
+    'https://2130706433/cb',
+    'https://127.1/cb',
+    'https://1.2.3.4.5/cb',
+    'https://010.0.0.1/cb',
+    'https://app.0x10/cb',
+    'https://[evil]/cb',
+    'http://[::ffff:127.0.0.1]/cb',
+    'http://127.0.0.1.nip.io/cb',
 ]
 
 
@@ -363,6 +391,42 @@ def test_redirect_allowlist_accepts(uri):
 @pytest.mark.parametrize('uri', REFUSED)
 def test_redirect_allowlist_refuses(uri):
     assert clients.redirect_uri_problem(uri) is not None
+
+
+@pytest.mark.parametrize('given,stored', [
+    ('https://аpp.example/cb', 'https://xn--pp-6kc.example/cb'),          # Cyrillic а
+    ('https://pаypal.com/cb', 'https://xn--pypal-4ve.com/cb'),            # mixed scripts
+    ('https://АРР.example/cb', 'https://xn--80a6aa.example/cb'),          # all Cyrillic
+    ('https://ｅｖｉｌ．example/cb', 'https://evil.example/cb'),           # fullwidth
+    ('https://Straße.example/cb', 'https://xn--strae-oqa.example/cb'),
+    ('https://xn--pp-6kc.example/cb', 'https://xn--pp-6kc.example/cb'),
+    ('HTTPS://APP.EXAMPLE:8443/CB?X=1', 'https://app.example:8443/CB?X=1'),
+    ('https://app.example:/cb', 'https://app.example/cb'),
+    ('https://93.184.216.34/cb', 'https://93.184.216.34/cb'),
+    ('https://[2001:DB8:0:0::1]/cb', 'https://[2001:db8::1]/cb'),
+    ('http://[0:0::1]:9/cb', 'http://[::1]:9/cb'),
+    ('http://LocalHost:3000/cb', 'http://localhost:3000/cb'),
+    ('com.example.app:/cb', 'com.example.app:/cb'),
+    ('https://claude.ai/api/mcp/auth_callback', 'https://claude.ai/api/mcp/auth_callback'),
+])
+def test_a_redirect_uri_is_stored_with_its_host_in_ascii(given, stored):
+    assert clients.normalize_redirect_uri(given) == stored
+    assert clients.normalize_redirect_uri(stored) == stored
+
+
+def test_registration_stores_and_returns_the_ascii_form(connector):
+    resp = _register(connector, redirect_uris=['https://аpp.example/cb'])
+    assert resp.status_code == 201
+    assert resp.get_json()['redirect_uris'] == ['https://xn--pp-6kc.example/cb']
+    stored = _db(lambda: db.session.execute(select(OAuthClient.redirect_uris)).scalar_one())
+    assert json.loads(stored) == ['https://xn--pp-6kc.example/cb']
+
+
+def test_a_backslash_host_refuses_the_registration(connector):
+    resp = _register(connector, redirect_uris=['https://evil.example\\.claude.ai/cb'])
+    assert resp.status_code == 400 and resp.get_json()['error'] == 'invalid_redirect_uri'
+    assert _db(lambda: db.session.execute(
+        select(func.count()).select_from(OAuthClient)).scalar_one()) == 0
 
 
 def test_the_named_private_schemes_are_pinned():

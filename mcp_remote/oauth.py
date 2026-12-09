@@ -160,15 +160,18 @@ def _loopback_key(uri):
 
 
 def match_redirect(client, requested):
-    """``requested`` when it is one of ``client``'s registered redirect URIs,
-    character for character, or a loopback one that differs from a
-    registered loopback URI only in its port. Else None."""
-    if not isinstance(requested, str) or not requested:
+    """The redirect URI to use, in its stored (normalized) form, when
+    ``requested``, normalized by the same parser as registration, is one of
+    ``client``'s registered redirect URIs character for character, or a
+    loopback one that differs from a registered loopback URI only in its
+    port. Else None."""
+    requested = clients.normalized_or_none(requested)
+    if requested is None:
         return None
     registered = clients.redirect_uris(client)
     if requested in registered:
         return requested
-    if clients.redirect_uri_problem(requested) is None and clients.is_loopback(requested):
+    if clients.is_loopback(requested):
         key = _loopback_key(requested)
         if any(clients.is_loopback(uri) and _loopback_key(uri) == key for uri in registered):
             return requested
@@ -176,7 +179,11 @@ def match_redirect(client, requested):
 
 
 def redirect_host(uri):
-    """What the consent page names as where the person is sent back to."""
+    """What the consent page and Connected apps name as where the person is
+    sent back to: the host in the ASCII form the browser goes to."""
+    uri = clients.normalized_or_none(uri)
+    if uri is None:
+        return 'an address Docist no longer accepts'
     parts = urlsplit(uri)
     if parts.scheme == 'https':
         return parts.netloc
@@ -235,6 +242,7 @@ def check_authorize(params):
     except OAuthError as exc:
         fail(exc.error, exc.description)
     fields = {key: params.get(key) for key in REQUEST_FIELDS if params.get(key) is not None}
+    fields['redirect_uri'] = redirect_uri
     return AuthRequest(client=client, redirect_uri=redirect_uri, state=state,
                        code_challenge=challenge, resource=resource, scope=scope,
                        fields=fields)
@@ -441,7 +449,7 @@ def exchange_code(client, form, now=None):
         elif not hmac.compare_digest(s256(verifier), code.code_challenge):
             failure = OAuthError('invalid_grant', 'code_verifier does not match the code '
                                                   'challenge.')
-        elif redirect_uri != code.redirect_uri:
+        elif clients.normalized_or_none(redirect_uri) != code.redirect_uri:
             failure = OAuthError('invalid_grant', 'redirect_uri does not match the '
                                                   'authorization request.')
         elif not _grant_exists(grant.id):

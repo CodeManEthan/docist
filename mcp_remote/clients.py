@@ -27,12 +27,14 @@ No flood of registrations can stop a real person connecting:
   * If nothing can be evicted all the same, registration answers 429 with
     ``Retry-After``, and the app registers again.
 """
+import ipaddress
 import json
 import re
 import secrets
 from datetime import timedelta
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
+import idna
 from sqlalchemy import delete, exists, func, or_, select, text, update
 
 import mcp_remote
@@ -85,39 +87,106 @@ class StoreFull(Exception):
 # --------------------------------------------------------------------------
 # Redirect URIs
 # --------------------------------------------------------------------------
-def redirect_uri_problem(uri):
-    """Why ``uri`` can't be a redirect URI, or None when it can.
+class BadRedirectURI(ValueError):
+    """Why a string can't be a redirect URI."""
+
+
+_BAD_HOST = 'names no valid host (a host name or an IP address)'
+# A last label a browser reads as a number, so the whole host as an IPv4
+# address in some form (WHATWG URL, "ends in a number").
+_NUMERIC_LABEL = re.compile(r'[0-9]+|0x[0-9a-f]*')
+_LDH_LABEL = re.compile(r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?')
+
+
+def _ascii_host(netloc, hostname):
+    """The host of an http(s) URI in the one form a browser goes to: a
+    lowercase ASCII host name (an internationalised one in its punycode
+    form), an IPv4 address in dotted decimal, or ``[IPv6]``. Raises
+    BadRedirectURI for anything ambiguous: a percent sign, an empty label,
+    a character no host name may hold, a number a browser would read as an
+    IPv4 address that isn't one in plain dotted decimal."""
+    if not hostname:
+        raise BadRedirectURI('must name a host')
+    if '%' in netloc:
+        raise BadRedirectURI(_BAD_HOST)
+    if netloc.startswith('['):
+        try:
+            return f'[{ipaddress.IPv6Address(hostname).compressed}]'
+        except ValueError:
+            raise BadRedirectURI(_BAD_HOST) from None
+    try:
+        host = idna.encode(hostname, uts46=True, std3_rules=True,
+                           transitional=False).decode('ascii').lower()
+    except (idna.IDNAError, UnicodeError):
+        raise BadRedirectURI(_BAD_HOST) from None
+    labels = host.split('.')
+    if len(host) > 253 or not all(_LDH_LABEL.fullmatch(label) for label in labels):
+        raise BadRedirectURI(_BAD_HOST)
+    if _NUMERIC_LABEL.fullmatch(labels[-1]):
+        try:
+            address = ipaddress.IPv4Address(host)
+        except ValueError:
+            raise BadRedirectURI(_BAD_HOST) from None
+        if str(address) != host:
+            raise BadRedirectURI(_BAD_HOST)
+    return host
+
+
+def normalize_redirect_uri(uri):
+    """``uri`` as Docist stores, matches and shows it, or BadRedirectURI.
 
     An allowlist: https with a host; http only to localhost, 127.0.0.1 or
     [::1]; a private-use scheme in reverse-domain form or on NAMED_SCHEMES.
-    Never a fragment or user info, and no other scheme."""
+    Never a fragment, user info, a backslash or any space, and no other
+    scheme. An http(s) URI's host must be a valid host name or IP address
+    and is stored in ASCII (:func:`_ascii_host`), so the host the consent
+    page names is the host the browser goes to."""
     if not isinstance(uri, str) or not uri or len(uri) > MAX_URI:
-        return f'must be a non-empty string of at most {MAX_URI} characters'
+        raise BadRedirectURI(f'must be a non-empty string of at most {MAX_URI} characters')
     if any(ch.isspace() or not ch.isprintable() for ch in uri):
-        return 'must not contain spaces or control characters'
+        raise BadRedirectURI('must not contain spaces or control characters')
+    if '\\' in uri:
+        raise BadRedirectURI('must not contain a backslash')
     if '#' in uri:
-        return 'must not have a fragment'
+        raise BadRedirectURI('must not have a fragment')
     try:
         parts = urlsplit(uri)
-        parts.port
+        port = parts.port
     except ValueError:
-        return 'is not a valid URI'
+        raise BadRedirectURI('is not a valid URI') from None
     if '@' in parts.netloc or parts.username is not None or parts.password is not None:
-        return 'must not carry user info'
+        raise BadRedirectURI('must not carry user info')
     scheme = parts.scheme
     if not scheme:
-        return 'must be an absolute URI'
-    host = (parts.hostname or '').lower()
-    if scheme == 'https':
-        return None if host else 'must name a host'
-    if scheme == 'http':
-        if host in LOOPBACK_HOSTS:
-            return None
-        return 'must use https (http is allowed only for localhost, 127.0.0.1 and [::1])'
+        raise BadRedirectURI('must be an absolute URI')
+    if scheme in ('http', 'https'):
+        host = _ascii_host(parts.netloc, parts.hostname)
+        if scheme == 'http' and host.strip('[]') not in LOOPBACK_HOSTS:
+            raise BadRedirectURI('must use https (http is allowed only for localhost, '
+                                 '127.0.0.1 and [::1])')
+        netloc = host if port is None else f'{host}:{port}'
+        return urlunsplit((scheme, netloc, parts.path, parts.query, ''))
     if scheme in NAMED_SCHEMES or _REVERSE_DOMAIN.fullmatch(scheme):
+        return scheme + uri[len(scheme):]
+    raise BadRedirectURI(f'uses the scheme "{scheme}:", which is not allowed; use https, a '
+                         'loopback http address, or an app scheme in reverse-domain form')
+
+
+def redirect_uri_problem(uri):
+    """Why ``uri`` can't be a redirect URI, or None when it can."""
+    try:
+        normalize_redirect_uri(uri)
+    except BadRedirectURI as exc:
+        return str(exc)
+    return None
+
+
+def normalized_or_none(uri):
+    """:func:`normalize_redirect_uri`, or None for a URI it refuses."""
+    try:
+        return normalize_redirect_uri(uri)
+    except BadRedirectURI:
         return None
-    return (f'uses the scheme "{scheme}:", which is not allowed; use https, a loopback '
-            'http address, or an app scheme in reverse-domain form')
 
 
 def is_loopback(uri):
@@ -154,11 +223,14 @@ def validate(meta):
     if len(uris) > MAX_REDIRECT_URIS:
         raise RegistrationError('invalid_redirect_uri',
                                 f'At most {MAX_REDIRECT_URIS} redirect URIs per client.')
+    normalized = []
     for uri in uris:
-        problem = redirect_uri_problem(uri)
-        if problem:
+        try:
+            normalized.append(normalize_redirect_uri(uri))
+        except BadRedirectURI as exc:
             raise RegistrationError('invalid_redirect_uri',
-                                    f'Redirect URI {str(uri)[:200]!r} {problem}.')
+                                    f'Redirect URI {str(uri)[:200]!r} {exc}.') from None
+    uris = normalized
 
     method = meta.get('token_endpoint_auth_method')
     if method is None:

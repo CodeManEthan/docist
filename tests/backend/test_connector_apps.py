@@ -59,6 +59,15 @@ def test_each_grant_is_listed_with_its_app_redirect_host_and_last_use(user, conn
     assert 'No apps are connected.' in page
 
 
+def test_connected_apps_names_the_redirect_host_in_ascii(user, connector):
+    registered = 'https://аpp.example/cb'                # Cyrillic а
+    reg = _register(connector, uris=(registered,))
+    _connect(connector, reg=reg, redirect=registered)
+    page = connector.get('/account').data.decode()
+    section = page.split('id="connected-apps"')[1].split('</section>')[0]
+    assert 'xn--pp-6kc.example' in section and 'аpp.example' not in section
+
+
 def test_an_idle_grant_is_not_listed(user, connector):
     _connect(connector)
 

@@ -325,6 +325,60 @@ def test_the_consent_page_names_the_full_redirect_host(user, connector, uri, sho
     assert f'<strong>{shown}</strong>' in resp.data.decode()
 
 
+@pytest.mark.parametrize('registered,ascii_host', [
+    ('https://аpp.example/cb', 'xn--pp-6kc.example'),                   # Cyrillic а
+    ('https://pаypal.com/cb', 'xn--pypal-4ve.com'),                     # mixed scripts
+    ('https://ｃｌａｕｄｅ．ai/cb', 'claude.ai'),                         # fullwidth
+])
+def test_the_consent_page_and_the_allow_use_the_ascii_host(user, connector, registered,
+                                                            ascii_host):
+    reg = _register(connector, uris=(registered,))
+    stored = reg['redirect_uris'][0]
+    assert stored == f'https://{ascii_host}/cb'
+    _, challenge = _pkce()
+    # The app may send the form it registered or the stored one: both match.
+    for sent in (registered, stored):
+        params = _params(reg['client_id'], challenge, redirect_uri=sent)
+        page = connector.get('/oauth/authorize?' + urlencode(params)).data.decode()
+        assert f'<strong>{ascii_host}</strong>' in page
+        assert registered == stored or registered.split('/')[2] not in page
+        resp = _allow(connector, params)
+        assert resp.headers['Location'].startswith(stored + '?code=')
+
+
+def test_the_token_endpoint_matches_the_redirect_in_either_form(user, connector):
+    registered = 'https://аpp.example/cb'
+    reg = _register(connector, uris=(registered,))
+    for sent in (registered, reg['redirect_uris'][0]):
+        verifier, challenge = _pkce()
+        code = _code(connector, _params(reg['client_id'], challenge, redirect_uri=registered))
+        resp = _token(connector, grant_type='authorization_code', code=code, redirect_uri=sent,
+                      code_verifier=verifier, client_id=reg['client_id'])
+        assert resp.status_code == 200, resp.get_json()
+
+
+@pytest.mark.parametrize('stored,shown', [
+    ('https://evil.example\\.claude.ai/cb', 'an address Docist no longer accepts'),
+    ('https://evil%2Eexample/cb', 'an address Docist no longer accepts'),
+    ('https://аpp.example/cb', 'xn--pp-6kc.example'),
+])
+def test_a_stored_redirect_not_in_the_stored_form_is_never_shown_or_used(user, connector,
+                                                                         stored, shown):
+    def add():
+        db.session.add(OAuthClient(client_id='legacy', name='Legacy',
+                                   redirect_uris=json.dumps([stored]), created_at=utcnow()))
+        db.session.commit()
+    _db(add)
+    _, challenge = _pkce()
+    params = _params('legacy', challenge, redirect_uri=stored)
+    resp = connector.get('/oauth/authorize?' + urlencode(params))
+    assert _location_is_not_a_redirect(resp) and 'evil.example' not in resp.data.decode()
+    resp = _allow(connector, params)
+    assert _location_is_not_a_redirect(resp)
+    assert _count(OAuthGrant) == 0
+    assert oauth.redirect_host(stored) == shown
+
+
 def test_consent_is_asked_every_time_and_each_allow_is_its_own_grant(user, connector):
     reg, _ = _connect(connector)
     _, challenge = _pkce()
