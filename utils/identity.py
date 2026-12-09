@@ -8,6 +8,12 @@
   * ``/api/v1`` ignores the cookie and authenticates only by
     ``Authorization: Bearer <key>``. A bad key is a 401, never a fall back to
     anonymous; no key on a POST is a 401 unless ``API_ANONYMOUS`` is set.
+    The one exception is a remote MCP tool call's own request into
+    ``/api/v1`` (mcp_remote/tools.py): it is built in-process and names its
+    user in the WSGI environ under ``INTERNAL_USER_KEY``, a key no HTTP
+    request can set (a server puts client headers only under ``HTTP_*``);
+  * the ``mcp`` blueprint (the MCP endpoint and the OAuth calls apps make)
+    reads no cookie at all: its views authenticate by OAuth bearer token.
 
 Proxy trust is not decided here: app.py wraps the WSGI app in ProxyFix when
 ``DOCIST_TRUSTED_PROXIES`` > 0, so ``request.remote_addr`` is already the
@@ -63,16 +69,32 @@ def _api_error(message):
     return response
 
 
+# The environ key a remote MCP tool call's in-process /api/v1 request carries
+# its user's id under. Only code in this process can set it.
+INTERNAL_USER_KEY = 'docist.mcp_user_id'
+
+
+def internal_call():
+    """True for a remote MCP tool call's in-process request into /api/v1."""
+    return request.environ.get(INTERNAL_USER_KEY) is not None
+
+
 def load_identity():
     """Set ``g.user`` for this request; may return a 401 response on /api/v1."""
     g.user = None
-    if request.endpoint == 'static':
+    if request.endpoint == 'static' or request.blueprint == 'mcp':
         return None
 
     # The /api docs page is an ordinary page: it reads the browser session like
     # every other page, so its nav shows who is signed in. Only the /api/v1
     # endpoints identify callers by API key.
     if request.blueprint == 'api' and request.endpoint != 'api.api_docs':
+        if internal_call():
+            user = db.session.get(User, request.environ[INTERNAL_USER_KEY])
+            if user is None or user.disabled:
+                return _api_error('Invalid or revoked API key.')
+            g.user = user
+            return None
         header = request.headers.get('Authorization')
         if header is not None:
             key = ApiKey.lookup(_bearer_token(header))

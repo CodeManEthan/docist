@@ -22,6 +22,11 @@ local development):
                                    (default 0 = unlimited)
     DOCIST_API_ANONYMOUS           set to 1 to let /api/v1 POSTs run without an
                                    API key (metered as anonymous)
+    DOCIST_MCP_REMOTE              set to 1 to serve the remote MCP endpoint
+                                   (/mcp), its OAuth sign-in and the /files
+                                   page (default off: every one of those
+                                   routes answers 404). Needs DOCIST_BASE_URL;
+                                   see mcp_remote/ and CONNECTOR.md
     DOCIST_HOST / DOCIST_PORT      dev-server bind (default 127.0.0.1:5010)
     DOCIST_MAX_UPLOAD_MB           request body cap in MiB for every tier but
                                    paid (default 50)
@@ -86,6 +91,7 @@ from routes import errors
 from models import User, database_url, db, utcnow
 from pdf_ops import jobs, office
 from pdf_ops.limits import LimitError
+import mcp_remote
 from utils import csrf, identity, metering, uploads
 from utils.cleanup import OutputJanitor, StagingJanitor
 from utils.ratelimit import RateLimiter
@@ -210,6 +216,11 @@ app.config['LIMIT_ANON'] = _env_int('DOCIST_LIMIT_ANON', 10)
 app.config['LIMIT_FREE'] = _env_int('DOCIST_LIMIT_FREE', 50)
 app.config['LIMIT_PAID'] = _env_int('DOCIST_LIMIT_PAID', 0)
 app.config['API_ANONYMOUS'] = _env_flag('DOCIST_API_ANONYMOUS')
+# The remote MCP endpoint and its sign-in (mcp_remote/). Off unless the flag
+# is set; on only with a usable public URL, which becomes the OAuth issuer and
+# the token audience. Never derived from a request's Host header.
+app.config['MCP_REMOTE'] = _env_flag('DOCIST_MCP_REMOTE')
+app.config['PUBLIC_BASE_URL'] = (os.environ.get('DOCIST_BASE_URL') or '').strip()
 
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for
@@ -246,6 +257,7 @@ if _trusted_proxies > 0:
     )
 
 identity.init_app(app)
+mcp_remote.init_app(app)
 uploads.init_app(app)
 csrf.init_app(app)
 metering.init_app(app)
@@ -345,18 +357,30 @@ def _before_request():
         _janitor.maybe_prune(app.config['OUTPUT_FOLDER'])
         _staging_janitor.maybe_sweep(app.config)
 
-    # 2. Per-IP POST rate limit, so 401s and CSRF 400s are limited too.
-    if request.method == 'POST' and app.config['RATE_LIMIT_ENABLED']:
+    # 2. The remote MCP routes answer 404 unless DOCIST_MCP_REMOTE is on, before
+    #    anything else looks at the request.
+    response = mcp_remote.gate()
+    if response is not None:
+        return response
+
+    # 3. Per-IP POST rate limit, so 401s and CSRF 400s are limited too. The
+    #    MCP and OAuth endpoints apps call are limited per token, client or
+    #    user instead (mcp_remote/): an assistant's servers send every one of
+    #    its users' calls from a few shared addresses. A tool call's own call
+    #    into /api/v1 was counted when it arrived at /mcp.
+    if (request.method == 'POST' and app.config['RATE_LIMIT_ENABLED']
+            and not mcp_remote.own_rate_limits()):
         if not app.testing or app.config.get('RATE_LIMIT_FORCE'):
             response = _rate_limit()
             if response is not None:
                 return response
 
-    # 3. g.user from the session, or from the API key on /api/v1 (may 401).
-    # 4. The body limit for g.user's tier, before anything reads the body
+    # 4. g.user from the session, or from the API key on /api/v1 (may 401).
+    #    The MCP endpoint and the OAuth calls apps make read no cookie.
+    # 5. The body limit for g.user's tier, before anything reads the body
     #    (may 413 on a declared length); stamps g.request_started.
-    # 5. CSRF on state-changing browser requests (may 400; may parse the form).
-    # 6. The daily limit on metered operations (may 429).
+    # 6. CSRF on state-changing browser requests (may 400; may parse the form).
+    # 7. The daily limit on metered operations (may 429).
     for step in (identity.load_identity, uploads.apply_limit, csrf.check_csrf,
                  metering.check):
         response = step()

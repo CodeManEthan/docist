@@ -257,3 +257,92 @@ class EmailToken(db.Model):
             select(cls).where(cls.token_hash == digest)
         ).scalar_one()
         return token.user
+
+
+# --------------------------------------------------------------------------
+# OAuth for the remote MCP endpoint (mcp_remote/). Docist is its own
+# authorization server: apps register themselves (OAuthClient), a person
+# approves one (OAuthGrant, shown on /account as a connected app), the app
+# swaps a one-time code (OAuthCode) for tokens (OAuthToken). Every secret
+# (client secret, code, access and refresh token) is kept only as its sha256.
+# --------------------------------------------------------------------------
+class OAuthClient(db.Model):
+    """An app registered through dynamic client registration (RFC 7591)."""
+    __tablename__ = 'oauth_clients'
+
+    id = db.Column(db.Integer, primary_key=True)
+    client_id = db.Column(db.String(64), unique=True, nullable=False)
+    secret_hash = db.Column(db.String(64), nullable=True)   # None: a public client
+    auth_method = db.Column(db.String(30), nullable=False, default='none')
+    name = db.Column(db.String(100), nullable=False, default='')
+    client_uri = db.Column(db.String(500), nullable=True)
+    redirect_uris = db.Column(db.Text, nullable=False)      # JSON list
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class OAuthGrant(db.Model):
+    """One approval of a client by a user: the connected app on /account.
+
+    Every code and token issued from one approval belongs to its grant, so
+    revoking the grant (disconnect, refresh-token reuse, password reset) ends
+    all of them at once.
+    """
+    __tablename__ = 'oauth_grants'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    client_pk = db.Column(db.Integer, db.ForeignKey('oauth_clients.id'), nullable=False,
+                          index=True)
+    scope = db.Column(db.String(100), nullable=False)
+    resource = db.Column(db.String(500), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    last_used_at = db.Column(db.DateTime, nullable=True)
+    revoked_at = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship('User')
+    client = db.relationship('OAuthClient')
+
+    @classmethod
+    def revoke_all(cls, user):
+        """Revoke every live grant ``user`` holds. Caller commits."""
+        db.session.execute(
+            update(cls)
+            .where(cls.user_id == user.id, cls.revoked_at.is_(None))
+            .values(revoked_at=utcnow())
+        )
+
+
+class OAuthCode(db.Model):
+    """A one-time authorization code, bound to its PKCE challenge."""
+    __tablename__ = 'oauth_codes'
+
+    id = db.Column(db.Integer, primary_key=True)
+    code_hash = db.Column(db.String(64), unique=True, nullable=False)
+    grant_id = db.Column(db.Integer, db.ForeignKey('oauth_grants.id'), nullable=False,
+                         index=True)
+    redirect_uri = db.Column(db.Text, nullable=False)
+    code_challenge = db.Column(db.String(128), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used_at = db.Column(db.DateTime, nullable=True)
+
+    grant = db.relationship('OAuthGrant')
+
+
+class OAuthToken(db.Model):
+    """An access token or a refresh token. ``audience`` is the resource it
+    was issued for; ``used_at`` marks a refresh token already exchanged."""
+    __tablename__ = 'oauth_tokens'
+
+    id = db.Column(db.Integer, primary_key=True)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False)
+    kind = db.Column(db.String(10), nullable=False)          # 'access' | 'refresh'
+    grant_id = db.Column(db.Integer, db.ForeignKey('oauth_grants.id'), nullable=False,
+                         index=True)
+    audience = db.Column(db.String(500), nullable=False)
+    scope = db.Column(db.String(100), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    used_at = db.Column(db.DateTime, nullable=True)
+    revoked_at = db.Column(db.DateTime, nullable=True)
+
+    grant = db.relationship('OAuthGrant')

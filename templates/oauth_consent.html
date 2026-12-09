@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docist &mdash; Connect an app</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link rel="stylesheet" href="/static/style.css">
+    {% include "_csrf_head.html" %}
+    <style>
+        .container { max-width: 640px; }
+        .consent-actions { display: flex; gap: 12px; margin-top: 18px; }
+        .consent-note { color: var(--muted, #666); font-size: 0.92em; }
+    </style>
+</head>
+<body>
+    {% include "_nav.html" %}
+    <div class="container">
+        <h1>Connect {{ app_name }} to Docist?</h1>
+        <p class="subtitle">You're signed in as <strong>{{ user.email }}</strong>.</p>
+
+        <section class="account-section">
+            <h2>{{ app_name }} will be able to</h2>
+            <ul>
+                <li>Run Docist's tools as you: merge, convert, extract pages or text, split,
+                    OCR, booklets and watermarks.</li>
+                <li>Use your daily operations: each successful tool call costs one
+                    {%- if usage.limit %} ({{ usage.remaining }} of {{ usage.limit }} left today){% endif %}.</li>
+                <li>See the files you upload on your <a href="/files">Files</a> page and the
+                    results it makes, and create new result files there. Files are kept for 24 hours.</li>
+            </ul>
+            <p>It won't see your password, your API keys or anything else in your account,
+               and it can't change them.</p>
+            <p class="consent-note">The name "{{ app_name }}" is what the app calls itself; Docist can't
+               confirm it. After you choose, you'll be sent back to
+               <strong>{{ redirect_host }}</strong>. Only continue if you started connecting this
+               app yourself. You can disconnect it any time on your <a href="/account">Account</a> page.</p>
+
+            <form method="post" action="/oauth/authorize">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% for key, value in fields.items() %}
+                <input type="hidden" name="{{ key }}" value="{{ value }}">
+                {% endfor %}
+                <div class="consent-actions">
+                    <button type="submit" name="decision" value="allow" class="btn">Allow</button>
+                    <button type="submit" name="decision" value="deny" class="nav-signout">Cancel</button>
+                </div>
+            </form>
+        </section>
+    </div>
+    {% include "_footer.html" %}
+</body>
+</html>

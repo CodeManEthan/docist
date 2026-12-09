@@ -118,6 +118,37 @@
             {% endif %}
         </section>
 
+        {% if connected_apps is not none %}
+        <section class="account-section">
+            <h2>Connected apps</h2>
+            {% if connected_apps %}
+            <table class="key-table">
+                <thead>
+                    <tr><th>App</th><th>Connected</th><th>Last used</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% for app in connected_apps %}
+                    <tr>
+                        <td>{{ app.name }}</td>
+                        <td>{{ app.connected_at.strftime('%Y-%m-%d') if app.connected_at else '' }}</td>
+                        <td>{{ app.last_used_at.strftime('%Y-%m-%d %H:%M') ~ ' UTC' if app.last_used_at else 'never' }}</td>
+                        <td>
+                            <form method="post" action="/account/apps/{{ app.client_pk }}/disconnect">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="nav-signout">Disconnect</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p>No apps connected. An AI assistant connects by sending you to Docist to approve it.</p>
+            {% endif %}
+            <p>Connected apps work on your <a href="/files">files</a>.</p>
+        </section>
+
+        {% endif %}
         <section class="account-section">
             <h2>Change password</h2>
             <form method="post" action="/account/password" class="login-form">

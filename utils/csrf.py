@@ -6,9 +6,11 @@ which static/csrf.js copies into an ``X-CSRF-Token`` header on same-origin
 fetch() calls. The header is read first, so a fetch upload is never parsed
 just to find the token.
 
-Exempt: the ``api`` blueprint and ``healthz``. The ``/api/v1`` endpoints
-never authenticate from the cookie, so there is nothing to forge; the
-``/api`` docs page reads the cookie but answers GET only. ``CSRF_ENABLED`` switches the
+Exempt: the ``api`` and ``mcp`` blueprints and ``healthz``. The ``/api/v1``
+endpoints, the MCP endpoint and the OAuth calls apps make never authenticate
+from the cookie (utils/identity.py), so there is nothing to forge; the
+``/api`` docs page reads the cookie but answers GET only. The OAuth consent
+page and the files page are in the ``connect`` blueprint and are checked. ``CSRF_ENABLED`` switches the
 check off for tests.
 """
 import hmac
@@ -49,7 +51,7 @@ def check_csrf():
         return None
     if request.method not in _CHECKED_METHODS:
         return None
-    if request.blueprint == 'api' or request.endpoint in _EXEMPT_ENDPOINTS:
+    if request.blueprint in ('api', 'mcp') or request.endpoint in _EXEMPT_ENDPOINTS:
         return None
     expected = session.get('csrf')
     submitted = request.headers.get(HEADER)

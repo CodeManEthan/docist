@@ -1,4 +1,5 @@
-"""The account page: plan and usage, password, sessions, API keys.
+"""The account page: plan and usage, password, sessions, API keys, and the
+apps connected through the remote MCP sign-in (when that is on).
 
 Everything here needs a signed-in user (``login_required`` sends anyone else
 to /login). API keys need a verified email too, so a throwaway signup can't
@@ -10,6 +11,8 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, abort, flash, redirect, render_template, request
 
+import mcp_remote
+from mcp_remote import oauth
 from models import ApiKey, db
 from routes.auth import login_required, password_problem
 from utils import identity, mailer, metering
@@ -45,6 +48,9 @@ def render_account(status=200, new_key=None, new_key_label=None, error=None):
         new_key_label=new_key_label,
         error=error,
         mail_configured=mailer.configured(),
+        # The apps connected through the remote MCP sign-in; None hides the
+        # section while that feature is off.
+        connected_apps=oauth.connected_apps(user) if mcp_remote.enabled() else None,
     ), status
 
 

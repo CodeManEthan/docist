@@ -25,7 +25,7 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from models import ApiKey, EmailToken, User, db
+from models import ApiKey, EmailToken, OAuthGrant, User, db
 from utils import identity, mailer
 from utils.ratelimit import RateLimiter
 
@@ -402,12 +402,14 @@ def reset(token):
         db.session.rollback()
         return _dead_link()
 
-    # Recovery ends every credential issued before it: sessions and keys.
+    # Recovery ends every credential issued before it: sessions, keys and
+    # the apps connected through the remote MCP sign-in.
     user.set_password(password)
     if user.verified_at is None:
         user.verified_at = _now()  # they just proved they own the inbox
     user.bump_epoch()
     ApiKey.revoke_all(user)
+    OAuthGrant.revoke_all(user)
     db.session.commit()
 
     identity.login_user(user)
