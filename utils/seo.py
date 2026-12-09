@@ -89,6 +89,11 @@ PAGES = {
         'Docist — Pricing',
         "Docist's plans: every tool free within a daily limit, and a paid "
         "plan with larger uploads and the full Word engine."),
+    'connect.page': (
+        'Docist — Connect an AI assistant',
+        'Add Docist to Claude, ChatGPT or a coding agent such as Claude Code, '
+        'Codex or OpenCode: the connector address, the steps for each one, '
+        'and the tools it offers.'),
     'legal.privacy': (
         'Docist — Privacy',
         'What this Docist server keeps about you, where and for how long: '
@@ -106,6 +111,9 @@ PAGES = {
 }
 
 LEGAL_ENDPOINTS = ('legal.privacy', 'legal.terms', 'legal.refunds')
+# The connector's setup page: a 404, and out of the sitemap, while the
+# connector is off (DOCIST_MCP_REMOTE).
+CONNECT_ENDPOINT = 'connect.page'
 
 # Every other GET endpoint, and why no search engine is pointed at it.
 NOT_PAGES = {
@@ -176,7 +184,11 @@ def canonical_path(path):
 
 def listed(endpoint):
     """True when the sitemap may list ``endpoint`` now: /pricing only while
-    billing is on, the legal pages only once published."""
+    billing is on, /connect only while the connector is on, the legal pages
+    only once published."""
+    if endpoint == CONNECT_ENDPOINT:
+        import mcp_remote
+        return mcp_remote.enabled()
     if endpoint == 'billing.pricing':
         from utils import billing
         return billing.enabled()
