@@ -288,7 +288,7 @@ def test_a_confidential_client_sees_its_secret_once_stored_as_sha256(connector, 
 @pytest.mark.parametrize('meta, error', [
     ({'redirect_uris': []}, 'invalid_redirect_uri'),
     ({}, 'invalid_redirect_uri'),
-    ({'redirect_uris': 'https://a.example/cb'}, 'invalid_redirect_uri'),
+    ({'redirect_uris': 'https://a.example/cb'}, 'invalid_client_metadata'),
     ({'redirect_uris': [f'https://a.example/{i}' for i in range(6)]}, 'invalid_redirect_uri'),
     ({'redirect_uris': ['https://a.example/cb'], 'token_endpoint_auth_method': 'private_key_jwt'},
      'invalid_client_metadata'),
@@ -310,6 +310,98 @@ def test_bad_metadata_is_refused_and_nothing_is_stored(connector, meta, error):
     assert resp.status_code == 400
     assert resp.get_json()['error'] == error
     assert _client_ids() == set()
+
+
+WRONG_SHAPES = (None, True, 0, 1.5, 'code', {}, {'a': 1}, [None], [0], [{}], [[]],
+                ['authorization_code', {}], ['code', ['code']], [True])
+SHAPED_FIELDS = {
+    'redirect_uris': lambda v: v is not None,                 # omitted is its own error
+    'grant_types': lambda v: v is not None,
+    'response_types': lambda v: v is not None,
+    'client_name': lambda v: v is not None and not isinstance(v, str),
+    'token_endpoint_auth_method': lambda v: v is not None,
+}
+
+
+@pytest.mark.parametrize('field,value', [
+    (field, value) for field, wrong in sorted(SHAPED_FIELDS.items())
+    for value in WRONG_SHAPES if wrong(value)], ids=repr)
+def test_a_field_of_the_wrong_shape_is_invalid_client_metadata(connector, field, value):
+    resp = _register(connector, {'redirect_uris': ['https://a.example/cb'], field: value})
+    assert resp.status_code == 400, resp.get_json()
+    assert resp.get_json()['error'] == 'invalid_client_metadata'
+    assert _client_ids() == set()
+
+
+SCALARS = (None, True, False, 0, -1, 2 ** 70, 1.5, float('inf'), '', 'code', 'none',
+           'authorization_code', 'refresh_token', 'docist', 'client_secret_post',
+           'https://a.example/cb', 'https://аpp.example/cb', 'a\u0000b', '\ud800', 'x' * 300)
+
+
+def _shape(rng, depth=0):
+    """A random JSON value: scalars, the strings registration knows, and
+    lists and objects of them."""
+    pick = rng.randrange(10 if depth < 3 else 6)
+    if pick < 6:
+        return rng.choice(SCALARS)
+    if pick < 8:
+        return [_shape(rng, depth + 1) for _ in range(rng.randrange(4))]
+    return {rng.choice(['a', 'code', 'redirect_uris', '']): _shape(rng, depth + 1)
+            for _ in range(rng.randrange(3))}
+
+
+def test_registration_fuzz_never_errors(connector, monkeypatch):
+    """Random body shapes: every answer is a 201 or a 400 with an RFC 7591
+    error, never a server error."""
+    import random
+    monkeypatch.setitem(app.config, 'PROPAGATE_EXCEPTIONS', False)
+    rng = random.Random(7591)
+    fields = ('redirect_uris', 'grant_types', 'response_types', 'client_name',
+              'token_endpoint_auth_method', 'scope', 'client_uri')
+    seen = set()
+    for _ in range(600):
+        roll = rng.random()
+        if roll < 0.05:
+            body = _shape(rng)
+        elif roll < 0.4:
+            # A good body with one field changed or taken away.
+            body = {'redirect_uris': ['https://a.example/cb'], 'client_name': 'App'}
+            field = rng.choice(fields)
+            if rng.random() < 0.2:
+                body.pop(field, None)
+            else:
+                body[field] = _shape(rng)
+        else:
+            body = {}
+            for field in fields:
+                roll = rng.random()
+                if roll < 0.3:
+                    continue
+                if field == 'redirect_uris' and roll < 0.5:
+                    body[field] = ['https://a.example/cb']
+                elif field == 'grant_types' and roll < 0.5:
+                    body[field] = ['authorization_code']
+                else:
+                    body[field] = _shape(rng)
+        try:
+            data = json.dumps(body)
+        except ValueError:
+            continue
+        resp = connector.post('/oauth/register', data=data, content_type='application/json')
+        assert resp.status_code in (201, 400), (resp.status_code, data)
+        if resp.status_code == 400:
+            assert resp.get_json()['error'] in ('invalid_client_metadata',
+                                                'invalid_redirect_uri'), data
+        seen.add(resp.status_code)
+    assert seen == {201, 400}
+
+
+def test_a_deeply_nested_registration_is_a_400(connector, monkeypatch):
+    monkeypatch.setitem(app.config, 'PROPAGATE_EXCEPTIONS', False)
+    for data in ('[' * 8000 + ']' * 8000, '{"redirect_uris": ' + '[' * 8000 + ']' * 8000 + '}'):
+        resp = connector.post('/oauth/register', data=data, content_type='application/json')
+        assert resp.status_code == 400
+        assert resp.get_json()['error'] == 'invalid_client_metadata'
 
 
 def test_one_to_five_redirect_uris(connector):

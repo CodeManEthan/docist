@@ -211,13 +211,20 @@ def _clean_name(value):
     return ' '.join(printable.split())[:NAME_MAX]
 
 
+def _list_of_strings(value):
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
 def validate(meta):
     """The client fields from RFC 7591 metadata, or RegistrationError."""
     if not isinstance(meta, dict):
         raise RegistrationError('invalid_client_metadata',
                                 'Send the client metadata as a JSON object.')
     uris = meta.get('redirect_uris')
-    if not isinstance(uris, list) or not uris:
+    if uris is not None and not _list_of_strings(uris):
+        raise RegistrationError('invalid_client_metadata',
+                                'redirect_uris must be a list of strings.')
+    if not uris:
         raise RegistrationError('invalid_redirect_uri',
                                 'redirect_uris must be a list of one to five URIs.')
     if len(uris) > MAX_REDIRECT_URIS:
@@ -235,19 +242,19 @@ def validate(meta):
     method = meta.get('token_endpoint_auth_method')
     if method is None:
         method = 'none'
-    if method not in AUTH_METHODS:
+    if not isinstance(method, str) or method not in AUTH_METHODS:
         raise RegistrationError('invalid_client_metadata',
                                 'token_endpoint_auth_method must be one of: '
                                 + ', '.join(AUTH_METHODS) + '.')
 
     grant_types = meta.get('grant_types', list(GRANT_TYPES))
-    if (not isinstance(grant_types, list) or 'authorization_code' not in grant_types
+    if (not _list_of_strings(grant_types) or 'authorization_code' not in grant_types
             or set(grant_types) - set(GRANT_TYPES)):
         raise RegistrationError('invalid_client_metadata',
                                 'grant_types may be only authorization_code and '
                                 'refresh_token, and must include authorization_code.')
     response_types = meta.get('response_types', ['code'])
-    if not isinstance(response_types, list) or set(response_types) != {'code'}:
+    if not _list_of_strings(response_types) or set(response_types) != {'code'}:
         raise RegistrationError('invalid_client_metadata', 'response_types must be ["code"].')
     if 'scope' in meta:
         scope = meta['scope']

@@ -133,7 +133,7 @@ def register():
                                    'The registration request is too large.', 413)
     try:
         meta = json.loads(raw.decode('utf-8'))
-    except ValueError:
+    except (ValueError, RecursionError):
         return _registration_error('invalid_client_metadata',
                                    'Send the client metadata as a JSON object.')
     try:
