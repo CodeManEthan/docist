@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docist &mdash; Connect an AI assistant</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    {% include "_head.html" %}
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        /* Page-local tweaks only; the shared look comes from style.css. */
+        .container { max-width: 880px; }
+        .connect-url { display: block; margin: 10px 0 4px; padding: 12px 14px;
+                       background: var(--ink); color: var(--paper); border-radius: 8px;
+                       font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.95em;
+                       overflow-x: auto; user-select: all; }
+        .connect-harness { margin-top: 18px; padding: 16px; background: var(--tint);
+                           border-radius: 10px; }
+        .connect-harness h3 { color: var(--ink); font-size: 1.05em; margin-bottom: 6px; }
+        .connect-harness ol { margin: 6px 0 0 20px; color: var(--ink-soft); font-size: 0.92em; }
+        .connect-harness li { margin: 6px 0; }
+        .connect-harness pre { background: var(--ink); color: var(--paper); border-radius: 8px;
+                               padding: 10px 12px; overflow-x: auto; font-size: 0.85em;
+                               line-height: 1.5; margin-top: 6px; white-space: pre-wrap;
+                               word-break: break-all; }
+        .connect-check { margin-top: 10px; color: var(--muted); font-size: 0.85em; }
+        .connect-badge { display: inline-block; padding: 1px 8px; border-radius: 999px;
+                         font-size: 0.8em; font-weight: 600; margin-right: 6px;
+                         background: var(--tint-strong); color: var(--ink); }
+        .connect-badge-unverified { background: var(--ink); color: var(--paper); }
+        .connect-tools { columns: 2 260px; margin: 8px 0 0 18px; color: var(--ink-soft);
+                         font-size: 0.9em; }
+        .connect-tools code, p code, li code { background: var(--tint-strong); border-radius: 4px;
+                                               padding: 1px 5px; font-size: 0.95em; }
+        .connect-note { color: var(--muted); font-size: 0.92em; }
+        .connect-tools + .connect-note { margin-top: 12px; }
+    </style>
+</head>
+<body>
+    {% include "_nav.html" %}
+    <div class="container">
+        <h1>Connect an AI assistant</h1>
+        <p class="subtitle">Add Docist to Claude, ChatGPT or your coding agent, and ask it to merge,
+           convert or build a packet for you. It works through your own Docist account: you sign in
+           to Docist once, in your browser, and the assistant never sees your password.</p>
+
+        <section class="account-section" id="address">
+            <h2>Docist's connector address</h2>
+            <p>Every assistant below connects to this one address:</p>
+            <code class="connect-url" data-connector-url>{{ connector_url }}</code>
+            <p class="connect-note">You need a Docist account with a verified email address. Nothing
+               to download or install, and no API key: each assistant signs you in with your Docist
+               account and you click Allow.</p>
+        </section>
+
+        <section class="account-section" id="steps">
+            <h2>Steps for each assistant</h2>
+            {% for row in harnesses %}{% set h = row.harness %}
+            <div class="connect-harness" id="{{ h.key }}" data-harness="{{ h.key }}" data-check="{{ h.check }}">
+                <h3>{{ h.name }}</h3>
+                {% if h.listed and h.directory %}
+                <p>Find Docist in {{ h.directory }}, add it, and sign in to Docist when asked.
+                   Or add it by its address:</p>
+                {% endif %}
+                <ol>
+                    {% for step in row.steps %}
+                    <li>{{ step.text }}{% if step.command %}<pre>{{ step.command }}</pre>{% endif %}</li>
+                    {% endfor %}
+                </ol>
+                <p class="connect-check">
+                    {% if h.check == UNVERIFIED %}<span class="connect-badge connect-badge-unverified">Unverified</span>
+                    {% elif h.check == TESTED %}<span class="connect-badge">Tested {{ h.checked_on }}</span>
+                    {% else %}<span class="connect-badge">Checked against its docs {{ h.checked_on }}</span>{% endif %}
+                    {{ h.how }}{% if h.source %} <a href="{{ h.source }}" rel="noopener">Its documentation</a>.{% endif %}
+                </p>
+            </div>
+            {% endfor %}
+        </section>
+
+        <section class="account-section" id="files">
+            <h2>How your files reach it</h2>
+            <p>The assistant can't read files from your computer or from the chat. Upload them on
+               <a href="/files">your Docist files page</a> while signed in, then ask your assistant to
+               use them; it lists them with <code>docist_list_files</code>. Each result it makes is
+               saved there too, for you to download. Files and results are kept
+               <span data-retention="files">{{ kept_for(files_kept_seconds) }}</span> after they
+               arrive, then deleted.</p>
+            <p>Each tool call costs one operation from your daily allowance, the same as the website
+               and the API. Uploading costs nothing.</p>
+            <p>A connected assistant stays connected while you use it, and is disconnected after
+               {{ idle_days }} days unused. See or disconnect your apps under Connected apps on your
+               <a href="/account">Account</a> page.</p>
+        </section>
+
+        <section class="account-section" id="tools">
+            <h2>What it can do</h2>
+            <ul class="connect-tools">
+                {% for tool in tools %}
+                <li data-tool="{{ tool.name }}">{{ tool.title }} <code>{{ tool.name }}</code></li>
+                {% endfor %}
+            </ul>
+            <p class="connect-note">Protect and Unlock aren't offered, so no PDF password ever
+               passes through an assistant's chat; use them on the website.</p>
+        </section>
+
+        <section class="account-section" id="help">
+            <h2>Privacy and help</h2>
+            <p>{% if legal_published %}How Docist handles your files and account:
+               <a href="/privacy">Privacy</a> and <a href="/terms">Terms</a>. {% endif %}Questions or
+               trouble connecting: {% include "_contact.html" %}</p>
+        </section>
+    </div>
+    {% include "_footer.html" %}
+</body>
+</html>

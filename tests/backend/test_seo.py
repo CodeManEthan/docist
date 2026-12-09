@@ -229,7 +229,9 @@ def test_no_route_module_marks_its_own_pages():
 
 def test_titles_agree_with_the_templates_and_are_unique(client, config):
     """The table's title is the page's own <title>, drafts included, and no
-    two pages share a title or a description."""
+    two pages share a title or a description. The connector is on, so its
+    setup page answers."""
+    config(MCP_REMOTE=True, OAUTH_ISSUER='https://docist.example')
     for published in (False, True):
         config(LEGAL_DRAFT=not published)
         titles, descriptions = [], []

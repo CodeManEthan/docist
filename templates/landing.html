@@ -204,7 +204,8 @@
             <p class="landing-contact">{% if maker %}Docist is made by {{ maker }}. {% endif %}If a file converts badly or something breaks, write to {% include "_contact.html" %}. I read every report.</p>
         </section>
     </main>
-    {#- The legal pages are linked only once they are published. #}
-    <footer class="site-footer landing-footer">Docist · <a href="{{ merge_home }}">Merge &amp; Convert</a> · <a href="/packet">Packet Builder</a> · <a href="/convert">Convert Files</a> · <a href="/api">API docs</a> · <a href="{{ merge_home }}?walkthrough=start">Walkthrough</a> · {% if legal_published %}<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/refunds">Refunds</a> · {% endif %}{% include "_contact.html" %}</footer>
+    {#- The legal pages are linked only once they are published, and /connect only
+        while the connector is on. #}
+    <footer class="site-footer landing-footer">Docist · <a href="{{ merge_home }}">Merge &amp; Convert</a> · <a href="/packet">Packet Builder</a> · <a href="/convert">Convert Files</a> · <a href="/api">API docs</a> · <a href="{{ merge_home }}?walkthrough=start">Walkthrough</a> · {% if connect_link %}<a href="/connect">Use with AI assistants</a> · {% endif %}{% if legal_published %}<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/refunds">Refunds</a> · {% endif %}{% include "_contact.html" %}</footer>
 </body>
 </html>

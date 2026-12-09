@@ -27,8 +27,9 @@ FOOTER_RE = re.compile(r'<footer class="site-footer">(.*?)</footer>', re.S)
 NOINDEX = '<meta name="robots" content="noindex">'
 # A link to one of the three pages, in a template or a script.
 LINK_RE = re.compile(r"""(?:href=|location|['"`])\s*['"`]?/(?:privacy|terms|refunds)\b""")
-# The landing page's footer links them, but only inside this block, which
-# renders once they are published (tests/backend/test_landing.py renders it).
+# The landing page's footer and the connector's setup page link them, but
+# only inside this block, which renders once they are published
+# (tests/backend/test_landing.py and test_connect_page.py render it).
 PUBLISHED_BLOCK_RE = re.compile(r"\{% if legal_published %\}.*?\{% endif %\}", re.S)
 
 
@@ -93,7 +94,7 @@ def test_no_other_template_or_script_links_the_legal_pages():
         if path.name in LEGAL_TEMPLATES:
             continue
         source = path.read_text(encoding="utf-8")
-        if path.name == "landing.html":
+        if path.name in ("landing.html", "connect.html"):
             source = PUBLISHED_BLOCK_RE.sub("", source)
         if LINK_RE.search(source):
             offenders.append(path.name)

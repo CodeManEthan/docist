@@ -146,6 +146,7 @@ def _rendered_pages(client, sign_in):
         pages[path] = response.get_data(as_text=True)
     pages[CONSENT_KEY] = _consent_page(client)
     pages[FILES_KEY] = _files_page(client)
+    pages[CONNECT_KEY] = _connect_page(client)
     return pages
 
 
@@ -184,6 +185,24 @@ def _files_page(client):
         response = client.get("/files")
         assert response.status_code == 200
         assert "Your files</h1>" in response.get_data(as_text=True)
+        return response.get_data(as_text=True)
+    finally:
+        config.update(saved)
+
+
+# The remote connector's setup page, with the connector switched on. It
+# prints the connector's address as text, so the issuer is the site itself,
+# as it is on a real instance.
+CONNECT_KEY = "/connect (the connector's setup page)"
+
+
+def _connect_page(client):
+    config = flask_app_module.app.config
+    saved = {key: config.get(key) for key in ("MCP_REMOTE", "OAUTH_ISSUER", "MCP_RESOURCE")}
+    config.update(MCP_REMOTE=True, OAUTH_ISSUER="http://localhost", MCP_RESOURCE=None)
+    try:
+        response = client.get("/connect")
+        assert response.status_code == 200
         return response.get_data(as_text=True)
     finally:
         config.update(saved)
