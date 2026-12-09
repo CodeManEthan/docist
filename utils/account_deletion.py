@@ -18,17 +18,19 @@ Order matters, so a user can never end up deleted but still being charged:
 2. One transaction deletes every row that references the user, children
    first: the tables of ``utils.retention.DELETE_ORDER`` in that order (the
    90-day cleanup deletes from them in the same order, so the two never take
-   row locks in opposite orders), then the remote connector's tokens, codes
-   and grants (``utils.connector_data.remove_user_connector_data``, in
-   ``CONNECTOR_DELETE_ORDER``), then ``billing_subscriptions``, then
-   ``users``. Any failure rolls back the lot and raises
-   :class:`DeletionFailed`. A table added later with a foreign key to
+   row locks in opposite orders), then the remote connector's tokens, codes,
+   grants and /files rows (``utils.connector_data.remove_user_connector_data``,
+   in ``CONNECTOR_DELETE_ORDER``, which also returns the paths of the
+   account's /files files), then ``billing_subscriptions``, then ``users``.
+   Any failure rolls back the lot and raises :class:`DeletionFailed`. A table added later with a foreign key to
    ``users.id`` adds its rows here; tests/backend/test_account_delete.py
    walks the schema and fails on any such table left non-empty.
 3. After the commit, best effort: the user's results in ``output/`` and
-   Packet Builder entries in ``staging/``, found by the user's owner tag. No
-   file goes before the commit, so a rollback never leaves rows naming
-   deleted files. A failure is logged; the files expire anyway.
+   Packet Builder entries in ``staging/``, found by the user's owner tag,
+   and the user's /files store, by the paths step 2 collected before its
+   rows went. No file goes before the commit, so a rollback never leaves
+   rows naming deleted files. A failure is logged; the files expire anyway,
+   and the /files janitor removes any file no row names.
 
 The caller logs the user out and sends the goodbye email
 (:func:`send_goodbye`). docs/DATA.md lists what is deleted and what stays.
@@ -39,6 +41,7 @@ from dataclasses import dataclass, field
 from flask import current_app
 from sqlalchemy import delete
 
+from mcp_remote import files as connector_files
 from models import ApiKey, BillingSubscription, EmailToken, Usage, User, db
 from utils import billing, mailer
 from utils.cleanup import remove_owned_results
@@ -102,6 +105,7 @@ class Report:
     rows: dict = field(default_factory=dict)
     output_files: int = 0
     staged_entries: int = 0
+    connector_files: int = 0
 
 
 # The rows step 2 deletes, children first: the cleanup's tables in its
@@ -158,7 +162,8 @@ def _cancel_billing(user, skip_billing):
 
 def _delete_rows(user_id):
     """Step 2's deletes, in the session's transaction (the caller commits).
-    Returns the number of rows per table, in the order they ran."""
+    Returns ``(counts, paths)``: the number of rows per table, in the order
+    they ran, and the paths of the account's /files files, for step 3."""
     counts = {}
     cleanup, rest = _row_deletes(user_id)
 
@@ -169,18 +174,17 @@ def _delete_rows(user_id):
 
     _run(cleanup)
     user = db.session.get(User, user_id)   # the row step 0 locked
-    files = remove_user_connector_data(user, counts)
-    if files:   # files are removed only after the commit; nothing here does that
-        raise RuntimeError('connector files have no after-commit removal step')
+    paths = remove_user_connector_data(user, counts)
     _run(rest)
-    return counts
+    return counts, paths
 
 
-def _delete_files(user_id):
-    """Step 3: best effort; failures are logged, never raised."""
+def _delete_files(user_id, paths):
+    """Step 3: best effort; failures are logged, never raised. Returns
+    ``(results, staged entries, /files files)`` removed."""
     config = current_app.config
     owner = user_owner_tag(user_id)
-    files = entries = 0
+    files = entries = stored = 0
     try:
         files = remove_owned_results(config['OUTPUT_FOLDER'], owner)
     except Exception:   # noqa: BLE001 -- the account is already deleted
@@ -189,7 +193,11 @@ def _delete_files(user_id):
         entries = Store.from_config(config).remove_owned(owner)
     except Exception:   # noqa: BLE001
         log.exception('Removing staged files of deleted account %s failed', user_id)
-    return files, entries
+    try:
+        stored = connector_files.remove_paths(paths)
+    except Exception:   # noqa: BLE001
+        log.exception('Removing /files files of deleted account %s failed', user_id)
+    return files, entries, stored
 
 
 def delete_account(user, *, skip_billing=False):
@@ -204,13 +212,14 @@ def delete_account(user, *, skip_billing=False):
     releases the user's lock.
     """
     report = Report(user_id=user.id, email=user.email)
+    paths = []
     try:
         locked = billing.lock_user(report.user_id)   # step 0, held to the commit
         if locked is None:
             raise AccountGone(report.user_id)
         report.subscription, report.subscription_id, report.customer = (
             _cancel_billing(locked, skip_billing))
-        report.rows = _delete_rows(report.user_id)
+        report.rows, paths = _delete_rows(report.user_id)
         db.session.commit()
     except BillingNotCancelled as exc:
         db.session.rollback()
@@ -224,7 +233,8 @@ def delete_account(user, *, skip_billing=False):
         log.exception('Deleting account %s failed in the database', report.user_id)
         raise DeletionFailed(report.subscription) from exc
     db.session.expunge_all()   # the user object is gone; never reuse it
-    report.output_files, report.staged_entries = _delete_files(report.user_id)
+    report.output_files, report.staged_entries, report.connector_files = (
+        _delete_files(report.user_id, paths))
     log.warning('Deleted account %s (subscription: %s, Polar customer: %s)',
                 report.user_id, report.subscription, report.customer)
     return report

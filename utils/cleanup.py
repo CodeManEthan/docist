@@ -188,3 +188,32 @@ class ConnectorJanitor:
         if total:
             logger.info('connector sign-in cleanup removed %s', counts)
         return total
+
+
+class FilesJanitor:
+    """The remote connector's /files store (mcp_remote/files.sweep): expired
+    files and their rows, rows whose file is lost, and files no row names
+    that are over 15 minutes old. Runs at most once per interval on the same
+    opportunistic schedule as :class:`OutputJanitor`, and is safe to repeat
+    across workers. A failure is logged and swallowed. Returns the counts, or
+    None when it did not run or failed."""
+
+    def __init__(self, interval):
+        self.interval = interval
+        self._last_run = 0.0
+
+    def maybe_sweep(self, config, logger, now=None):
+        if now is None:
+            now = time.time()
+        if now - self._last_run < self.interval:
+            return None
+        self._last_run = now
+        from mcp_remote import files
+        try:
+            counts = files.sweep(config)
+        except Exception:
+            logger.exception('connector file cleanup failed')
+            return None
+        if any(counts.values()):
+            logger.info('connector file cleanup removed %s', counts)
+        return counts

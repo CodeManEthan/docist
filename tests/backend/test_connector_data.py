@@ -19,8 +19,8 @@ import pytest
 from sqlalchemy import event, inspect
 
 import app as flask_app_module
-from models import (OAUTH_EXPIRED_KEPT, OAUTH_TTL, OAuthClient, OAuthCode, OAuthGrant,
-                    OAuthToken, User, db, hash_token, utcnow)
+from models import (OAUTH_EXPIRED_KEPT, OAUTH_TTL, ConnectorFile, OAuthClient, OAuthCode,
+                    OAuthGrant, OAuthToken, User, db, hash_token, utcnow)
 from routes import legal
 from utils import retention
 from utils.connector_data import remove_user_connector_data
@@ -67,6 +67,23 @@ def connect_app(user_id, tag, client=None):
                 expires_at=now + OAUTH_TTL[kind]))
         db.session.commit()
         return {'client': client_pk, 'grant': grant.id}
+    return _db(_work)
+
+
+def put_file(files_dir, user_id, name='scan.pdf', kind='upload', content=b'%PDF-1.4\n',
+             created=None, expires=None):
+    """Give ``user_id`` one /files file: its row and its file in
+    ``files_dir``. Returns the file's id."""
+    def _work():
+        now = utcnow()
+        file_id = os.urandom(16).hex()
+        start = created or now
+        (Path(files_dir) / file_id).write_bytes(content)
+        db.session.add(ConnectorFile(id=file_id, user_id=user_id, name=name,
+                                     bytes=len(content), kind=kind, created_at=start,
+                                     expires_at=expires or start + timedelta(hours=24)))
+        db.session.commit()
+        return file_id
     return _db(_work)
 
 
@@ -148,12 +165,13 @@ def test_lifetimes():
 
 # --- the one deletion order ---------------------------------------------------
 
-def test_the_connector_order_names_every_sign_in_table_children_first():
+def test_the_connector_order_names_every_connector_table_children_first():
     order = retention.CONNECTOR_DELETE_ORDER
-    assert sorted(order) == sorted(OAUTH_TABLES)
+    assert sorted(order) == sorted(OAUTH_TABLES + ('connector_files',))
+    assert order[-1] == 'connector_files'   # after the sign-in rows
     assert not set(order) & set(retention.DELETE_ORDER)
     position = {table: i for i, table in enumerate(order)}
-    for model in (OAuthClient, OAuthGrant, OAuthCode, OAuthToken):
+    for model in (OAuthClient, OAuthGrant, OAuthCode, OAuthToken, ConnectorFile):
         for fk in model.__table__.foreign_keys:
             parent = fk.column.table.name
             if parent in position:   # a child is deleted before its parent
@@ -168,13 +186,17 @@ def test_removes_one_users_rows_in_order_and_keeps_the_rest(client, make_user):
     connect_app(gone.id, 'a2', client=first['client'])   # a second Allow, same app
     shared = connect_app(kept.id, 'b', client=first['client'])
     other = connect_app(gone.id, 'c')
+    gone_files = sorted([put_file(client.files_dir, gone.id),
+                         put_file(client.files_dir, gone.id, 'out.pdf', kind='result',
+                                  expires=utcnow() - timedelta(hours=1))])
+    kept_file = put_file(client.files_dir, kept.id)
     kept_before = connector_counts(kept.id)
     statements = []
 
     def record(conn, cursor, statement, *args):
         if statement.lstrip().upper().startswith(('DELETE', 'UPDATE')):
             statements.append(statement.split()[0].upper() + ' '
-                              + re.search(r'(oauth_\w+)', statement).group(1))
+                              + re.search(r'(oauth_\w+|connector_files)', statement).group(1))
 
     def _work():
         user = db.session.get(User, gone.id)
@@ -188,12 +210,18 @@ def test_removes_one_users_rows_in_order_and_keeps_the_rest(client, make_user):
         return files, counts
     files, counts = _db(_work)
 
-    assert files == []
-    assert counts == {'oauth_tokens': 6, 'oauth_codes': 6, 'oauth_grants': 3}
+    # Every file of the account, expired too, for removal after the commit;
+    # nothing is removed from disk here.
+    assert files == [str(client.files_dir / file_id) for file_id in gone_files]
+    assert all(os.path.isfile(path) for path in files)
+    assert counts == {'oauth_tokens': 6, 'oauth_codes': 6, 'oauth_grants': 3,
+                      'connector_files': 2}
     assert statements == ['DELETE oauth_tokens', 'DELETE oauth_codes',
-                          'DELETE oauth_grants', 'UPDATE oauth_clients']
+                          'DELETE oauth_grants', 'UPDATE oauth_clients',
+                          'DELETE connector_files']
     assert set(connector_counts(gone.id).values()) == {0}
     assert connector_counts(kept.id) == kept_before
+    assert _db(lambda: [r.id for r in ConnectorFile.query]) == [kept_file]
 
     def _clients():
         rows = {c.id: c for c in OAuthClient.query}
@@ -223,7 +251,8 @@ def test_nothing_to_remove(client, make_user):
         return files, counts
     files, counts = _db(_work)
     assert files == []
-    assert counts == {'oauth_tokens': 0, 'oauth_codes': 0, 'oauth_grants': 0}
+    assert counts == {'oauth_tokens': 0, 'oauth_codes': 0, 'oauth_grants': 0,
+                      'connector_files': 0}
     assert not any(s.lstrip().upper().startswith('UPDATE') for s in statements)
 
 

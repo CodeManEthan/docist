@@ -145,6 +145,7 @@ def _rendered_pages(client, sign_in):
         assert response.status_code == 200, path
         pages[path] = response.get_data(as_text=True)
     pages[CONSENT_KEY] = _consent_page(client)
+    pages[FILES_KEY] = _files_page(client)
     return pages
 
 
@@ -165,6 +166,24 @@ def _consent_page(client):
                            "code_challenge_method": "S256"})
         response = client.get("/oauth/authorize?" + query)
         assert response.status_code == 200
+        return response.get_data(as_text=True)
+    finally:
+        config.update(saved)
+
+
+# The remote connector's /files page, for the same signed-in account, with
+# the connector switched on.
+FILES_KEY = "/files (the connector's file store)"
+
+
+def _files_page(client):
+    config = flask_app_module.app.config
+    saved = {key: config.get(key) for key in ("MCP_REMOTE", "OAUTH_ISSUER")}
+    config.update(MCP_REMOTE=True, OAUTH_ISSUER="https://docist.example")
+    try:
+        response = client.get("/files")
+        assert response.status_code == 200
+        assert "Your files</h1>" in response.get_data(as_text=True)
         return response.get_data(as_text=True)
     finally:
         config.update(saved)

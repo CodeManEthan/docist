@@ -19,9 +19,9 @@ import app as flask_app_module
 from billing_helpers import (AlreadyCanceled, NotFound, billing_off,  # noqa: F401
                              billing_on, fake_polar)
 from conftest import login
-from test_connector_data import connect_app, connector_counts
-from models import (ApiKey, BillingSubscription, EmailToken, ProcessedWebhook, Usage,
-                    User, db, utcnow)
+from test_connector_data import connect_app, connector_counts, put_file
+from models import (ApiKey, BillingSubscription, ConnectorFile, EmailToken, ProcessedWebhook,
+                    Usage, User, db, utcnow)
 from routes import auth as auth_routes
 from test_billing_webhook import _event, _post
 from utils import account_deletion, billing, mailer
@@ -73,8 +73,8 @@ def _stage_entry(client, stage_id, owner, subject):
 
 def populate(client, user, tag, subscription_status=None, **subscription):
     """Give ``user`` a key, tokens, usage, a connected app (grant, codes and
-    tokens), a result, a staged file and, optionally, a subscription row.
-    Returns the raw API key."""
+    tokens), a result, a staged file, an upload and a result on /files and,
+    optionally, a subscription row. Returns the raw API key."""
     def _work():
         db_user = db.session.get(User, user.id)
         raw, _key = ApiKey.issue(db_user, f'key {tag}')
@@ -94,6 +94,8 @@ def populate(client, user, tag, subscription_status=None, **subscription):
 
     raw, owner = _db(_work)
     connect_app(user.id, tag)
+    put_file(client.files_dir, user.id, f'{tag}-scan.pdf')
+    put_file(client.files_dir, user.id, f'{tag}-scan-merged.pdf', kind='result')
     (client.output_dir / f'{owner}{"0" * 32}_{tag}-merged.pdf').write_bytes(b'%PDF')
     _stage_entry(client, STAGE_IDS[tag], owner, f'u:{user.id}')
     return raw
@@ -109,19 +111,24 @@ def counts(user_id):
             'usage': db.session.query(Usage).filter_by(subject=f'u:{user_id}').count(),
             'billing_subscriptions':
                 db.session.query(BillingSubscription).filter_by(user_id=user_id).count(),
+            'connector_files':
+                db.session.query(ConnectorFile).filter_by(user_id=user_id).count(),
         }
     return {**_db(_work), **connector_counts(user_id)}
 
 
 def files_of(client, user_id):
+    """``(results, staged entries, /files files)`` of ``user_id`` on disk."""
     owner = _db(lambda: user_owner_tag(user_id))
+    stored_ids = _db(lambda: [row.id for row in ConnectorFile.query.filter_by(user_id=user_id)])
     results = sorted(p.name for p in client.output_dir.iterdir() if p.name.startswith(owner))
     staged = []
     for entry in sorted(client.staging_dir.iterdir()):
         meta = entry / 'meta.json'
         if meta.is_file() and json.loads(meta.read_text())['owner'] == owner:
             staged.append(entry.name)
-    return results, staged
+    stored = sorted(file_id for file_id in stored_ids if (client.files_dir / file_id).is_file())
+    return results, staged, stored
 
 
 def _delete(client, password=PASSWORD):
@@ -439,7 +446,8 @@ class TestDelete:
         _delete(billing_on)
 
         assert set(counts(gone.id).values()) == {0}
-        assert files_of(billing_on, gone.id) == ([], [])
+        assert files_of(billing_on, gone.id) == ([], [], [])
+        assert sorted(p.name for p in billing_on.files_dir.iterdir()) == kept_files[2]
         assert counts(kept.id) == kept_before
         assert files_of(billing_on, kept.id) == kept_files
         assert fake_polar.calls == [
@@ -646,7 +654,8 @@ class TestSignUpAgain:
 # --------------------------------------------------------------------------
 # The tables populate() fills for a user. A new table with a foreign key to
 # users.id has to be filled here and emptied by account_deletion.
-POPULATED = {'api_keys', 'email_tokens', 'billing_subscriptions', 'oauth_grants'}
+POPULATED = {'api_keys', 'email_tokens', 'billing_subscriptions', 'oauth_grants',
+             'connector_files'}
 
 
 def _user_linked_tables():
@@ -748,10 +757,11 @@ def test_connector_rows_go_in_order_inside_the_transaction(billing_on, fake_pola
         event.remove(engine, 'before_cursor_execute', record)
         event.remove(db.session, 'after_commit', on_commit)
     start = steps.index('DELETE api_keys')
-    assert steps[start:start + 10] == [
+    assert steps[start:start + 11] == [
         'DELETE api_keys', 'DELETE email_tokens', 'DELETE usage',
         'DELETE oauth_tokens', 'DELETE oauth_codes', 'DELETE oauth_grants',
-        'UPDATE oauth_clients', 'DELETE billing_subscriptions', 'DELETE users', 'commit']
+        'UPDATE oauth_clients', 'DELETE connector_files', 'DELETE billing_subscriptions',
+        'DELETE users', 'commit']
     assert set(counts(victim.id).values()) == {0}
 
 
@@ -767,19 +777,61 @@ def test_a_failure_after_the_connector_rows_rolls_them_back(billing_on, fake_pol
         raise OperationalError('DELETE', {}, Exception('database is gone'))
 
     monkeypatch.setattr(account_deletion, 'remove_user_connector_data', then_fail)
+    files_before = files_of(billing_on, victim.id)
     assert _delete(billing_on).headers['Location'] == '/account'
     assert counts(victim.id) == before
+    assert files_of(billing_on, victim.id) == files_before
     assert 'account was not deleted' in _flashes(billing_on)[0]
 
 
-def test_connector_files_without_an_after_commit_step_refuse_the_deletion(
-        client, victim, outbox, monkeypatch):
-    # The connector keeps no files yet. Should it return any, the deletion
-    # refuses rather than commit with nothing to remove them afterwards.
-    monkeypatch.setattr(account_deletion, 'remove_user_connector_data',
-                        lambda user, counts_=None: ['files/x'])
+def test_connector_files_go_only_after_the_commit(client, victim, outbox, monkeypatch):
+    populate(client, victim, 'a')
+    stored = files_of(client, victim.id)[2]
+    assert len(stored) == 2
+    on_disk_at_commit = []
+
+    def on_commit(_session):
+        on_disk_at_commit.append(sorted(p.name for p in client.files_dir.iterdir()))
+
+    event.listen(db.session, 'after_commit', on_commit)
+    try:
+        _delete(client)
+    finally:
+        event.remove(db.session, 'after_commit', on_commit)
+    assert on_disk_at_commit and on_disk_at_commit[0] == stored
+    assert list(client.files_dir.iterdir()) == []
+    assert counts(victim.id)['connector_files'] == 0
+
+
+def test_a_rolled_back_deletion_leaves_every_connector_file(client, victim, outbox,
+                                                            monkeypatch):
+    populate(client, victim, 'a')
+    before = files_of(client, victim.id)
+    real = account_deletion.remove_user_connector_data
+
+    def then_fail(user, counts_=None):
+        paths = real(user, counts_)
+        assert len(paths) == 2   # read before the rows went
+        raise OperationalError('DELETE', {}, Exception('database is gone'))
+
+    monkeypatch.setattr(account_deletion, 'remove_user_connector_data', then_fail)
     _delete(client)
-    assert counts(victim.id)['users'] == 1
+    assert counts(victim.id)['connector_files'] == 2
+    assert files_of(client, victim.id) == before
+
+
+def test_a_failed_file_removal_after_the_commit_keeps_the_deletion(client, victim, outbox,
+                                                                   monkeypatch, caplog):
+    from mcp_remote import files as connector_files
+    populate(client, victim, 'a')
+
+    def broken(paths):
+        raise OSError('disk gone')
+
+    monkeypatch.setattr(connector_files, 'remove_paths', broken)
+    assert _delete(client).headers['Location'] == '/'
+    assert counts(victim.id)['users'] == 0
+    assert 'Removing /files files of deleted account' in caplog.text
 
 
 # --------------------------------------------------------------------------
@@ -796,11 +848,12 @@ class TestCli:
         assert f'Revoked Polar subscription {SUB_ID}-a.' in result.output
         assert 'Deleted the Polar customer' in result.output
         assert 'users 1' in result.output and 'api_keys 1' in result.output
-        assert 'Removed 1 result file(s) and 1 staged' in result.output
+        assert ('Removed 1 result file(s), 1 staged Packet Builder file(s) and '
+                '2 /files file(s).') in result.output
         assert 'goodbye email sent' in result.output
         assert fake_polar.names() == ['revoke', 'delete_customer']
         assert set(counts(victim.id).values()) == {0}
-        assert files_of(billing_on, victim.id) == ([], [])
+        assert files_of(billing_on, victim.id) == ([], [], [])
         assert len(outbox) == 1
 
     def test_refuses_when_polar_fails(self, billing_on, fake_polar, victim, outbox):

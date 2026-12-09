@@ -6,6 +6,7 @@ connection and can't show a race. Skipped without Postgres, as
 test_account_delete_postgres.py describes."""
 import secrets
 import threading
+import time
 from datetime import timedelta
 
 import pytest
@@ -22,6 +23,7 @@ from test_account_delete_postgres import pg_url  # noqa: F401 - the Postgres fix
 
 app = flask_app_module.app
 THREADS = 8
+SLOW = 120   # seconds a race may take on a loaded machine before the test gives up
 
 
 @pytest.fixture
@@ -33,7 +35,8 @@ def pg_app(pg_url, tmp_path, monkeypatch):  # noqa: F811
     pg.config.update(SQLALCHEMY_DATABASE_URI=pg_url, SQLALCHEMY_ENGINE_OPTIONS={},
                      MCP_REMOTE=True, OAUTH_ISSUER='https://docist.example',
                      OUTPUT_FOLDER=str(tmp_path / 'output'),
-                     STAGING_FOLDER=str(tmp_path / 'staging'))
+                     STAGING_FOLDER=str(tmp_path / 'staging'),
+                     FILES_FOLDER=str(tmp_path / 'files'))
     (tmp_path / 'output').mkdir()
     db.init_app(pg)
     with pg.app_context():
@@ -59,25 +62,32 @@ def test_concurrent_registrations_into_a_full_store_keep_the_cap(pg_app, monkeyp
                                        created_at=now - timedelta(hours=4 - n)))
         db.session.commit()
 
-    start, results = threading.Barrier(THREADS), []
+    # Released together; generous waits, since a loaded machine can be slow
+    # to start threads or open connections. Every thread records what
+    # happened to it, a barrier that broke included, so a failure says why.
+    start, results = threading.Barrier(THREADS, timeout=SLOW), []
 
     def worker():
-        with pg_app.app_context():
-            start.wait(20)
-            try:
-                client, _ = clients.register({'redirect_uris': ['https://b.example/cb']})
-                results.append(client.client_id)
-            except Exception as exc:   # noqa: BLE001 - reported below
-                results.append(exc)
-            finally:
-                db.session.remove()
+        try:
+            with pg_app.app_context():
+                try:
+                    start.wait()
+                    client, _ = clients.register({'redirect_uris': ['https://b.example/cb']})
+                    results.append(client.client_id)
+                finally:
+                    db.session.remove()
+        except BaseException as exc:   # noqa: BLE001 - reported below
+            results.append(exc)
 
-    threads = [threading.Thread(target=worker) for _ in range(THREADS)]
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(THREADS)]
     for thread in threads:
         thread.start()
+    deadline = time.monotonic() + SLOW
     for thread in threads:
-        thread.join(60)
-    assert len(results) == THREADS
+        thread.join(max(0.0, deadline - time.monotonic()))
+    running = sum(thread.is_alive() for thread in threads)
+    assert not running, f'{running} registrations still running after {SLOW} s: {results}'
+    assert len(results) == THREADS, results
     assert all(isinstance(r, str) for r in results), results
     with pg_app.app_context():
         count = db.session.execute(

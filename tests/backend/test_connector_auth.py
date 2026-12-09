@@ -1090,7 +1090,9 @@ def test_the_janitor_deletes_in_the_connector_order(connector, make_user):
             event.remove(engine, 'before_cursor_execute', record)
     assert all(counts.values()), counts
     order = [CONNECTOR_DELETE_ORDER.index(name) for name in seen]
-    assert order == sorted(order) and set(seen) == set(CONNECTOR_DELETE_ORDER)
+    # The sign-in's janitor keeps to the sign-in tables; /files has its own.
+    assert order == sorted(order)
+    assert set(seen) == set(CONNECTOR_DELETE_ORDER) - {'connector_files'}
 
 
 def test_the_janitor_runs_the_whole_sweep_with_the_retention_setting(connector, make_user,

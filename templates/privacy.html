@@ -29,6 +29,7 @@
                 <li><strong>Results</strong> from the browser tools are kept for <span data-retention="results">{{ kept_for(output_max_age_seconds) }}</span> so you can download them, then deleted. Only your browser session (or your account) can fetch them. A result's file name is based on the name of the file you uploaded.</li>
                 <li><strong>Packet Builder files</strong> are converted to PDF and kept while you work, with their original file names. Each is deleted <span data-retention="staging-ttl">{{ kept_for(staging_ttl_seconds) }}</span> after your last use or <span data-retention="staging-max">{{ kept_for(staging_max_seconds) }}</span> after you added it, whichever comes first.</li>
                 <li><strong>The API</strong> sends the result straight back and keeps nothing on disk.</li>
+                {% if connector_on %}<li><strong>Files for your assistant</strong>, on your Files page, are kept as described <a href="#assistant-files">below</a>.</li>{% endif %}
             </ul>
             <p>Cleanup runs on the next visit after a file is due, so on a quiet server a file can last a little longer than the time above.</p>
         </section>
@@ -69,6 +70,13 @@
             <p>The record of a connected app is kept until you disconnect it, it goes unused for that long, or you delete your account. Disconnect an app at any time from your <a href="/account">Account</a> page; its codes and tokens are deleted with it. Resetting your password disconnects every app.</p>
             <p>An app's registration with Docist (its name and the addresses it may send you back to) holds nothing about you.</p>
         </section>
+
+        <section class="account-section" id="assistant-files">
+            <h2>Files for your assistant</h2>
+            <p>A connected app can't read the files on your computer. You put the files you want it to work on on your <a href="/files">Files</a> page, and the results that Docist's tools make for the app are kept there too. For each file Docist keeps the file itself, its name, its size, whether you uploaded it or a tool made it, and when it arrived.</p>
+            <p>Only you, signed in, and the apps you have connected to your account can see, use or download these files. Docist sends a tool's result to the app that asked for it, so the assistant's company receives it and keeps it under its own terms.</p>
+            <p>Each file is deleted <span data-retention="files">{{ kept_for(files_kept_seconds) }}</span> after it arrives, or sooner when you delete it on the Files page or delete your account. That is the time set when the file arrives: if Docist changes it, files already stored keep the time they were given, and your Files page shows when each one will be deleted. Disconnecting an app doesn't delete your files. The server's disk is emptied whenever Docist is updated, so a file can go before its time: files are kept for up to that time. You can keep up to {{ files_cap_files }} files and {{ files_cap_mb }} MB there at a time.</p>
+        </section>
         {% endif %}
 
         <section class="account-section" id="delete">
@@ -80,7 +88,8 @@
                 <li>your email address, password hash, plan and account dates;</li>
                 <li>your API keys, which stop working at once, and your verification and reset links;</li>
                 <li>your daily operation counts;</li>
-                {% if connector_on %}<li>your connected apps, with their sign-in codes and tokens;</li>{% endif %}
+                {% if connector_on %}<li>your connected apps, with their sign-in codes and tokens;</li>
+                <li>the files on your Files page, with the results Docist's tools made there;</li>{% endif %}
                 <li>the record of your subscription on this server;</li>
                 <li>your results and Packet Builder files still on the server.</li>
             </ul>
