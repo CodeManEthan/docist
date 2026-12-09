@@ -247,6 +247,7 @@ def test_refund_days_env_var_is_read_at_start():
 def test_refunds_says_how_money_returns_and_how_to_cancel(client):
     body = _body(client, "/refunds")
     assert "Refunds go back to the original payment method" in body
+    assert "through Polar, the payment processor" in body
     assert "The payment processor sets how long a refund takes to arrive." in body
     assert ('Go to your <a href="/account">Account</a> page, then choose '
             '<strong>Manage billing</strong>.') in body

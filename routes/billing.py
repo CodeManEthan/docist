@@ -45,6 +45,7 @@ def pricing():
         paid_limit=config['LIMIT_PAID'],
         upload_mb=_mb(config['MAX_CONTENT_LENGTH']),
         paid_upload_mb=_mb(config['MAX_CONTENT_LENGTH_PAID']),
+        refund_days=int(config['REFUND_DAYS']),
     )
 
 

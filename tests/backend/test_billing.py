@@ -573,3 +573,19 @@ class TestConfig:
         assert seen['environment'] == 'sandbox'
         assert seen['token'] == 'polar_oat_test'
         assert sdk.client.SERVERS['sandbox'] == 'https://sandbox-api.polar.sh'
+
+
+def test_pricing_links_refunds_next_to_the_button(billing_on, monkeypatch):
+    monkeypatch.setitem(flask_app_module.app.config, 'REFUND_DAYS', 14)
+    body = billing_on.get('/pricing').get_data(as_text=True)
+    terms = body[body.index('class="plan-terms"'):]
+    terms = terms[:terms.index('</p>')]
+    assert 'Full refund within 14 days of a charge, on request: see <a href="/refunds">refunds</a>.' in terms
+    assert body.count('href="/refunds"') >= 2
+
+
+def test_terms_no_longer_say_there_is_no_billing(client):
+    body = client.get('/terms').get_data(as_text=True)
+    assert 'has no billing' not in body
+    assert 'Polar processes the payment' in body
+    assert '<a href="/pricing">pricing page</a>' in body

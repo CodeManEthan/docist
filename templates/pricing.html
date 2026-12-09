@@ -67,13 +67,15 @@
                     <button type="submit" class="btn">Subscribe for {{ price }} a month</button>
                 </form>
                 {% endif %}
-                <p class="plan-terms">{{ price }} a month, renews monthly until you cancel. Cancel anytime from Account → Manage billing.</p>
+                <p class="plan-terms">{{ price }} a month, renews monthly until you cancel. Cancel anytime from Account → Manage billing.
+                   Full refund within {{ refund_days }} day{{ '' if refund_days == 1 else 's' }} of a charge, on request: see <a href="/refunds">refunds</a>.</p>
             </section>
         </div>
 
         <p class="plan-lapse">If a subscription ends or a payment can't be collected, the account goes back
            to the free limits ({{ free_limit }} operations a day, {{ upload_mb }} MB uploads). Your account,
-           API keys and settings stay. Payments are handled by Polar, the merchant of record.</p>
+           API keys and settings stay. Payments are handled by Polar, the merchant of record. How refunds and cancelling work is on the
+           <a href="/refunds">refunds page</a>.</p>
     </div>
     {% include "_footer.html" %}
 </body>
