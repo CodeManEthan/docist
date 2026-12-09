@@ -47,9 +47,13 @@ GUEST_PAGES = ("/", "/packet", "/convert", "/pages", "/print", "/export",
 URL_RE = re.compile(r"(?:\b[a-zA-Z][a-zA-Z0-9+.-]*:)?//([A-Za-z0-9.-]+(?::\d+)?)[^\s\"'<>)]*")
 # Any <a ...> start tag: its href is a link, not a load.
 A_TAG_RE = re.compile(r"<a\b[^>]*>", re.I | re.S)
-# In CSS and JS, // also starts a comment, so only full URLs and url(//...)
-# count there.
-ASSET_URL_RE = re.compile(r"\b(?:https?|ftp|wss?):(//[^\s\"'<>)`]+)|url\(\s*[\"']?(//[^\s\"')]+)", re.I)
+# In CSS and JS, // also starts a comment, so a protocol-relative URL counts
+# there only inside url(...) or as a quoted string that opens with //host.tld
+# (s.src = '//cdn.example.com/x.js'); full URLs with a scheme always count.
+ASSET_URL_RE = re.compile(
+    r"\b(?:https?|ftp|wss?):(//[^\s\"'<>)`]+)"
+    r"|url\(\s*[\"']?(//[^\s\"')]+)"
+    r"|[\"'`](//[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][^\s\"'`]*)", re.I)
 
 
 def _strip_links(html):
@@ -227,6 +231,10 @@ def test_the_html_check_catches_what_it_should(snippet, expected):
     ("body { background: url(//cdn.example.com/bg.png); }", 1),
     ('fetch("https://api.example.com/t")', 1),
     ("// a comment, not a URL", 0),
+    ("s.src = '//cdn.example.com/x.js';", 1),
+    ('const u = `//api.example.com/t`;', 1),
+    ("x = 1; // see cdn.example.com for the docs", 0),
+    ('const re = "//"; // two slashes, no host', 0),
     ('src: url("fonts/inter/inter-latin-wght-normal.woff2")', 0),
     ("url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E\")", 0),
 ])

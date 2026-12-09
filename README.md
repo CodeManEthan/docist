@@ -249,6 +249,10 @@ docist/
 │                              #   auth and account pages, shared partials)
 │   └── api.html               # Rendered REST API reference served at /api
 ├── static/                    # Shared theme CSS + per-page JS
+│   ├── fonts/                 # Inter and JetBrains Mono, self-hosted woff2,
+│   │                          #   each family's OFL.txt beside its files
+│   ├── vendor/sortablejs/     # SortableJS 1.15.7 for the Packet Builder,
+│   │                          #   its MIT LICENSE beside it
 │   └── samples/               # The sample files the first-visit intro offers
 ├── tests/                     # Backend (pytest), frontend (node:test) and
 │                              #   manual checklists

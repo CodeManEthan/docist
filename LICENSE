@@ -36,6 +36,14 @@ terms. Those components remain governed by their own licenses, which are
 neither superseded nor restricted by this notice. See requirements.txt and
 Dockerfile for the current dependency set.
 
+Some third-party files are served from this repository, each with its own
+license file beside it:
+
+  static/fonts/inter/            Inter, SIL Open Font License 1.1 (OFL.txt)
+  static/fonts/jetbrains-mono/   JetBrains Mono, SIL Open Font License 1.1
+                                 (OFL.txt)
+  static/vendor/sortablejs/      SortableJS 1.15.7, MIT License (LICENSE)
+
 
 NO WARRANTY
 
