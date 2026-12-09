@@ -22,14 +22,20 @@ from utils.render_opts import RenderOptionsError, from_form, run_in_job, take_no
 from utils.seo import indexable
 from utils.uploads import charge_uploads, merge_large_ok, merge_plan, upload_ext
 from utils.validation import UploadValidationError, validate_upload
+from routes import landing
 from routes.errors import server_error
 
 bp = Blueprint('merge', __name__)
 
 
 @bp.route('/')
+@bp.route('/merge')
 @indexable
 def index():
+    """The merge page, at /merge always and at / unless DOCIST_LANDING is
+    on, when / is the landing page instead (routes/landing.py)."""
+    if request.path == '/' and current_app.config.get('LANDING_PAGE'):
+        return landing.render()
     return render_template('index.html')
 
 
