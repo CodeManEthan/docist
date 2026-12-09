@@ -46,6 +46,13 @@
     {% set landing_nav = true %}
     {% include "_nav.html" %}
     <main class="landing-main">
+{%- with messages = get_flashed_messages(with_categories=true) %}{% if messages %}
+        <div class="landing-flash">
+{%- for category, message in messages %}
+            <p class="{{ 'login-error' if category == 'error' else 'flash' }}" role="status">{{ message }}</p>
+{%- endfor %}
+        </div>
+{%- endif %}{% endwith %}
 
 {% include "_landing_hero.html" %}
 

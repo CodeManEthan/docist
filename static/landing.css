@@ -42,6 +42,10 @@ body.landing .tool-nav a.nav-cta:hover {
     margin-top: 56px;
 }
 
+.landing-flash {
+    margin-bottom: 8px;
+}
+
 .landing-main a {
     text-decoration: none;
 }

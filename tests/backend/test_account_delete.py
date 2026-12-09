@@ -248,6 +248,16 @@ class TestDelete:
         assert 'Your account and its data have been deleted.' in home
         assert 'subscription was cancelled' not in home
         assert len(outbox) == 1
+
+    def test_confirmation_shows_on_the_landing_page_too(self, billing_on, fake_polar,
+                                                       victim, outbox, monkeypatch):
+        # With DOCIST_LANDING on, / is the landing page; it shows the flash.
+        monkeypatch.setitem(app.config, 'LANDING_PAGE', True)
+        populate(billing_on, victim, 'a')
+        assert _delete(billing_on).headers['Location'] == '/'
+        home = billing_on.get('/').get_data(as_text=True)
+        assert 'landing.css' in home
+        assert 'Your account and its data have been deleted.' in home
         to, subject, text = outbox[0]
         assert to == 'gone@x.io' and 'deleted' in subject
         assert 'has been deleted' in text and 'subscription' not in text
