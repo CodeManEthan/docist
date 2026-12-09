@@ -274,35 +274,42 @@ is the account's id and asks Polar to anonymise its email and name
 
 ## Connected apps: the remote connector's sign-in
 
-Only while `DOCIST_MCP_REMOTE` is on (off by default, `app.py:296`) can an
-AI assistant's app sign in to a Docist account; `/privacy` shows its
-Connected apps section only then. Nothing writes these tables yet: the
-connector's sign-in routes are still to come, and until then all four stay
-empty. What they hold, and the lifetimes the sign-in follows
+Only while `DOCIST_MCP_REMOTE` is on (off by default, `app.py:303`), with
+`DOCIST_BASE_URL` set, can an AI assistant's app sign in to a Docist
+account; `/privacy` shows its Connected apps section only then, and with it
+off all four tables stay empty. What they hold, and the lifetimes the sign-in follows
 (`OAUTH_TTL`, `OAUTH_EXPIRED_KEPT`, `OAUTH_UNAPPROVED_TTL`,
 `models.py:338-350`; constants, no env var):
 
-**Grants.** One `oauth_grants` row per Allow (`models.py:384-412`): the
+**Grants.** One `oauth_grants` row per Allow (`models.py:385-413`): the
 user id, the app (`client_pk`), the redirect URI the Allow sent the person
 back to, scope, resource, `created_at` and `last_used_at`. `last_used_at` is
 stamped at each refresh and call; a grant unused for 30 days counts as
-disconnected. A disconnected, revoked or reset grant is deleted with its
-codes and tokens, not kept as a revoked row.
+disconnected, and the connector's janitor (`mcp_remote/oauth.py`, `sweep`)
+deletes it. A disconnected, revoked or reset grant is deleted with its
+codes and tokens, not kept as a revoked row. An account keeps at most 20:
+the next Allow deletes the least recently used. An Allow whose code was
+never redeemed leaves a grant with nothing in it, deleted with its code a
+day after the code expired.
 
 **Codes and tokens.** `oauth_codes` and `oauth_tokens` rows
-(`models.py:415-452`) hold only the sha256 of each code or token, never the
+(`models.py:416-452`) hold only the sha256 of each code or token, never the
 raw value, with its grant, expiry and use time (a code also keeps its
 redirect URI and PKCE challenge; a token its kind, resource and scope). A code
 is usable for 5 minutes, an access token for 1 hour, a refresh token for 30
 days from its issue, each refresh issuing a new one. Expired rows are
 deleted a day after they expire.
 
-**App registrations.** `oauth_clients` rows (`models.py:353-381`): the client
+**App registrations.** `oauth_clients` rows (`models.py:353-382`): the client
 id, the sha256 of a confidential app's secret, the auth method, the name the
 app declared, its redirect URIs, and `created_at`, `approved_at`,
 `last_authorize_at` and `last_grant_at`. They describe an app, not a person.
-One no Allow has approved is deleted after 24 hours; an approved one once it
-has had no live grant for `DOCIST_DATA_RETENTION_DAYS` (default 90).
+Any app may register (`POST /oauth/register`, `mcp_remote/clients.py`). One
+no Allow has approved is deleted after 24 hours, and at most 10,000 of those
+are kept: a registration into a full store deletes the oldest one nobody is
+signing in with. An approved one is deleted once it has had no live grant for
+`DOCIST_DATA_RETENTION_DAYS` (default 90); with that setting at 0 (cleanup
+off) it is kept.
 
 **Order.** Every transaction that deletes from more than one of these
 tables takes them tokens, codes, grants, then clients

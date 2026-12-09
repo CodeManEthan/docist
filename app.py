@@ -87,9 +87,12 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
                                    default), still-2, still-3, clip or none
                                    (the drawn figure); see routes/landing.py
     DOCIST_MCP_REMOTE              the remote connector for AI assistants
-                                   (default off). For now it only shows
-                                   /privacy's Connected apps section; its
-                                   sign-in tables stay empty. Leave it off
+                                   and its sign-in server (default off). On
+                                   only when DOCIST_BASE_URL is also a
+                                   usable https origin, the OAuth issuer;
+                                   otherwise every connector route is the
+                                   ordinary 404 and the start log says why
+                                   (mcp_remote/). Leave it off
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
 read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
@@ -134,9 +137,11 @@ from routes import errors
 from models import User, database_url, db, utcnow
 from pdf_ops import jobs, office
 from pdf_ops.limits import LimitError
+import mcp_remote
+from mcp_remote import limits as connector_limits
 from utils import billing, csrf, identity, metering, uploads
-from utils.cleanup import (OutputJanitor, PendingRevokeJanitor, RetentionJanitor,
-                           StagingJanitor)
+from utils.cleanup import (ConnectorJanitor, OutputJanitor, PendingRevokeJanitor,
+                           RetentionJanitor, StagingJanitor)
 from utils.ratelimit import RateLimiter
 from utils.retention import purge_old_data
 
@@ -292,8 +297,11 @@ app.config['DATA_RETENTION_DAYS'] = _env_days('DOCIST_DATA_RETENTION_DAYS', 90)
 app.config['LANDING_PAGE'] = _env_flag('DOCIST_LANDING')
 app.config['MAKER'] = os.environ.get('DOCIST_MAKER', '').strip()
 app.config['LANDING_HERO'] = os.environ.get('DOCIST_LANDING_HERO', '')
-# The remote connector's switch, off by default (models.py's OAuth tables).
+# The remote connector's switch, off by default. mcp_remote.init_app makes it
+# the effective switch: on only with a usable DOCIST_BASE_URL, read once here
+# as the OAuth issuer (app.config['OAUTH_ISSUER']).
 app.config['MCP_REMOTE'] = _env_flag('DOCIST_MCP_REMOTE')
+mcp_remote.init_app(app)
 
 # Polar billing (utils/billing.py): the DOCIST_POLAR_* settings and the price.
 billing.init_app(app)
@@ -419,6 +427,9 @@ _retention_janitor = RetentionJanitor(interval=3600)
 # Polar subscriptions a webhook could not revoke (utils/billing.py), retried
 # hourly until Polar confirms them.
 _revoke_janitor = PendingRevokeJanitor(interval=3600)
+# The connector's expired and idle sign-in rows (mcp_remote/oauth.sweep), on
+# or off: with the switch off its tables are empty.
+_connector_janitor = ConnectorJanitor(interval=600)
 
 
 def _rate_limit():
@@ -440,6 +451,12 @@ def _before_request():
     """The one before-request chain, in order. The cheapest refusal runs first,
     and nothing that costs a DB lookup or a body parse runs before the per-IP
     limiter."""
+    # 0. The remote connector's paths are the ordinary 404 while its switch is
+    #    off, before anything else looks at the request.
+    response = mcp_remote.gate()
+    if response is not None:
+        return response
+
     # 1. Prune stale results, sweep the packet staging store and delete
     #    database rows past the retention limit, and retry Polar revokes
     #    still pending, opportunistically (each throttled inside its
@@ -451,9 +468,18 @@ def _before_request():
         _staging_janitor.maybe_sweep(app.config)
         _retention_janitor.maybe_purge(app.config, app.logger)
         _revoke_janitor.maybe_retry(app.logger)
+        _connector_janitor.maybe_sweep(app.config, app.logger)
 
-    # 2. Per-IP POST rate limit, so 401s and CSRF 400s are limited too.
-    if request.method == 'POST' and app.config['RATE_LIMIT_ENABLED']:
+    # 2. Per-IP POST rate limit, so 401s and CSRF 400s are limited too. The
+    #    connector's sign-in endpoints have their own limits here
+    #    (mcp_remote/limits.py); the ones apps call skip the per-IP POST
+    #    limit, since an assistant platform sends all its users' requests
+    #    from a few shared addresses.
+    response = connector_limits.check()
+    if response is not None:
+        return response
+    if (request.method == 'POST' and app.config['RATE_LIMIT_ENABLED']
+            and not connector_limits.skips_post_limit()):
         if not app.testing or app.config.get('RATE_LIMIT_FORCE'):
             response = _rate_limit()
             if response is not None:

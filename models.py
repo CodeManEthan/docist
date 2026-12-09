@@ -377,7 +377,8 @@ class OAuthClient(db.Model):
     approved_at = db.Column(db.DateTime, nullable=True, index=True)
     # The last authorization request that named it (counted before sign-in).
     last_authorize_at = db.Column(db.DateTime, nullable=True)
-    # The last time one of its grants was made, used or ended.
+    # The last time one of its grants was made or ended: while it has a live
+    # grant it is never deleted, so the clock only matters once none is left.
     last_grant_at = db.Column(db.DateTime, nullable=True)
 
 

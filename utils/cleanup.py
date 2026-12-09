@@ -157,3 +157,34 @@ class PendingRevokeJanitor:
         except Exception:
             logger.exception('retrying pending Polar revokes failed')
             return None
+
+
+class ConnectorJanitor:
+    """The remote connector's sign-in rows (mcp_remote/oauth.sweep): expired
+    codes and tokens, grants unused for 30 days, unapproved registrations
+    past 24 hours and approved clients long without a grant. Runs at most
+    once per interval on the same opportunistic schedule as
+    :class:`RetentionJanitor`, and like it is safe to repeat across workers.
+    A failure is logged and swallowed. Returns the rows deleted, or None
+    when it did not run or failed."""
+
+    def __init__(self, interval):
+        self.interval = interval
+        self._last_run = 0.0
+
+    def maybe_sweep(self, config, logger, now=None):
+        if now is None:
+            now = time.time()
+        if now - self._last_run < self.interval:
+            return None
+        self._last_run = now
+        from mcp_remote import oauth
+        try:
+            counts = oauth.sweep(config['DATA_RETENTION_DAYS'])
+        except Exception:
+            logger.exception('connector sign-in cleanup failed')
+            return None
+        total = sum(counts.values())
+        if total:
+            logger.info('connector sign-in cleanup removed %s', counts)
+        return total

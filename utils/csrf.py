@@ -7,7 +7,9 @@ fetch() calls. The header is read first, so a fetch upload is never parsed
 just to find the token.
 
 Exempt: the ``api`` blueprint and the endpoints in ``_EXEMPT_ENDPOINTS``,
-each with its reason there. The ``/api/v1`` endpoints never authenticate
+each with its reason there, named one by one (no other blueprint is exempt):
+the remote connector's consent POST and Disconnect are checked like every
+other form. The ``/api/v1`` endpoints never authenticate
 from the cookie, so there is nothing to forge; the ``/api`` docs page reads
 the cookie but answers GET only. ``CSRF_ENABLED`` switches the
 check off for tests.
@@ -25,6 +27,10 @@ _CHECKED_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}
 _EXEMPT_ENDPOINTS = {
     'healthz',                  # a status probe that changes nothing
     'billing_webhook.webhook',  # Polar signs each delivery; no session is read
+    'oauth.register',           # an app's server registers itself; no session is read
+    'oauth.token',              # an app's server trades a code or refresh token; no session
+    'oauth.revoke',             # an app's server ends its own token; no session is read
+    'mcp.endpoint',             # the connector's tool endpoint reads only a bearer token
 }
 _MESSAGE = 'Session expired — reload the page and try again.'
 
