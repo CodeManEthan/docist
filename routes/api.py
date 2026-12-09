@@ -65,6 +65,7 @@ from converters.options import PAPER_SIZES
 from pdf_ops.ocr import UNAVAILABLE_HINT, installed_languages, make_searchable
 from pdf_ops.ocr import is_available as ocr_is_available
 from pdf_ops.ocr_langs import language_choices
+from utils import seo
 from utils.identity import current_user
 from utils.render_opts import (
     RenderOptionsError,
@@ -259,12 +260,13 @@ def _handle_api_error(exc):
 @bp.route('/api')
 def api_docs():
     """Human-readable documentation for the /api/v1 endpoints. The curl
-    examples use the origin this page was requested at, and the first
-    paragraph says whether this server also takes keyless calls."""
+    examples use the site's origin (DOCIST_BASE_URL, else the one this page
+    was requested at), and the first paragraph says whether this server also
+    takes keyless calls."""
     config = current_app.config
     return render_template(
         'api.html',
-        api_origin=request.host_url.rstrip('/'),
+        api_origin=seo.site_origin(),
         api_anonymous=bool(config.get('API_ANONYMOUS')),
         guest_limit=config['LIMIT_ANON'],
         server_error_message=SERVER_ERROR_MESSAGE,

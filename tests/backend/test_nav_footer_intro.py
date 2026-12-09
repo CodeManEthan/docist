@@ -31,6 +31,9 @@ TOOL_PAGES = {
     "/print": "/print", "/export": "/export", "/security": "/security", "/api": "/api",
 }
 
+# A common-conversion page: convert.html again, with the Convert link active.
+PAIR_PAGE = "/convert/heic-to-jpg"
+
 
 def _token(user, purpose):
     app = flask_app_module.app
@@ -42,9 +45,10 @@ def _token(user, purpose):
 
 @pytest.fixture
 def every_page(client, make_user, login):
-    """{template: served body} for all nineteen page templates."""
+    """{page: served body} for all nineteen page templates, and a
+    common-conversion page, which reuses convert.html."""
     pages = {}
-    for path in TOOL_PAGES:
+    for path in [*TOOL_PAGES, PAIR_PAGE]:
         resp = client.get(path)
         assert resp.status_code == 200, path
         pages[path] = resp.get_data(as_text=True)
@@ -69,7 +73,7 @@ def every_page(client, make_user, login):
     resp = client.get("/account")
     assert resp.status_code == 200
     pages["account"] = resp.get_data(as_text=True)
-    assert len(pages) == 19
+    assert len(pages) == 20
     return pages
 
 
@@ -98,14 +102,14 @@ def test_every_page_has_the_footer_links(every_page):
 
 
 def test_tool_pages_mark_exactly_their_own_nav_link(every_page):
-    for path, active in TOOL_PAGES.items():
+    for path, active in [*TOOL_PAGES.items(), (PAIR_PAGE, "/convert")]:
         nav = _nav(every_page[path])
         assert _active_links(nav) == [active], path
         assert nav.count('class="active"') == 1, path
 
 
 def test_other_pages_mark_no_nav_link(every_page):
-    others = [page for page in every_page if page not in TOOL_PAGES]
+    others = [page for page in every_page if page not in TOOL_PAGES and page != PAIR_PAGE]
     assert len(others) == 11
     for page in others:
         nav = _nav(every_page[page])
