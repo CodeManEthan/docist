@@ -77,6 +77,12 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
                                    tokens and revoked API keys are deleted
                                    this many days on (default 90; 0 turns
                                    the cleanup off; utils/retention.py)
+    DOCIST_LANDING                 set to 1 to serve the landing page at /
+                                   (routes/landing.py); the merge page is at
+                                   /merge either way, and at / too while
+                                   this is off (default off)
+    DOCIST_MAKER                   the name in the landing page's "made by"
+                                   clause (unset: the clause is left out)
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
 read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
@@ -270,6 +276,9 @@ app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)
 app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE', '').strip()
 # Old usage rows, spent email tokens and revoked keys (utils/retention.py).
 app.config['DATA_RETENTION_DAYS'] = _env_days('DOCIST_DATA_RETENTION_DAYS', 90)
+# The landing page at / (routes/landing.py) and its "made by" name.
+app.config['LANDING_PAGE'] = _env_flag('DOCIST_LANDING')
+app.config['MAKER'] = os.environ.get('DOCIST_MAKER', '').strip()
 
 # Polar billing (utils/billing.py): the DOCIST_POLAR_* settings and the price.
 billing.init_app(app)
@@ -333,9 +342,13 @@ def _inject_limits_text():
     # kept_for itself serves the tool pages' where-files-go line
     # (templates/_where_files_go.html), which the Packet Builder fills with
     # its staging lifetimes.
+    # merge_home is the merge page's address in the nav, the footer's
+    # walkthrough link and the walkthrough itself: /merge when the landing
+    # page has /, else / as it always was.
     return {'anon_limit': app.config['LIMIT_ANON'],
             'results_kept': kept_for(app.config['OUTPUT_MAX_AGE']),
-            'kept_for': kept_for}
+            'kept_for': kept_for,
+            'merge_home': '/merge' if app.config.get('LANDING_PAGE') else '/'}
 
 if not app.config['CONTACT_EMAIL']:
     app.logger.warning(

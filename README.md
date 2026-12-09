@@ -49,6 +49,10 @@ Accounts live in SQLite under `instance/` unless `DATABASE_URL` points at Postgr
 
 ## Features
 
+### Landing page (`/`, behind `DOCIST_LANDING=1`)
+
+With `DOCIST_LANDING=1`, `/` serves a landing page that leads with the Packet Builder, and Merge & Convert moves to `/merge` (it answers there whatever the setting). Every figure on the page is read from the running config and code: the daily limits, how long results and staged files are kept, the number of formats and conversion pairs, and the `/api/v1` endpoint list. `DOCIST_MAKER` names who makes Docist and `DOCIST_CONTACT_EMAIL` gives the contact address. The setting is off by default.
+
 ### Packet Builder (`/packet`)
 
 ![The Packet Builder with the three sample files staged and All pages on: a cover card, the report's two pages, the note's page and the chart, with the outline, the options and Build packet](docs/screenshots/packet.png)
@@ -63,7 +67,7 @@ Drop in files of any kind Docist can read (PDFs, Word, Markdown, images, spreads
 - **Undo and drafts.** Undo and redo every change (Ctrl+Z, Ctrl+Shift+Z). The packet is saved as a draft in the browser as you work, and a reload offers to restore it.
 - **Short-lived staging.** Added files stay on the server only while you work and only your browser session can fetch them; they are deleted after two hours without use or 24 hours after you add them (both configurable).
 
-### Merge & Convert (`/`)
+### Merge & Convert (`/`, and `/merge`)
 
 ![The Merge & Convert page on a first visit: the intro with its Try with sample files button, the three sample files queued with the PDF's thumbnail, and the merge options](docs/screenshots/merge.png)
 
@@ -260,6 +264,7 @@ docist/
 │   ├── auth.py                # Signup, login, logout, verify, forgot/reset
 │   ├── account.py             # Account page: password, API keys, sign-out-all
 │   ├── merge.py               # Merge & convert endpoints + shared /download
+│   ├── landing.py             # Landing page at / (DOCIST_LANDING) and its figures
 │   ├── packet.py              # Packet Builder page (/packet)
 │   ├── packet_stage.py        # Packet staging: stage, hold, page renders
 │   ├── packet_build.py        # Packet build: packet JSON in, one PDF out
