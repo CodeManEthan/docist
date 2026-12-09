@@ -58,14 +58,14 @@ that holds it, and nothing about the session is stored on the server.
 
 **How long.** A sign-in makes the session permanent
 (`utils/identity.py:110`), and `PERMANENT_SESSION_LIFETIME` is 30 days
-(`app.py:203`). A guest session (CSRF token, owner id) lasts until the
+(`app.py:229`). A guest session (CSRF token, owner id) lasts until the
 browser closes. Changing the password, "sign out everywhere" and a password
 reset bump `session_epoch`, which invalidates every earlier session
 (`models.py:81-83`, `routes/account.py:59-87`). The 30 days are fixed in
 code; no env var.
 
 **Secret key.** `DOCIST_SECRET_KEY`, or a key persisted in
-`instance/secret_key` (`app.py:189-196`). Not personal data, but it keys the
+`instance/secret_key` (`app.py:215-222`). Not personal data, but it keys the
 IP hashes, owner tags and session signatures below; rotating it signs everyone
 out and unlinks every stored IP hash from the address it came from.
 
@@ -113,7 +113,7 @@ verified account the subject is `u:<user id>` (`utils/metering.py:60`).
 old rows" below). Only today's row is ever read, by the daily limit and the
 usage line on `/account` and in the nav (`utils/metering.py`), so deleting
 older rows changes no limit or page. (The daily limits themselves are `DOCIST_LIMIT_ANON`,
-`DOCIST_LIMIT_FREE` and `DOCIST_LIMIT_PAID`, `app.py:212-214`.)
+`DOCIST_LIMIT_FREE` and `DOCIST_LIMIT_PAID`, `app.py:239-241`.)
 
 ## Deleting old rows
 
@@ -131,7 +131,7 @@ runs it by hand and prints the counts; `--dry-run` only counts.
 ## Raw IPs and email addresses in memory (throttles)
 
 **What.** The per-IP POST rate limiter keys on the raw client IP
-(`app.py:326-328`, `utils/ratelimit.py:17`). The sign-in, sign-up, resend and
+(`app.py:356-358`, `utils/ratelimit.py:17`). The sign-in, sign-up, resend and
 forgot-password throttles key on the raw IP and, for sign-in and
 forgot-password, on the normalized email address (`routes/auth.py:51-58`,
 used at `routes/auth.py:246`, `293`, `356`, `372`).
@@ -141,7 +141,7 @@ database.
 
 **How long.** A key's timestamps are dropped once they leave the window
 (`utils/ratelimit.py:19-23`): `DOCIST_RATE_WINDOW` seconds for the POST
-limiter (default 60, `app.py:205`), 15 minutes or 1 hour for the auth
+limiter (default 60, `app.py:231`), 15 minutes or 1 hour for the auth
 throttles (fixed in `routes/auth.py:53-58`). But a key whose window has
 passed is only removed from the dictionary once the limiter holds more than
 1024 keys (`utils/ratelimit.py:34-39`), so on a quiet instance an IP or email
@@ -162,7 +162,7 @@ temp directory for the length of one LibreOffice call
 `with` block exits. A worker killed mid-request can leave its directory behind
 in the system temp directory; Docist does not sweep that. No env var.
 
-`uploads/` (`app.py:181`, `184`) is created at start but no current route
+`uploads/` (`app.py:207`, `210`) is created at start but no current route
 writes to it.
 
 ## Results: `output/`
@@ -175,12 +175,12 @@ example `…_report-merged.pdf` (`utils/naming.py:22-34`, used e.g. at
 (`routes/merge.py:134-150`). API calls write nothing here: the file streams
 back from the request's temp directory (`routes/api.py:1-13`).
 
-**Where.** `OUTPUT_FOLDER` = `output/` (`app.py:182`).
+**Where.** `OUTPUT_FOLDER` = `output/` (`app.py:208`).
 
 **How long.** Files older than `DOCIST_OUTPUT_MAX_AGE_MINUTES` (default 1440,
-i.e. 24 hours; `app.py:207`) are deleted by the output janitor
-(`utils/cleanup.py:10-34`, `app.py:322`). The janitor runs at most every 5
-minutes and only when a request arrives (`app.py:348-350`), so a file can
+i.e. 24 hours; `app.py:233`) are deleted by the output janitor
+(`utils/cleanup.py:10-34`, `app.py:349`). The janitor runs at most every 5
+minutes and only when a request arrives (`app.py:380-383`), so a file can
 outlive the limit until the next request after it.
 
 ## Packet Builder staging: `staging/`
@@ -195,13 +195,13 @@ only the PDF made from it. `.ledger.json` repeats the owner, key, type and
 size per subject (`utils/staging.py:642-646`). Lane files are named by a hash
 of the subject (`utils/staging.py:203-204`, `603`).
 
-**Where.** `STAGING_FOLDER` = `staging/` (`app.py:183`).
+**Where.** `STAGING_FOLDER` = `staging/` (`app.py:209`).
 
 **How long.** An entry is dead `DOCIST_STAGING_TTL_MINUTES` after a tab last
 renewed it (default 120) or `DOCIST_STAGING_MAX_HOURS` after it was added
-(default 24), whichever comes first (`app.py:208-209`,
+(default 24), whichever comes first (`app.py:234-235`,
 `utils/staging.py:267-277`). The staging janitor deletes dead entries at most
-every 5 minutes, on the next request (`app.py:323`, `350`;
+every 5 minutes, on the next request (`app.py:350`, `382`;
 `utils/staging.py:572-595`). Lane files untouched for a day and temp
 directories older than an hour are removed by the same sweep
 (`utils/staging.py:79-80`).
