@@ -24,7 +24,8 @@
         <p class="subtitle">Files here can be used by the apps you've connected to your Docist account,
            such as an AI assistant. Upload what you want it to work on, then ask it; the results its
            Docist tools make appear here too. Each file is kept up to
-           <span data-retention="files">{{ kept_for(kept) }}</span> after it arrives, then deleted.</p>
+           <span data-retention="files">{{ kept_for(kept) }}</span> after it arrives, then deleted;
+           a file keeps the time set when it arrived, shown in the list below.</p>
 
         {% for category, message in get_flashed_messages(with_categories=true) %}
         <p class="{{ 'login-error' if category == 'error' else 'flash' }}">{{ message }}</p>

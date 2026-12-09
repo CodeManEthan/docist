@@ -23,7 +23,7 @@ read from the running app's config, so they follow the env vars below.
 | Connected apps (only with `DOCIST_MCP_REMOTE` on): per Allow, the account, the app, its redirect URI, scope, resource, when connected and last used | database, `oauth_grants` table | until disconnected, unused for 30 days, or the account is deleted | lifetimes fixed in `models.py` |
 | Sign-in code and token hashes of connected apps, with their expiry and use times | database, `oauth_codes` and `oauth_tokens` tables | codes usable 5 min, access tokens 1 h, refresh tokens 30 days; deleted a day after expiry, at once on disconnect | fixed in `models.py` |
 | App registrations: the app's declared name, redirect URIs, secret hash, dates (nothing about a person) | database, `oauth_clients` table | unapproved: 24 h; approved: until `DOCIST_DATA_RETENTION_DAYS` after its last grant ended | `DOCIST_DATA_RETENTION_DAYS` (approved apps) |
-| Files for an assistant (only with `DOCIST_MCP_REMOTE` on): uploads on `/files` and the results tools make, with their names, sizes, kind and times | `files/`, named by id, and the database, `connector_files` table | `DOCIST_OUTPUT_MAX_AGE_MINUTES` after arriving (default 1440 = 24 h), or until deleted on `/files` or with the account | `DOCIST_OUTPUT_MAX_AGE_MINUTES` |
+| Files for an assistant (only with `DOCIST_MCP_REMOTE` on): uploads on `/files` and the results tools make, with their names, sizes, kind and times | `files/`, named by id, and the database, `connector_files` table | `DOCIST_OUTPUT_MAX_AGE_MINUTES` after arriving, as set when it arrived (default 1440 = 24 h), or until deleted on `/files` or with the account | `DOCIST_OUTPUT_MAX_AGE_MINUTES` |
 | Daily usage counts per hashed IP or per user | database, `usage` table | `DOCIST_DATA_RETENTION_DAYS` after the day (default 90) | `DOCIST_DATA_RETENTION_DAYS` |
 | Raw client IPs and emails in throttles | worker memory | at least the throttle window; until restart at worst | `DOCIST_RATE_WINDOW` (POST limiter only) |
 | Uploaded files | per-request temp directory | until the request ends | none |
@@ -347,7 +347,10 @@ called it, which keeps it under its own terms.
 
 **How long.** A file expires `DOCIST_OUTPUT_MAX_AGE_MINUTES` after it
 arrives (default 1440, 24 hours: as long as the website keeps its
-results), and is gone for every reader from then. The files janitor
+results), and is gone for every reader from then. The time is stamped on
+the row as `expires_at` when the file arrives: a new value applies to
+files that arrive afterwards, and files already stored keep the expiry they
+were given. `/privacy` says so, and `/files` lists each file's own time. The files janitor
 (`mcp_remote/files.py`, `sweep`, run at most every 5 minutes on the next
 request) deletes expired rows and then their files, rows whose file is
 missing (a redeploy empties `files/`, as it does `output/` and `staging/`),

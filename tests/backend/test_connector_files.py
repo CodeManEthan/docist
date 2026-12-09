@@ -722,6 +722,43 @@ def test_switch_on_privacy_says_what_files_keeps_for_how_long_and_who_sees_it(
     assert 'the files on your Files page' in body   # in what deletion removes
 
 
+def test_a_changed_retention_applies_to_new_files_and_every_page_says_so(owner, connector,
+                                                                         monkeypatch, tmp_path):
+    first = put_file(connector.files_dir, owner.id, 'first.pdf')
+    stamped = _db(lambda: db.session.get(ConnectorFile, first).expires_at)
+    monkeypatch.setitem(app.config, 'OUTPUT_MAX_AGE', 3600)   # lowered from 24 hours
+    before = utcnow()
+    second = _upload(connector, ('second.pdf', _pdf_bytes(tmp_path))).get_json()
+    second = second['files'][0]['id']
+    after = utcnow()
+    rows = _db(lambda: {row.id: row.expires_at for row in ConnectorFile.query})
+    # The stored file keeps the time it was given; the new one gets the new time.
+    assert rows[first] == stamped and rows[first] - before > timedelta(hours=23)
+    assert before + timedelta(hours=1) <= rows[second] <= after + timedelta(hours=1)
+
+    privacy = connector.get('/privacy').get_data(as_text=True)
+    section = privacy[privacy.index('id="assistant-files"'):]
+    section = ' '.join(section[:section.index('</section>')].split())
+    assert '<span data-retention="files">1 hour</span> after it arrives' in section
+    assert ('That is the time set when the file arrives: if Docist changes it, files '
+            'already stored keep the time they were given, and your Files page shows when '
+            'each one will be deleted.') in section
+
+    page = ' '.join(connector.get('/files').get_data(as_text=True).split())
+    assert ('<span data-retention="files">1 hour</span> after it arrives, then deleted; a '
+            'file keeps the time set when it arrived, shown in the list below.') in page
+    assert stamped.strftime('%Y-%m-%d %H:%M') + ' UTC' in page
+    assert rows[second].strftime('%Y-%m-%d %H:%M') + ' UTC' in page
+
+    text = (ROOT / 'docs' / 'DATA.md').read_text()
+    section = ' '.join(
+        text[text.index('## Files for an assistant'):text.index('## Deleting an account')]
+        .split())
+    assert ('a new value applies to files that arrive afterwards, and files already stored '
+            'keep the expiry they were given.') in section
+    assert '`DOCIST_OUTPUT_MAX_AGE_MINUTES` after arriving, as set when it arrived' in text
+
+
 def test_data_md_describes_the_store():
     text = (ROOT / 'docs' / 'DATA.md').read_text()
     section = text[text.index('## Files for an assistant'):text.index('## Deleting an account')]
