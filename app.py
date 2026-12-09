@@ -25,6 +25,9 @@ local development):
     DOCIST_LANDING                 set to 1 to serve the landing page at /
                                    (routes/landing.py); the merge page is at
                                    /merge either way, and at / when unset
+    DOCIST_LANDING_HERO            the landing hero's picture: still-1 (the
+                                   default), still-2, still-3, clip or none
+                                   (the drawn figure); see routes/landing.py
     DOCIST_MAKER                   the landing page's maker line (a visible
                                    placeholder when unset)
     DOCIST_CONTACT_EMAIL           the landing page's contact address (a
@@ -218,6 +221,7 @@ app.config['LIMIT_FREE'] = _env_int('DOCIST_LIMIT_FREE', 50)
 app.config['LIMIT_PAID'] = _env_int('DOCIST_LIMIT_PAID', 0)
 app.config['API_ANONYMOUS'] = _env_flag('DOCIST_API_ANONYMOUS')
 app.config['LANDING_PAGE'] = _env_flag('DOCIST_LANDING')
+app.config['LANDING_HERO'] = os.environ.get('DOCIST_LANDING_HERO', '')
 
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for

@@ -44,7 +44,7 @@ Accounts live in SQLite under `instance/` unless `DATABASE_URL` points at Postgr
 
 ### Landing page (`/`, behind `DOCIST_LANDING=1`)
 
-With `DOCIST_LANDING=1`, `/` serves a landing page that leads with the Packet Builder, and Merge & Convert moves to `/merge` (it answers there whatever the setting). Every figure on the page is read from the running config and code: the guest and free daily limits, how long results and staged files are kept, the number of formats and conversion pairs, and the `/api/v1` endpoint list. `DOCIST_MAKER` and `DOCIST_CONTACT_EMAIL` fill its maker line and contact address.
+With `DOCIST_LANDING=1`, `/` serves a landing page that leads with the Packet Builder, and Merge & Convert moves to `/merge` (it answers there whatever the setting). Every figure on the page is read from the running config and code: the guest and free daily limits, how long results and staged files are kept, the number of formats and conversion pairs, and the `/api/v1` endpoint list. `DOCIST_MAKER` and `DOCIST_CONTACT_EMAIL` fill its maker line and contact address. `DOCIST_LANDING_HERO` picks the picture at the top: one of three stills of the Packet Builder (`still-1`, the default, `still-2`, `still-3`), a looping `clip`, or `none` for the drawn figure. The media is under `static/hero/`, made from the sample files in `docs/sample-packet/` by the capture script there.
 
 ### Packet Builder (`/packet`)
 
@@ -216,7 +216,7 @@ docist/
 │   ├── auth.py                # Signup, login, logout, verify, forgot/reset
 │   ├── account.py             # Account page: password, API keys, sign-out-all
 │   ├── merge.py               # Merge & convert endpoints + shared /download
-│   ├── landing.py             # Landing page at / (DOCIST_LANDING) and its figures
+│   ├── landing.py             # Landing page at / (DOCIST_LANDING), its figures and hero
 │   ├── packet.py              # Packet Builder page (/packet)
 │   ├── packet_stage.py        # Packet staging: stage, hold, page renders
 │   ├── packet_build.py        # Packet build: packet JSON in, one PDF out
@@ -254,10 +254,11 @@ docist/
 │                              #   auth and account pages, shared partials)
 │   └── api.html               # Rendered REST API reference served at /api
 ├── static/                    # Shared theme CSS + per-page JS
-│   └── samples/               # The sample files the first-visit intro offers
+│   ├── samples/               # The sample files the first-visit intro offers
+│   └── hero/                  # The landing hero's stills and clip
 ├── tests/                     # Backend (pytest), frontend (node:test) and
 │                              #   manual checklists
-├── docs/                      # README demo GIF and screenshots
+├── docs/                      # README demo GIF, screenshots, hero sample packet
 ├── units/docist.service       # Example systemd user unit
 ├── .github/workflows/         # CI: pytest on 3.11 and 3.12, node --test
 ├── Dockerfile, railway.json   # The production image and its Railway config
