@@ -51,8 +51,9 @@ local development):
                                    used, else "commit" is null
     FLASK_DEBUG                    set to 1 for the dev server's debugger
 
-Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY,
-DOCIST_BASE_URL) are read by utils/mailer.py. DOCIST_PASSWORD and
+Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
+read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
+utils/public_url.py. DOCIST_PASSWORD and
 DOCIST_PUBLIC_DEMO are gone: accounts replaced the shared-password gate, and
 setting either only logs a warning.
 

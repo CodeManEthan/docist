@@ -49,7 +49,7 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_LIMIT_FREE` | `50` | Daily operations for verified free accounts. |
 | `DOCIST_LIMIT_PAID` | `0` | Daily operations for any plan other than `free`; `0` means unlimited. |
 | `DOCIST_API_ANONYMOUS` | `0` | `1` lets `/api/v1` POSTs run without a key (metered as anonymous). |
-| `DOCIST_BASE_URL` | *(unset)* | Public origin for links in emails, e.g. `https://docist.example`. Required by the `smtp` and `resend` backends. |
+| `DOCIST_BASE_URL` | *(unset)* | Public origin for links in emails, e.g. `https://docist.example`. Required by the `smtp` and `resend` backends. Must be an origin with no path: `https://host[:port]`, or `http://` only for `localhost`, `127.0.0.1` or `[::1]`. A trailing slash is dropped; any other value is ignored with a warning in the log, as if unset. |
 | `DOCIST_EMAIL_BACKEND` | `console` | `console` (log the email), `smtp` or `resend`. |
 | `DOCIST_EMAIL_FROM` | `Docist <no-reply@localhost>` | Sender address. |
 | `DOCIST_SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | — / `587` / — / — | SMTP backend. |
