@@ -81,6 +81,7 @@ from utils.uploads import (
     upload_ext,
 )
 from utils.validation import UploadValidationError, validate_upload
+from routes.api_packet import build_packet
 from routes.errors import SERVER_ERROR_MESSAGE, server_error
 
 bp = Blueprint('api', __name__)
@@ -88,6 +89,7 @@ bp = Blueprint('api', __name__)
 # Every POST endpoint, as /api/v1/formats lists it under ``operations``.
 OPERATIONS = [
     '/api/v1/merge',
+    '/api/v1/packet',
     '/api/v1/convert',
     '/api/v1/pages/extract',
     '/api/v1/pages/split',
@@ -360,6 +362,20 @@ def api_merge():
             return server_error('api merge failed')
         take_notes(render_opts, done['notes'])
         return notes_header(_stream_path(merged, f'{base}-merged.pdf'), render_opts)
+
+
+# ---------------------------------------------------------------------------
+# Packet
+# ---------------------------------------------------------------------------
+@bp.route('/api/v1/packet', methods=['POST'])
+def api_packet():
+    """Build a packet, as the Packet Builder does: ``files[]`` (any type
+    merge takes) and ``packet``, the packet description as JSON (cover,
+    sections with dividers, contents page, options, and which files and
+    pages go where; see routes/api_packet.py and the /api page). Returns the
+    PDF, with its page count in ``X-Docist-Pages``. Costs one operation, as
+    a build does on the website."""
+    return build_packet(_stream_path)
 
 
 # ---------------------------------------------------------------------------

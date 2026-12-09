@@ -18,6 +18,121 @@ def _pages(count):
     return f"{count} page{'' if count == 1 else 's'}"
 
 
+class TooManyPages(ValueError):
+    """A page spec that names more than ``limit`` pages, repeats counted."""
+
+    def __init__(self, limit):
+        super().__init__(f"These pages name more than {limit:,} pages.")
+        self.limit = limit
+
+
+def _tokens(spec):
+    """The comma-separated tokens of ``spec``, stripped, one at a time.
+
+    Read with ``str.find`` so a long spec is never split into a list.
+    """
+    text = str(spec)
+    start = 0
+    while True:
+        comma = text.find(",", start)
+        stop = len(text) if comma < 0 else comma
+        yield text[start:stop].strip()
+        if comma < 0:
+            return
+        start = comma + 1
+
+
+def _spec_ranges(spec, page_count=None, max_page=None):
+    """The 1-based inclusive ``(start, end)`` each token of ``spec`` names,
+    one at a time and never expanded.
+
+    The syntax :func:`parse_page_ranges` takes. A page past ``page_count``
+    or ``max_page`` (when given) is refused. Raises ``ValueError`` with a
+    clear message.
+    """
+    if spec is None or not str(spec).strip():
+        raise ValueError("No page range provided. Try something like '1-3,5,8-10'.")
+
+    def number(text):
+        # The length test first, so a page number of thousands of digits
+        # is never converted.
+        if max_page is not None and (len(text) > len(str(max_page)) or int(text) > max_page):
+            raise ValueError(f"Page {text[:12]}{'...' if len(text) > 12 else ''} "
+                             f"is past the highest page number allowed ({max_page:,}).")
+        return int(text)
+
+    def check(page):
+        if page_count is not None and page > page_count:
+            raise ValueError(
+                f"Page {page} is out of range (the PDF has {_pages(page_count)})."
+            )
+
+    for token in _tokens(spec):
+        if not token:
+            raise ValueError(
+                "Empty range segment (check for a stray or doubled comma)."
+            )
+
+        if "-" in token:
+            parts = token.split("-")
+            if len(parts) != 2 or parts[0].strip() == "" or parts[1].strip() == "":
+                raise ValueError(f"Invalid page range: '{token}'.")
+            start_s, end_s = parts[0].strip(), parts[1].strip()
+            if not start_s.isdigit() or not end_s.isdigit():
+                raise ValueError(f"Invalid page range: '{token}'.")
+            start, end = number(start_s), number(end_s)
+            if start < 1 or end < 1:
+                raise ValueError("Page numbers start at 1.")
+            if start > end:
+                raise ValueError(
+                    f"Range '{token}' is backwards; start must not exceed end."
+                )
+            check(end)
+            yield start, end
+        else:
+            if not token.isdigit():
+                raise ValueError(f"Invalid page number: '{token}'.")
+            page = number(token)
+            if page < 1:
+                raise ValueError("Page numbers start at 1.")
+            check(page)
+            yield page, page
+
+
+def page_spec_size(spec, max_page=None, stop_after=None):
+    """How many pages ``spec`` names, repeats counted, worked out from its
+    ranges without listing a page: ``"1-3,2"`` is 4.
+
+    Checks the syntax, and that no page is past ``max_page`` when given.
+    With ``stop_after`` it stops reading once the count passes it and
+    returns that count, so the rest of a long spec is never read. Raises
+    ``ValueError``.
+    """
+    total = 0
+    for start, end in _spec_ranges(spec, max_page=max_page):
+        total += end - start + 1
+        if stop_after is not None and total > stop_after:
+            break
+    return total
+
+
+def _spec_pages(spec, page_count=None, max_pages=None):
+    """The 1-based pages ``spec`` names, in the order written, repeats kept.
+
+    The syntax :func:`parse_page_ranges` takes. With ``page_count`` None,
+    only the syntax is checked; otherwise a page past it is refused too.
+    With ``max_pages``, a spec naming more pages than that raises
+    :class:`TooManyPages` before the range that passes it is listed.
+    Raises ``ValueError`` with a clear message.
+    """
+    pages = []
+    for start, end in _spec_ranges(spec, page_count):
+        if max_pages is not None and len(pages) + end - start + 1 > max_pages:
+            raise TooManyPages(max_pages)
+        pages.extend(range(start, end + 1))
+    return pages
+
+
 def parse_page_ranges(spec, page_count):
     """Parse a page-range spec into a sorted list of unique 0-based indices.
 
@@ -32,53 +147,25 @@ def parse_page_ranges(spec, page_count):
     if page_count < 1:
         raise ValueError("The PDF has no pages to select.")
 
-    if spec is None or not str(spec).strip():
-        raise ValueError("No page range provided. Try something like '1-3,5,8-10'.")
-
-    indices = set()
-    for raw in str(spec).split(","):
-        token = raw.strip()
-        if not token:
-            raise ValueError(
-                "Empty range segment (check for a stray or doubled comma)."
-            )
-
-        if "-" in token:
-            parts = token.split("-")
-            if len(parts) != 2 or parts[0].strip() == "" or parts[1].strip() == "":
-                raise ValueError(f"Invalid page range: '{token}'.")
-            start_s, end_s = parts[0].strip(), parts[1].strip()
-            if not start_s.isdigit() or not end_s.isdigit():
-                raise ValueError(f"Invalid page range: '{token}'.")
-            start, end = int(start_s), int(end_s)
-            if start < 1 or end < 1:
-                raise ValueError("Page numbers start at 1.")
-            if start > end:
-                raise ValueError(
-                    f"Range '{token}' is backwards; start must not exceed end."
-                )
-            if end > page_count:
-                raise ValueError(
-                    f"Page {end} is out of range (the PDF has {_pages(page_count)})."
-                )
-            for p in range(start, end + 1):
-                indices.add(p - 1)
-        else:
-            if not token.isdigit():
-                raise ValueError(f"Invalid page number: '{token}'.")
-            page = int(token)
-            if page < 1:
-                raise ValueError("Page numbers start at 1.")
-            if page > page_count:
-                raise ValueError(
-                    f"Page {page} is out of range (the PDF has {_pages(page_count)})."
-                )
-            indices.add(page - 1)
-
+    indices = {page - 1 for page in _spec_pages(spec, page_count)}
     if not indices:
         raise ValueError("No pages selected.")
 
     return sorted(indices)
+
+
+def page_sequence(spec, page_count, max_pages=None):
+    """0-based indices for the pages ``spec`` names, in the order written,
+    a page named twice given twice: ``"3,1-2"`` is ``[2, 0, 1]``.
+
+    The same syntax and messages as :func:`parse_page_ranges`, which sorts
+    and de-duplicates instead; a page past ``page_count`` is refused. With
+    ``max_pages``, a spec naming more pages than that raises
+    :class:`TooManyPages` before they are listed. To check a spec without
+    a page count, use :func:`page_spec_size`, which lists nothing. Raises
+    ``ValueError``.
+    """
+    return [page - 1 for page in _spec_pages(spec, page_count, max_pages)]
 
 
 def extract_pages(input_path, output_path, indices):

@@ -4,7 +4,9 @@ Every tool comes from the catalog (``catalog.py``); this server defines none
 of its own. It binds each tool's files to local paths: a tool reads the paths
 it is given, uploads them to Docist, and writes the result next to the first
 input file (never over an existing file), returning the output path and a
-one-line summary.
+one-line summary. A packet's file items each name a path; each distinct file
+is uploaded once, and files of one name from different folders get distinct
+upload names (``scan.pdf``, ``scan-2.pdf``).
 
 Configuration comes from the environment:
 
@@ -23,7 +25,7 @@ import io
 import logging
 import os
 import zipfile
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -60,10 +62,25 @@ _FIELD_KEYS = {'minimum': 'ge', 'maximum': 'le', 'exclusiveMinimum': 'gt',
                'maxItems': 'max_length', 'pattern': 'pattern'}
 
 
+def _as_published(schema: dict):
+    """A ``json_schema_extra`` that makes the published schema ``schema``."""
+    def replace(published: dict) -> None:
+        published.clear()
+        published.update(schema)
+    return replace
+
+
 def _annotation(schema: dict):
     """A pydantic-annotated Python type for one catalog JSON Schema."""
     kinds = schema['type'] if isinstance(schema['type'], list) else [schema['type']]
     kind = next(k for k in kinds if k != 'null')
+    if kind == 'array' and schema['items'].get('type') == 'object':
+        # Nested objects (a packet's sections): pydantic would publish them
+        # as $defs, so the catalog's schema is published as is, and the
+        # catalog's own validator checks a call against it.
+        return Annotated[list[dict[str, Any]],
+                         Field(description=schema.get('description'),
+                               json_schema_extra=_as_published(schema))]
     if 'enum' in schema:
         py_type = Literal[tuple(schema['enum'])]
     else:
@@ -98,12 +115,14 @@ def build_server(settings: Settings | None = None, transport=None) -> MCPServer:
 
     def run(action: str, endpoint: str, inputs: list[str], data: dict,
             field: str = 'file', fallback: str = 'result.pdf',
-            output_name: str | None = None) -> ToolResult:
-        files = [(field, path) for path in inputs]
+            output_name: str | None = None, uploads: list[tuple] | None = None) -> ToolResult:
+        files = uploads if uploads is not None else [(field, path) for path in inputs]
         result = client.post(endpoint, files, data)
         name = catalog.output_name(output_name, result.filename or fallback)
         out = write_beside(inputs[0], name, fallback, result.content)
         detail = _human_size(len(result.content))
+        if result.pages is not None:
+            detail = f"{result.pages} page{'' if result.pages == 1 else 's'}, {detail}"
         if out.endswith('.zip'):
             try:
                 with zipfile.ZipFile(io.BytesIO(result.content)) as zf:
@@ -120,11 +139,30 @@ def build_server(settings: Settings | None = None, transport=None) -> MCPServer:
     server = MCPServer(name='docist', title='Docist', version=__version__,
                        instructions=INSTRUCTIONS)
 
+    def bind_items(spec, file_param, file_schema, args):
+        """An items tool's call: one upload per distinct file, each under a
+        name no other upload has, and the form naming them."""
+        catalog.validate_arguments({'properties': {file_param: file_schema}},
+                                   {file_param: args[file_param]})
+        resolved = resolve_inputs(catalog.item_files(args, catalog.LOCAL))
+        inputs = list(dict.fromkeys(resolved))    # a file two items name: one upload
+        upload_names = dict(zip(inputs, catalog.unique_names(
+            [os.path.basename(path) for path in inputs])))
+        names = [upload_names[p] for p in resolved]
+        # A renamed twin keeps its own name as its label.
+        args = catalog.label_renamed(args, [os.path.basename(p) for p in resolved], names)
+        data, action = catalog.prepare(spec, args, names, formats)
+        uploads = [(spec.field, path, upload_names[path]) for path in inputs]
+        return run(action, spec.endpoint, inputs, data, fallback=catalog.fallback_name(spec, args),
+                   output_name=args.get('output_name'), uploads=uploads)
+
     def make_tool(spec):
-        file_param = catalog.file_parameter(spec, catalog.LOCAL)[0]
+        file_param, file_schema = catalog.file_parameter(spec, catalog.LOCAL)
 
         def tool(**args) -> ToolResult:
             try:
+                if spec.files == catalog.ITEMS:
+                    return bind_items(spec, file_param, file_schema, args)
                 inputs = resolve_inputs(args.pop(file_param))
                 data, action = catalog.prepare(spec, args, inputs, formats)
                 return run(action, spec.endpoint, inputs, data, field=spec.field,

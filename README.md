@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/CodeManEthan/docist/actions/workflows/tests.yml/badge.svg)](https://github.com/CodeManEthan/docist/actions/workflows/tests.yml)
 
-Docist turns a pile of Word files, PDFs, phone photos and spreadsheets into one numbered, ready-to-print packet. Drop the files into the Packet Builder, drag pages into order, add a cover, section dividers and a linked contents page, and download a single PDF with page numbers and bookmarks; Print Prep then folds it into a saddle-stitch booklet. The one-file tools are also a REST API, and underneath sits a converter that covers 102 format pairs. Guests can use it within a daily limit; email accounts get more.
+Docist turns a pile of Word files, PDFs, phone photos and spreadsheets into one numbered, ready-to-print packet. Drop the files into the Packet Builder, drag pages into order, add a cover, section dividers and a linked contents page, and download a single PDF with page numbers and bookmarks; Print Prep then folds it into a saddle-stitch booklet. Every tool is also a REST API, the Packet Builder included, and underneath sits a converter that covers 102 format pairs. Guests can use it within a daily limit; email accounts get more.
 
 The source is published so it can be read and evaluated. It is not open source: using, running or hosting Docist needs the author's written permission. See [LICENSE](LICENSE) for what is and isn't permitted.
 
@@ -16,7 +16,7 @@ Live demo: [docist-production.up.railway.app](https://docist-production.up.railw
 
 - **A packet from a pile of files.** The Packet Builder takes 16 file types (PDF, Word, Excel, CSV, Markdown, HTML, text, RTF, SVG, and photos and images in HEIC, JPG, PNG, WebP, TIFF, GIF and BMP) and builds one PDF. Every file can be expanded into its pages, and any page can be dragged anywhere, by mouse, keyboard or touch.
 - **Ready to print.** A cover, section dividers, a contents page whose lines link to their pages, page numbers, one bookmark per file, and sections that start on a right-hand page for double-sided printing. Print Prep imposes the result as a saddle-stitch booklet or 2- or 4-up sheets, on Letter or A4.
-- **A REST API for the one-file tools.** 16 `POST` endpoints and a `GET /api/v1/formats` discovery call under a versioned `/api/v1`. The finished file comes back in the response body, and `/api` serves the full reference with a `curl` example for each.
+- **A REST API for every tool.** 17 `POST` endpoints and a `GET /api/v1/formats` discovery call under a versioned `/api/v1`. The finished file comes back in the response body, and `/api` serves the full reference with a `curl` example for each.
 - **A converter underneath.** 102 format pairs across images, documents and data. When no direct transform exists, the registry pivots through PDF, so `DOCX → PNG` works without anyone writing it. OCR reads scans and photos in 14 languages in the Docker image.
 - **The rest of the toolkit.** Merge & Convert, Page Tools (extract, remove, rotate, split, compress, make searchable), Export to images or text, and Watermark & Security (watermarks, headers and footers, Bates numbers, AES-256 passwords), with page thumbnails wherever you pick pages.
 - **Plugin architecture.** Converters (`anything → PDF`) and transforms (`anything → anything`) are modules the app finds at startup, with no registry file to edit.
@@ -129,11 +129,12 @@ File-to-file conversion: upload a file and pick a target format. The page lists 
 
 ## REST API
 
-Every one-file tool, scriptable. The Packet Builder is browser-only. Send a multipart form to `/api/v1/…` and the finished **file comes back in the response body**: no polling, no download step, and nothing is written to `output/`. Errors are JSON `{"error": "…"}`; `/api` lists every status the API answers (400, 401, 413, 429, 500) and what each one means.
+Every tool, scriptable, the Packet Builder included. Send a multipart form to `/api/v1/…` and the finished **file comes back in the response body**: no polling, no download step, and nothing is written to `output/`. Errors are JSON `{"error": "…"}`; `/api` lists every status the API answers (400, 401, 413, 429, 500) and what each one means.
 
 | Method | Endpoint | Returns |
 |---|---|---|
 | `POST` | `/api/v1/merge` | Several files (PDF or convertible) merged into one PDF |
+| `POST` | `/api/v1/packet` | A packet: `files[]` arranged by the `packet` description into one PDF with a cover, dividers and a contents page ([below](#packets-through-the-api)) |
 | `POST` | `/api/v1/convert` | One file converted to `target` (e.g. `.png`); a multi-page `pdf → png` comes back as a `.zip` |
 | `POST` | `/api/v1/pages/extract` | A new PDF with only the pages named in `ranges` |
 | `POST` | `/api/v1/pages/split` | The parts (`mode` `every_n` or `ranges`, with `value`), as one zip |
@@ -164,6 +165,44 @@ curl -X POST https://docist-production.up.railway.app/api/v1/merge \
 Call it with an API key from `/account`, sent as a bearer token. Sign up, verify your email, and create a key there; it is shown once and stored only as a hash. Where the server sets `DOCIST_API_ANONYMOUS=1` (off by default; on in the live demo), you can also leave out the `Authorization` line and call it keyless at the guest limit, counted against your IP. With keyless calls off, a missing key gives `401 {"error": "API key required. Create one at /account."}`. A wrong or revoked key always gives `401 {"error": "Invalid or revoked API key."}`. The browser session cookie is ignored on `/api/v1`. Each successful call costs one operation from the caller's daily allowance, reported in the `X-Docist-Usage-Limit` and `X-Docist-Usage-Remaining` headers; past it you get `429` with `code: "daily_limit"` and a `Retry-After`. `GET /api/v1/formats` needs no key. **`/api` serves the full documentation**, with every field, default and `curl` example, built from the server's own address:
 
 ![The top of the /api page: the intro saying how to call the API on this server, with a key or keyless at the guest limit of 30 a day, and the merge endpoint's field table](docs/screenshots/api.png)
+
+### Packets through the API
+
+`POST /api/v1/packet` builds what the Packet Builder builds, in one multipart request: every file as `files[]` (at most 100) and the packet description as a JSON `packet` field. The PDF comes back in the response body, with its page count in `X-Docist-Pages`; a build costs one operation, as on the website, and a refused request costs none. The files are converted and built in the request's temporary directory, so nothing is staged or kept.
+
+The packet description is a JSON object:
+
+| Key | Meaning |
+|---|---|
+| `cover` | `{"title", "subtitle", "date", "note"}`, each optional text: a cover page first. Leave it out (or `null`) for none |
+| `title` | Optional text: the download's name when there is no cover title |
+| `sections` | Required. The sections in order, each `{"title", "divider", "items"}`. `divider: true` opens the section with a page carrying its title. Each section is a heading in the contents and a bookmark with its files under it |
+| file item | `{"file": "report.pdf"}`: every page of the upload sent with that filename. Optional `label` (its contents line and bookmark; default the filename), `pages` (1-based pages and inclusive ranges in the order wanted, e.g. `"3,1-2"`, the syntax `/api/v1/pages/extract` takes) and `rotate` (0, 90, 180 or 270, clockwise). An upload may appear in several items |
+| blank item | `{"kind": "blank"}`: one blank page |
+| `id` | Optional on sections and items; refusals name items by it. Items without one are numbered `i1`, `i2`, … in order |
+| `options` | Each optional: `paper` (`letter` or `a4`, for the generated pages and converted files), `contents` (a linked contents page after the cover, default `false`), `page_numbers` (default `true`), `number_position`, `start_number`, `number_generated` (number dividers and padding pages too), `bookmarks` (default `true`), `recto_starts` (start each section on a right-hand page) |
+
+```bash
+curl -X POST http://localhost:5010/api/v1/packet \
+  -H "Authorization: Bearer $DOCIST_API_KEY" \
+  -F "files[]=@letter.docx" \
+  -F "files[]=@resume.pdf" \
+  -F "files[]=@transcript.pdf" \
+  -F 'packet={
+    "cover": {"title": "Application", "subtitle": "Sam Doe"},
+    "options": {"contents": true},
+    "sections": [
+      {"title": "Letter", "items": [{"file": "letter.docx", "label": "Cover letter"}]},
+      {"title": "Records", "divider": true, "items": [
+        {"file": "resume.pdf"},
+        {"file": "transcript.pdf", "pages": "3,1", "rotate": 90}
+      ]}
+    ]
+  }' \
+  -o application.pdf
+```
+
+The request may be as large as a merge request on your plan, and its files, once they are PDFs, may come to as much again; a packet has at most 2000 pages, and page choices that name more than 2000 pages between them are refused before any file is read. One time budget covers the whole request, upload, conversions and build, so a very large packet of many files to convert may need splitting into smaller ones. Refusals are `{"error", "code", "items"}` with the Packet Builder's codes: `invalid` and `out_of_range` with `items` naming each bad item, `empty`, `too_large` (over 100 files, 2000 pages or the PDF limit), `rejected`, `unreadable` and `encrypted` with `file` naming the upload, `limit` for the time or memory budget, and `bad_request` for a missing `packet` field, two uploads with one name or an upload the description doesn't use.
 
 ## Security & Deployment
 
@@ -229,7 +268,8 @@ docist/
 │   ├── security.py            # Watermark & security endpoints
 │   ├── preview.py             # Page-thumbnail endpoint (base64, nothing stored)
 │   ├── errors.py              # The one answer for a server error
-│   └── api.py                 # Versioned REST API (/api/v1) + docs page (/api)
+│   ├── api.py                 # Versioned REST API (/api/v1) + docs page (/api)
+│   └── api_packet.py          # The API's packet endpoint: convert and build in one request
 ├── pdf_ops/                   # Pure PDF operations (no Flask)
 │   ├── merge.py               # Configurable merge pipeline + bookmarks + interleave
 │   ├── packet.py              # Packet pipeline: cover, dividers, contents, numbers
@@ -331,7 +371,7 @@ Additional OCR languages are Tesseract data packages (e.g. `tesseract-langpack-d
 
 ## Notes
 
-- Maximum upload size: 50 MB per request; paid accounts can send 90 MB of PDFs and Word files to Merge and Convert (`DOCIST_MAX_UPLOAD_MB`, `DOCIST_MAX_UPLOAD_MB_PAID`)
+- Maximum upload size: 50 MB per request; paid accounts can send 90 MB of PDFs and Word files to Merge, Convert and the Packet Builder (in the browser and through the API) (`DOCIST_MAX_UPLOAD_MB`, `DOCIST_MAX_UPLOAD_MB_PAID`)
 - Accepted formats are listed by the `/formats` endpoint and shown in the UI
 - Uploads are processed in per-request temporary directories and never persisted; results live in `output/` until pruned. The Packet Builder keeps each added file's PDF in `staging/` until it expires
 - Conversion fidelity notes: DOCX styling is simplified for free and anonymous use (semantic structure is kept, Word theme fonts/colors are not); paid accounts get LibreOffice, which keeps the document's layout, page size, headers and footers but drops remote images; HTML rendering ignores external resources and JavaScript; plain text supports Latin-1 glyphs (others render as `?`)
