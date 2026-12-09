@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Docist &mdash; Export</title>
+    {% set meta_title = 'Docist — Export' %}
+    {% set meta_description = "Turn PDF pages into PNG or JPG images at the resolution you choose, or extract a PDF's text, with OCR for scanned pages." %}
+    {% include "_meta.html" %}
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     {% include "_fonts.html" %}
     <link rel="stylesheet" href="/static/style.css">

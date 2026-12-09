@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Docist &mdash; Print Prep</title>
+    {% set meta_title = 'Docist — Print Prep' %}
+    {% set meta_description = 'Prepare a PDF for printing: put 2 or 4 pages on each sheet (N-up), or lay it out as a saddle-stitch booklet to fold and staple.' %}
+    {% include "_meta.html" %}
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     {% include "_fonts.html" %}
     <link rel="stylesheet" href="/static/style.css">

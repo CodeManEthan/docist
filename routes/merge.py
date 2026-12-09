@@ -19,6 +19,7 @@ from pdf_ops.merge import OptionsError, SourceError, convert_and_merge, parse_op
 from utils.identity import current_user, owner_tag
 from utils.naming import display_name, owner_of, result_name
 from utils.render_opts import RenderOptionsError, from_form, run_in_job, take_notes, with_notes
+from utils.seo import indexable
 from utils.uploads import charge_uploads, merge_large_ok, merge_plan, upload_ext
 from utils.validation import UploadValidationError, validate_upload
 from routes.errors import server_error
@@ -27,6 +28,7 @@ bp = Blueprint('merge', __name__)
 
 
 @bp.route('/')
+@indexable
 def index():
     return render_template('index.html')
 

@@ -1,0 +1,12 @@
+{#- The title, description, canonical URL and Open Graph tags of a public
+    page. Set `meta_title` and `meta_description` before the include. The URLs
+    use the host the request came in on (utils/seo.py). -#}
+    <title>{{ meta_title }}</title>
+    <meta name="description" content="{{ meta_description }}">
+    <link rel="canonical" href="{{ page_url() }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Docist">
+    <meta property="og:title" content="{{ meta_title }}">
+    <meta property="og:description" content="{{ meta_description }}">
+    <meta property="og:url" content="{{ page_url() }}">
+    <meta name="twitter:card" content="summary">

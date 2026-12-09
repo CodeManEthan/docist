@@ -15,6 +15,7 @@ from werkzeug.utils import secure_filename
 from pdf_ops.imposition import nup_pdf, booklet_pdf
 from utils.naming import result_name
 from utils.render_opts import RenderOptionsError, from_form, run_in_job
+from utils.seo import indexable
 from pypdf import PdfReader
 from routes.errors import server_error
 
@@ -44,6 +45,7 @@ def booklet_message(page_count):
 
 
 @bp.route('/print')
+@indexable
 def print_index():
     return render_template('print.html')
 
