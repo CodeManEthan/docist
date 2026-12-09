@@ -49,7 +49,8 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_LIMIT_FREE` | `50` | Daily operations for verified free accounts. |
 | `DOCIST_LIMIT_PAID` | `0` | Daily operations for any plan other than `free`; `0` means unlimited. |
 | `DOCIST_API_ANONYMOUS` | `0` | `1` lets `/api/v1` POSTs run without a key (metered as anonymous). |
-| `DOCIST_BASE_URL` | *(unset)* | Public origin for links in emails, e.g. `https://docist.example`. Required by the `smtp` and `resend` backends. |
+| `DOCIST_BASE_URL` | *(unset)* | Public origin for links in emails, e.g. `https://docist.example`. Required by the `smtp` and `resend` backends, and by the remote MCP endpoint, whose OAuth issuer and token audience it is. |
+| `DOCIST_MCP_REMOTE` | `0` | `1` serves the remote MCP endpoint (`/mcp`), its OAuth sign-in and the `/files` page; see `CONNECTOR.md`. Off, every one of those routes answers 404. Needs an `https` `DOCIST_BASE_URL`. |
 | `DOCIST_EMAIL_BACKEND` | `console` | `console` (log the email), `smtp` or `resend`. |
 | `DOCIST_EMAIL_FROM` | `Docist <no-reply@localhost>` | Sender address. |
 | `DOCIST_SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | — / `587` / — / — | SMTP backend. |

@@ -162,6 +162,10 @@ Call it with an API key from `/account`, sent as a bearer token. Sign up, verify
 
 [`integrations/`](integrations/README.md) holds a local MCP server and a Claude Code skill that put the API's merge, convert, extract, split, OCR, booklet and watermark tools inside Claude Code and Claude Desktop, called with your own API key. Say "merge these three files into a packet" and the result is written next to your files. The README there covers install (`claude mcp add` or Claude Desktop's config file), getting a key from `/account`, a worked example and troubleshooting.
 
+### As a remote connector (off by default)
+
+With `DOCIST_MCP_REMOTE=1`, Docist also serves the same tools as a remote MCP server at `/mcp` (Streamable HTTP), with its own OAuth 2.1 sign-in: an assistant sends the person to a Docist consent page, they approve it with their ordinary account, and every tool call runs as them, on files they upload at `/files`, within their daily limit. Connected apps are listed, and can be disconnected, on `/account`. [`CONNECTOR.md`](CONNECTOR.md) covers turning it on and listing it in the assistants' directories.
+
 ## Security & Deployment
 
 Docist ships hardened for small self-hosted deployments (see `DEPLOYMENT.md` for the full recipe — gunicorn, nginx, systemd):
@@ -211,7 +215,10 @@ docist/
 ├── app.py                     # Flask bootstrap: env config, database, auto-
 │                              #   registered blueprints, request hook chain,
 │                              #   /healthz
-├── models.py                  # Users, API keys, daily usage, email tokens
+├── models.py                  # Users, API keys, daily usage, email tokens,
+│                              #   OAuth clients, grants, codes and tokens
+├── mcp_remote/                # The remote MCP endpoint (off by default):
+│                              #   transport, OAuth server, tools, files
 ├── routes/                    # Flask blueprints (auto-discovered)
 │   ├── auth.py                # Signup, login, logout, verify, forgot/reset
 │   ├── account.py             # Account page: password, API keys, sign-out-all
@@ -226,6 +233,8 @@ docist/
 │   ├── security.py            # Watermark & security endpoints
 │   ├── preview.py             # Page-thumbnail endpoint (base64, nothing stored)
 │   ├── errors.py              # The one answer for a server error
+│   ├── mcp.py                 # /mcp, OAuth metadata, register/token/revoke
+│   ├── connect.py             # OAuth consent page, /files, connected apps
 │   └── api.py                 # Versioned REST API (/api/v1) + docs page (/api)
 ├── pdf_ops/                   # Pure PDF operations (no Flask)
 │   ├── merge.py               # Configurable merge pipeline + bookmarks + interleave
@@ -266,6 +275,8 @@ docist/
 ├── QUICKSTART.md              # Install, run, first test
 ├── DEPLOYMENT.md              # Production setup: env vars, accounts, email,
 │                              #   staging, Railway, nginx, systemd
+├── CONNECTOR.md               # The remote MCP connector: turning it on,
+│                              #   directory submissions, reviewer account
 ├── requirements.txt           # Runtime dependencies
 └── requirements-dev.txt       # + pytest
 ```

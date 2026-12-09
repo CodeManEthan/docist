@@ -14,6 +14,11 @@ Claude does it through your own Docist account. Two pieces:
 Nothing here changes the Docist server; it talks to the same `/api/v1` any
 script would (see `/api` on your Docist site).
 
+The tools' names, descriptions and options live in one catalog,
+`mcp/src/docist_mcp/catalog.py`, which the Docist app also serves from its
+remote MCP endpoint (`/mcp`, off by default; see `CONNECTOR.md` at the top of
+the repository). The remote tools take file ids instead of local paths.
+
 ## Tools
 
 | Tool | Docist endpoint | Accepts |
