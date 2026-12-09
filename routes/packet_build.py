@@ -28,8 +28,8 @@ from werkzeug.utils import secure_filename
 
 from pdf_ops.limits import LimitError
 from pdf_ops.packet import PacketError, _check_shape, packet_pipeline
-from routes.packet_stage import (MALFORMED, BUSY_STAGE_SECONDS, busy, mb, packet_limit_bytes,
-                                 read_json_body, refusal, store, subject)
+from routes.packet_stage import (MALFORMED, BUSY_STAGE_SECONDS, Refused, busy_refused, mb,
+                                 packet_limit_bytes, read_json_body, store, subject)
 from utils import staging
 from utils.identity import current_user, owner_tag
 from utils.naming import result_name
@@ -41,7 +41,7 @@ bp = Blueprint('packet_build', __name__)
 
 
 def _refused(code, error, items=(), **extra):
-    return refusal(400, code, error, items=list(items), **extra)
+    return Refused(400, code, error, items=list(items), **extra)
 
 
 def _from_packet_error(exc):
@@ -92,25 +92,19 @@ def build_work(packet, staged_paths, out_path):
     return {'pages': len(planned['pages'])}
 
 
-@bp.route('/packet/build', methods=['POST'])
-def build():
-    body, response = read_json_body()
-    if response is not None:
-        return response
-    if body is MALFORMED or not isinstance(body, dict):
-        return _malformed()
-    packet, stages, holder = body.get('packet'), body.get('stages'), body.get('holder')
-    if (not isinstance(packet, dict) or not isinstance(stages, dict)
-            or not all(isinstance(k, str) and isinstance(v, str) for k, v in stages.items())
-            or not staging.valid_holder(holder)):
-        return _malformed()
-    try:
-        _check_shape(packet)
-    except PacketError as exc:
-        return _from_packet_error(exc)
+def build_staged(packet, stages, holder, out_path, tmpdir, owner):
+    """Build ``packet``, already through ``_check_shape``, from the staged
+    entries ``stages`` names (``{hash: stage_id}``) into ``out_path``, and
+    return its page count. Raises :class:`Refused`.
 
+    Renews ``holder`` on every entry the packet names and keeps each one's
+    use lock shared until the job is done; checks each file item's stage
+    (``owner``'s, live, the key's hash) and the fit of its explicit refs,
+    then the per-build byte cap; then runs the build's job, in ``tmpdir``,
+    under the work lane. ``POST /packet/build`` and ``POST /api/v1/packet``
+    both build through here.
+    """
     user = current_user()
-    owner = owner_tag()
     st = store()
     items = _file_items(packet)
     hashes = list(dict.fromkeys(item['hash'] for item in items))
@@ -136,33 +130,57 @@ def build():
             if code is not None:
                 bad.append({'id': item['id'], 'code': code})
         if bad:
-            return _refused(bad[0]['code'],
-                            "Some files can't be used. Re-add them and build again.", bad)
+            raise _refused(bad[0]['code'],
+                           "Some files can't be used. Re-add them and build again.", bad)
 
         limit = packet_limit_bytes(user)
         staged_paths = {h: st.pdf_path(m['id']) for h, m in metas.items()}
         total = sum(os.path.getsize(p) for p in set(staged_paths.values()))
         if total > limit:
-            return _refused('too_large', f'This packet uses {mb(total)} MB of files. '
-                                         f'A packet can use at most {mb(limit)} MB.',
-                            limit_bytes=limit)
+            raise _refused('too_large', f'This packet uses {mb(total)} MB of files. '
+                                        f'A packet can use at most {mb(limit)} MB.',
+                           limit_bytes=limit)
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            out_path = os.path.join(tmpdir, 'packet.pdf')
-            with st.lane(subject(), 'work') as taken:
-                if not taken:
-                    return busy(BUSY_STAGE_SECONDS)
-                try:
-                    done = run_in_job(lambda: build_work(packet, staged_paths, out_path), tmpdir)
-                except LimitError as exc:
-                    return _refused('limit', str(exc))
-                except Exception:
-                    log.exception('packet build failed')
-                    return refusal(500, 'server_error',
-                                   "Docist couldn't build this packet. Try again.", items=[])
-            if 'refusal' in done:
-                r = done['refusal']
-                return _refused(r['code'], r['error'], r['items'])
-            filename = result_name(_friendly_name(packet))
-            shutil.move(out_path, os.path.join(current_app.config['OUTPUT_FOLDER'], filename))
-    return jsonify({'filename': filename, 'pages': done['pages']})
+        with st.lane(subject(), 'work') as taken:
+            if not taken:
+                raise busy_refused(BUSY_STAGE_SECONDS)
+            try:
+                done = run_in_job(lambda: build_work(packet, staged_paths, out_path), tmpdir)
+            except LimitError as exc:
+                raise _refused('limit', str(exc))
+            except Exception:
+                log.exception('packet build failed')
+                raise Refused(500, 'server_error',
+                              "Docist couldn't build this packet. Try again.", items=[])
+    if 'refusal' in done:
+        r = done['refusal']
+        raise _refused(r['code'], r['error'], r['items'])
+    return done['pages']
+
+
+@bp.route('/packet/build', methods=['POST'])
+def build():
+    body, response = read_json_body()
+    if response is not None:
+        return response
+    if body is MALFORMED or not isinstance(body, dict):
+        return _malformed().response()
+    packet, stages, holder = body.get('packet'), body.get('stages'), body.get('holder')
+    if (not isinstance(packet, dict) or not isinstance(stages, dict)
+            or not all(isinstance(k, str) and isinstance(v, str) for k, v in stages.items())
+            or not staging.valid_holder(holder)):
+        return _malformed().response()
+    try:
+        _check_shape(packet)
+    except PacketError as exc:
+        return _from_packet_error(exc).response()
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out_path = os.path.join(tmpdir, 'packet.pdf')
+        try:
+            pages = build_staged(packet, stages, holder, out_path, tmpdir, owner_tag())
+        except Refused as exc:
+            return exc.response()
+        filename = result_name(_friendly_name(packet))
+        shutil.move(out_path, os.path.join(current_app.config['OUTPUT_FOLDER'], filename))
+    return jsonify({'filename': filename, 'pages': pages})

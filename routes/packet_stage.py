@@ -57,8 +57,32 @@ def refusal(status, code, error, headers=None, **extra):
     return response
 
 
-def busy(seconds, error='Another file is still being prepared. Trying again shortly.', **extra):
-    return refusal(429, 'busy', error, {'Retry-After': str(max(1, int(seconds)))}, **extra)
+class Refused(Exception):
+    """A refusal on its way out of :func:`stage_upload` or
+    ``packet_build.build_staged``: what :func:`refusal` takes. The browser
+    routes and the API's packet endpoint each turn it into their response."""
+
+    def __init__(self, status, code, error, headers=None, **extra):
+        super().__init__(error)
+        self.status = status
+        self.code = code
+        self.error = error
+        self.headers = headers
+        self.extra = extra
+
+    def response(self, **more):
+        return refusal(self.status, self.code, self.error, self.headers, **{**self.extra, **more})
+
+
+BUSY_ERROR = 'Another file is still being prepared. Trying again shortly.'
+
+
+def busy_refused(seconds, error=BUSY_ERROR, **extra):
+    return Refused(429, 'busy', error, {'Retry-After': str(max(1, int(seconds)))}, **extra)
+
+
+def busy(seconds, error=BUSY_ERROR, **extra):
+    return busy_refused(seconds, error, **extra).response()
 
 
 def store():
@@ -149,11 +173,89 @@ def _stage_body(meta, name=None):
 
 def _quota(st, subj, holder, code):
     if code == 'staging_full':
-        return refusal(400, 'staging_full', 'Docist is busy, try again later.')
+        return Refused(400, 'staging_full', 'Docist is busy, try again later.')
     numbers = st.usage(subj, holder)
-    return refusal(400, 'staging_quota',
+    return Refused(400, 'staging_quota',
                    f"Over your staging limit of {mb(numbers['cap_bytes'])} MB "
                    f"or {numbers['cap_files']} files.", **numbers)
+
+
+def stage_upload(upload, holder, user, render_opts, owner=None):
+    """Stage one upload under ``holder`` and return ``(meta, name)``, the
+    entry's meta and the name the upload was sent with. Raises
+    :class:`Refused`.
+
+    The per-file limit and the type are checked before anything is saved;
+    then the same owner's live entry with this conversion key is reused
+    (dedup: no job, no bytes), or the caps are checked, the upload is
+    converted and counted in the request's job, and the entry is added.
+    ``owner`` defaults to the request's owner tag. ``POST /packet/stage``
+    and ``POST /api/v1/packet`` both stage through here.
+    """
+    # Before anything is saved: the per-file limit, exactly as /upload does
+    # (only a PDF or a Word-engine .docx may be over the free limit), and a
+    # type Docist can make a PDF from.
+    ext = upload_ext(upload)
+    try:
+        charge_uploads([(upload, merge_large_ok(ext, render_opts))])
+        plan = merge_plan([upload], get_converter)
+    except UploadValidationError as exc:
+        raise Refused(400, 'rejected', str(exc))
+    _upload, relative, _ext, _title, _name = plan[0]
+
+    digest, size = _hash_upload(upload)
+    key = staging.make_key(digest, ext, render_opts.word_engine, render_opts.paper)
+    file_type = ext.lstrip('.')
+    name = _shown_name(upload.filename)
+    if owner is None:
+        owner = owner_tag()
+    subj = subject()
+    st = store()
+
+    # Dedup: the same owner's live entry with this key costs no job and no bytes.
+    meta = st.find(owner, subj, key, file_type, holder)
+    if meta is not None:
+        return meta, name
+
+    code = st.check_room(subj, size)
+    if code is not None:
+        raise _quota(st, subj, holder, code)
+
+    limit = packet_limit_bytes(user)
+    with st.temp_dir() as tmpdir:
+        upload_path = os.path.join(tmpdir, 'upload', relative)
+        os.makedirs(os.path.dirname(upload_path))
+        upload.save(upload_path)
+        try:
+            validate_upload(upload_path, ext)
+        except UploadValidationError as exc:
+            raise Refused(400, 'rejected', str(exc))
+        entry_src = os.path.join(tmpdir, 'entry')
+        with st.lane(subj, 'work') as taken:
+            if not taken:
+                raise busy_refused(BUSY_STAGE_SECONDS)
+            try:
+                done = run_in_job(
+                    lambda: staging.stage_work(upload_path, ext, render_opts, entry_src), tmpdir)
+            except staging.StageRefusal as exc:
+                raise Refused(400, exc.code, exc.message)
+            except LimitError as exc:
+                raise Refused(400, 'rejected', str(exc))
+            except Exception:
+                log.exception('packet stage failed')
+                raise Refused(500, 'server_error', "Docist couldn't stage this file. Try again.")
+
+        if done['pdf_bytes'] > limit:
+            raise Refused(400, 'too_large',
+                          f"This file is {mb(done['pdf_bytes'])} MB as a PDF. "
+                          f"A packet can use at most {mb(limit)} MB of files.",
+                          limit_bytes=limit)
+        meta, code = st.add(entry_src, owner=owner, subject=subj, holder=holder, key=key,
+                            name=name, file_type=file_type, pages=done['pages'],
+                            sizes=done['sizes'])
+        if code is not None:
+            raise _quota(st, subj, holder, code)
+    return meta, name
 
 
 @bp.route('/packet/stage', methods=['POST'])
@@ -169,71 +271,11 @@ def stage():
         render_opts = from_form(request.form, user)
     except RenderOptionsError:
         return _bad_stage()
-    upload = uploads[0]
-
-    # Before anything is saved: the per-file limit, exactly as /upload does
-    # (only a PDF or a Word-engine .docx may be over the free limit), and a
-    # type Docist can make a PDF from.
-    ext = upload_ext(upload)
     try:
-        charge_uploads([(upload, merge_large_ok(ext, render_opts))])
-        plan = merge_plan([upload], get_converter)
-    except UploadValidationError as exc:
-        return refusal(400, 'rejected', str(exc))
-    _upload, relative, _ext, _title, _name = plan[0]
-
-    digest, size = _hash_upload(upload)
-    key = staging.make_key(digest, ext, render_opts.word_engine, render_opts.paper)
-    file_type = ext.lstrip('.')
-    name = _shown_name(upload.filename)
-    owner = owner_tag()
-    subj = subject()
-    st = store()
-
-    # Dedup: the same owner's live entry with this key costs no job and no bytes.
-    meta = st.find(owner, subj, key, file_type, holder)
-    if meta is not None:
-        return jsonify(_stage_body(meta, name))
-
-    code = st.check_room(subj, size)
-    if code is not None:
-        return _quota(st, subj, holder, code)
-
-    limit = packet_limit_bytes(user)
-    with st.temp_dir() as tmpdir:
-        upload_path = os.path.join(tmpdir, 'upload', relative)
-        os.makedirs(os.path.dirname(upload_path))
-        upload.save(upload_path)
-        try:
-            validate_upload(upload_path, ext)
-        except UploadValidationError as exc:
-            return refusal(400, 'rejected', str(exc))
-        entry_src = os.path.join(tmpdir, 'entry')
-        with st.lane(subj, 'work') as taken:
-            if not taken:
-                return busy(BUSY_STAGE_SECONDS)
-            try:
-                done = run_in_job(
-                    lambda: staging.stage_work(upload_path, ext, render_opts, entry_src), tmpdir)
-            except staging.StageRefusal as exc:
-                return refusal(400, exc.code, exc.message)
-            except LimitError as exc:
-                return refusal(400, 'rejected', str(exc))
-            except Exception:
-                log.exception('packet stage failed')
-                return refusal(500, 'server_error', "Docist couldn't stage this file. Try again.")
-
-        if done['pdf_bytes'] > limit:
-            return refusal(400, 'too_large',
-                           f"This file is {mb(done['pdf_bytes'])} MB as a PDF. "
-                           f"A packet can use at most {mb(limit)} MB of files.",
-                           limit_bytes=limit)
-        meta, code = st.add(entry_src, owner=owner, subject=subj, holder=holder, key=key,
-                            name=name, file_type=file_type, pages=done['pages'],
-                            sizes=done['sizes'])
-        if code is not None:
-            return _quota(st, subj, holder, code)
-    return jsonify(_stage_body(meta))
+        meta, name = stage_upload(uploads[0], holder, user, render_opts)
+    except Refused as exc:
+        return exc.response()
+    return jsonify(_stage_body(meta, name))
 
 
 # ---------------------------------------------------------------------------
