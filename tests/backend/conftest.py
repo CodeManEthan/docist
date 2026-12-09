@@ -295,6 +295,17 @@ def login_fixture():
 
 
 @pytest.fixture
+def remote(client):
+    """``client`` with the remote MCP endpoint on (mcp_remote_helpers.PUBLIC)."""
+    from mcp_remote_helpers import remote_on
+    restore = remote_on()
+    try:
+        yield client
+    finally:
+        restore()
+
+
+@pytest.fixture
 def csrf_on(client):
     """The standard client with the CSRF check switched on."""
     flask_app_module.app.config["CSRF_ENABLED"] = True
