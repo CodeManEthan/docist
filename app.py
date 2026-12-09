@@ -63,6 +63,10 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
     DOCIST_LEGAL_EFFECTIVE_DATE    the date the three pages show once
                                    DOCIST_LEGAL_DRAFT is off, printed as
                                    written (unset: a placeholder)
+    DOCIST_DATA_RETENTION_DAYS     daily usage rows, used or expired email
+                                   tokens and revoked API keys are deleted
+                                   this many days on (default 90; 0 turns
+                                   the cleanup off; utils/retention.py)
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
 read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
@@ -77,6 +81,9 @@ Operator commands:
 
     flask --app app set-plan EMAIL PLAN    set a user's plan ('free' or paid)
     flask --app app verify-user EMAIL      mark a user's email verified
+    flask --app app cleanup-data [--dry-run]
+                                           delete (or only count) the rows
+                                           older than DOCIST_DATA_RETENTION_DAYS
 """
 import fcntl
 import importlib
@@ -101,8 +108,9 @@ from models import User, database_url, db, utcnow
 from pdf_ops import jobs, office
 from pdf_ops.limits import LimitError
 from utils import csrf, identity, metering, uploads
-from utils.cleanup import OutputJanitor, StagingJanitor
+from utils.cleanup import OutputJanitor, RetentionJanitor, StagingJanitor
 from utils.ratelimit import RateLimiter
+from utils.retention import purge_old_data
 
 
 def _env_int(name, default):
@@ -110,6 +118,24 @@ def _env_int(name, default):
         return int(os.environ[name])
     except (KeyError, ValueError):
         return default
+
+
+def _env_days(name, default):
+    """A whole number of days, 0 or more. Unset or blank gives ``default``; a
+    value that is set but negative or not a whole number also gives
+    ``default``, and logs a warning naming the setting."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = -1
+    if value < 0:
+        app.logger.warning('%s=%r is not a whole number of days (0 or more); '
+                           'using %d.', name, raw, default)
+        return default
+    return value
 
 
 def _env_flag(name, default=False):
@@ -231,6 +257,8 @@ app.config['API_ANONYMOUS'] = _env_flag('DOCIST_API_ANONYMOUS')
 app.config['CONTACT_EMAIL'] = os.environ.get('DOCIST_CONTACT_EMAIL', '').strip()
 app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)
 app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE', '').strip()
+# Old usage rows, spent email tokens and revoked keys (utils/retention.py).
+app.config['DATA_RETENTION_DAYS'] = _env_days('DOCIST_DATA_RETENTION_DAYS', 90)
 
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for
@@ -343,6 +371,9 @@ app.limiter = RateLimiter(
 )
 _janitor = OutputJanitor(max_age=app.config['OUTPUT_MAX_AGE'], interval=300)
 _staging_janitor = StagingJanitor(interval=300)
+# Old usage rows, spent email tokens and revoked keys: hourly is plenty for a
+# limit counted in days.
+_retention_janitor = RetentionJanitor(interval=3600)
 
 
 def _rate_limit():
@@ -364,12 +395,15 @@ def _before_request():
     """The one before-request chain, in order. The cheapest refusal runs first,
     and nothing that costs a DB lookup or a body parse runs before the per-IP
     limiter."""
-    # 1. Prune stale results and sweep the packet staging store
-    #    opportunistically (each throttled inside its janitor). Skipped under
-    #    test so suites never touch the real output or staging folders.
+    # 1. Prune stale results, sweep the packet staging store and delete
+    #    database rows past the retention limit, opportunistically (each
+    #    throttled inside its janitor; the retention one never raises).
+    #    Skipped under test so suites never touch the real output or staging
+    #    folders, or rows a test wrote.
     if not app.testing:
         _janitor.maybe_prune(app.config['OUTPUT_FOLDER'])
         _staging_janitor.maybe_sweep(app.config)
+        _retention_janitor.maybe_purge(app.config, app.logger)
 
     # 2. Per-IP POST rate limit, so 401s and CSRF 400s are limited too.
     if request.method == 'POST' and app.config['RATE_LIMIT_ENABLED']:
@@ -464,6 +498,25 @@ def verify_user(email):
         user.verified_at = utcnow()
         db.session.commit()
     click.echo(f'{user.email}: verified')
+
+
+@app.cli.command('cleanup-data')
+@click.option('--dry-run', is_flag=True,
+              help='Only count the rows that would be deleted.')
+def cleanup_data(dry_run):
+    """Delete usage rows, used or expired email tokens and revoked API keys
+    older than DOCIST_DATA_RETENTION_DAYS."""
+    days = app.config['DATA_RETENTION_DAYS']
+    if days <= 0:
+        click.echo('DOCIST_DATA_RETENTION_DAYS is 0: cleanup is off, nothing '
+                   'deleted.')
+        return
+    counts = purge_old_data(days, dry_run=dry_run)
+    verb = 'would delete' if dry_run else 'deleted'
+    click.echo(f'Older than {days} days, {verb}:')
+    click.echo(f"  usage rows:     {counts['usage']}")
+    click.echo(f"  email tokens:   {counts['email_tokens']}")
+    click.echo(f"  revoked keys:   {counts['api_keys']}")
 
 
 # Auto-register every blueprint in the routes package: any module there
