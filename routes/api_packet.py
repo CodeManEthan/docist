@@ -27,7 +27,9 @@ The request:
 
   1. checks, before any file is saved: two uploads with one name, the file
      count, the description's shape and page syntax, that every file item
-     names an upload and every upload is used, the request-wide charge for
+     names an upload and every upload is used, that the page choices name
+     at most 2,000 pages together (counted from the ranges, never listed),
+     the request-wide charge for
      files only the free limit bounds, and that Docist can make a PDF from
      each type;
   2. saves each upload in its own folder and checks its content against its
@@ -51,10 +53,11 @@ from flask import jsonify, request
 from werkzeug.utils import secure_filename
 
 from converters import get_converter
+from pdf_ops import packet as packet_mod
 from pdf_ops.limits import LimitError
 from pdf_ops.packet import (VALID_ROTATIONS, PacketError, _check_shape, normalize_options,
                             packet_pipeline)
-from pdf_ops.pages import page_sequence
+from pdf_ops.pages import TooManyPages, page_sequence, page_spec_size
 from utils.identity import current_user
 from utils.render_opts import RenderOptionsError, from_form, notes_header, run_in_job, take_notes
 from utils.uploads import charge_uploads, limit_bytes, merge_large_ok, upload_ext
@@ -69,6 +72,9 @@ MAX_FILES = 100
 # The website Packet Builder's per-build cap is the tier's limit on its
 # stage endpoint: 50 MB free, 90 MB paid.
 BUILD_CAP_ENDPOINT = 'packet_stage.stage'
+# The highest page number a page choice may name. Far past any PDF a
+# packet takes; it keeps a page number from being an unbounded integer.
+MAX_PAGE_NUMBER = 1_000_000
 
 
 class Refused(Exception):
@@ -139,25 +145,38 @@ def _id_maker(taken, prefix):
     return make
 
 
-def _page_choice(item):
-    """Check a file item's ``pages`` and ``rotate``; True when they're good.
+def page_cap():
+    """The most pages a packet may have: the pipeline's cap."""
+    return packet_mod.MAX_OUTPUT_PAGES
 
-    ``pages`` is None or a 1-based range string; only its syntax can be
-    checked before the file's page count is known.
+
+def _too_many_pages(cap, items=()):
+    return Refused(400, 'too_large', f'The page choices name more than {cap:,} pages. '
+                                     f'A packet can have at most {cap:,}.',
+                   items, limit_pages=cap)
+
+
+def _page_choice(item):
+    """Check a file item's ``pages`` and ``rotate``.
+
+    Returns how many pages ``pages`` names (0 when it is None), or None when
+    the choice is bad. ``pages`` is None or a 1-based range string; before
+    the file's page count is known only its syntax and size are checked,
+    and the count comes from its ranges, without listing a page. Counting
+    stops once it passes the packet's page cap.
     """
     rotate = item.get('rotate', 0)
     if not isinstance(rotate, int) or isinstance(rotate, bool) or rotate not in VALID_ROTATIONS:
-        return False
+        return None
     spec = item.get('pages')
     if spec is None:
-        return True
+        return 0
     if not isinstance(spec, str):
-        return False
+        return None
     try:
-        page_sequence(spec)
+        return page_spec_size(spec, max_page=MAX_PAGE_NUMBER, stop_after=page_cap())
     except ValueError:
-        return False
-    return True
+        return None
 
 
 def describe(raw, names):
@@ -181,6 +200,8 @@ def describe(raw, names):
     file_items = []
     unknown = []
     bad_pages = []
+    over = []           # items whose page choice alone names too many pages
+    chosen = 0          # the pages the page choices name, together
     sections = packet.get('sections')
     if isinstance(sections, list):
         taken = _taken_ids(sections)
@@ -208,8 +229,13 @@ def describe(raw, names):
                 # A placeholder, so the shape check below judges the rest of
                 # the item; the upload's own token replaces it.
                 item['hash'] = 'upload'
-                if not _page_choice({'pages': pages, 'rotate': rotate}):
+                size = _page_choice({'pages': pages, 'rotate': rotate})
+                if size is None:
                     bad_pages.append({'id': item['id'], 'code': 'invalid'})
+                elif size > page_cap():
+                    over.append({'id': item['id'], 'code': 'too_large'})
+                else:
+                    chosen += size
                 name = item.get('file')
                 if not (isinstance(name, str) and name in names):
                     unknown.append({'id': item['id'], 'code': 'invalid'})
@@ -230,6 +256,8 @@ def describe(raw, names):
         raise _invalid('Some file items have a bad page choice. "pages" is 1-based pages '
                        'and inclusive ranges in the order wanted, e.g. "3,1-2", and '
                        '"rotate" is 0, 90, 180 or 270.', bad_pages)
+    if over or chosen > page_cap():
+        raise _too_many_pages(page_cap(), over)
     return packet, file_items
 
 
@@ -350,16 +378,30 @@ def packet_work(packet, sources, file_items, render_opts, cap, out_path):
 
     tokens = {name: f'u{index}' for index, (name, _path, _ext) in enumerate(sources)}
     bad = []
+    # Every file item's pages go in the packet, so once they pass the page
+    # cap the packet is too large: stop there, before listing any more.
+    cap, used = page_cap(), 0
+    too_large = {'refusal': {'code': 'too_large', 'limit_pages': cap,
+                             'error': f'This packet would have more than {cap:,} pages. '
+                                      f'The limit is {cap:,}.'}}
     for item, name, pages, rotate in file_items:
         item['hash'] = tokens[name]
-        if pages is None and not rotate:
-            continue
-        try:
-            indices = (range(counts[name]) if pages is None
-                       else page_sequence(pages, counts[name]))
-        except ValueError:
-            bad.append({'id': item['id'], 'code': 'out_of_range'})
-            continue
+        if pages is None:
+            used += counts[name]
+            if used > cap:
+                return too_large
+            if not rotate:
+                continue
+            indices = range(counts[name])
+        else:
+            try:
+                indices = page_sequence(pages, counts[name], max_pages=cap - used)
+            except TooManyPages:
+                return too_large
+            except ValueError:
+                bad.append({'id': item['id'], 'code': 'out_of_range'})
+                continue
+            used += len(indices)
         item['src_pages'] = counts[name]
         item['pages'] = [{'src': i, 'rot': rotate} for i in indices]
     if bad:

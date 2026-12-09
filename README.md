@@ -202,7 +202,7 @@ curl -X POST http://localhost:5010/api/v1/packet \
   -o application.pdf
 ```
 
-The request may be as large as a merge request on your plan, and its files, once they are PDFs, may come to as much again; a packet has at most 2000 pages. One time budget covers the whole request, upload, conversions and build, so a very large packet of many files to convert may need splitting into smaller ones. Refusals are `{"error", "code", "items"}` with the Packet Builder's codes: `invalid` and `out_of_range` with `items` naming each bad item, `empty`, `too_large` (over 100 files, 2000 pages or the PDF limit), `rejected`, `unreadable` and `encrypted` with `file` naming the upload, `limit` for the time or memory budget, and `bad_request` for a missing `packet` field, two uploads with one name or an upload the description doesn't use.
+The request may be as large as a merge request on your plan, and its files, once they are PDFs, may come to as much again; a packet has at most 2000 pages, and page choices that name more than 2000 pages between them are refused before any file is read. One time budget covers the whole request, upload, conversions and build, so a very large packet of many files to convert may need splitting into smaller ones. Refusals are `{"error", "code", "items"}` with the Packet Builder's codes: `invalid` and `out_of_range` with `items` naming each bad item, `empty`, `too_large` (over 100 files, 2000 pages or the PDF limit), `rejected`, `unreadable` and `encrypted` with `file` naming the upload, `limit` for the time or memory budget, and `bad_request` for a missing `packet` field, two uploads with one name or an upload the description doesn't use.
 
 ## Security & Deployment
 

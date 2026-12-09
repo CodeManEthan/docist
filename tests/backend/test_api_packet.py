@@ -13,6 +13,8 @@ test_staging.py), unchanged.
 import io
 import json
 import os
+import time
+import tracemalloc
 
 import pytest
 from pypdf import PdfReader, PdfWriter
@@ -540,10 +542,105 @@ def test_a_packet_with_no_pages_is_empty(anonymous):
 
 
 def test_over_the_output_page_cap_is_too_large(anonymous, monkeypatch):
+    """The pipeline's own count: the files' 2 pages fit the cap of 3, the
+    cover and contents page take it past."""
     monkeypatch.setattr(packet_mod, "MAX_OUTPUT_PAGES", 3)
-    body = refusal(post(anonymous, A, one_section({"file": "a.pdf", "pages": "1,1,1,1"})),
-                   400, "too_large")
+    description = one_section({"file": "a.pdf"}, cover={"title": "T"},
+                              options={"contents": True})
+    body = refusal(post(anonymous, A, description), 400, "too_large")
     assert body["items"] == []
+
+
+def test_whole_files_past_the_page_cap_stop_before_the_build(anonymous, monkeypatch):
+    """In the job, the file items' pages are counted as they are bound, and
+    the packet is refused once they pass the cap, before the build."""
+    monkeypatch.setattr(packet_mod, "MAX_OUTPUT_PAGES", 3)
+    monkeypatch.setattr(api_packet, "packet_pipeline",
+                        lambda *a: pytest.fail("the build should not run"))
+    description = one_section({"file": "a.pdf"}, {"file": "a.pdf", "rotate": 90})
+    body = refusal(post(anonymous, A, description), 400, "too_large")
+    assert body["items"] == [] and body["limit_pages"] == 3
+    nothing_left(anonymous)
+
+
+def test_page_choices_past_the_cap_in_the_job_stop_before_listing(anonymous, monkeypatch):
+    """The job lists a page choice only up to the pages left under the cap."""
+    monkeypatch.setattr(packet_mod, "MAX_OUTPUT_PAGES", 3)
+    monkeypatch.setattr(api_packet, "packet_pipeline",
+                        lambda *a: pytest.fail("the build should not run"))
+    # Past the description's check (which counted 0 pages for the whole
+    # file), the whole file's 2 pages leave 1 for "1,2".
+    description = one_section({"file": "a.pdf"}, {"file": "a.pdf", "pages": "1,2"})
+    body = refusal(post(anonymous, A, description), 400, "too_large")
+    assert body["limit_pages"] == 3
+
+
+def _post_measured(client, files, description):
+    """POST under tracemalloc: ``(response, peak bytes, seconds)``."""
+    start = time.perf_counter()
+    tracemalloc.start()
+    try:
+        response = post(client, files, description)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    return response, peak, time.perf_counter() - start
+
+
+def test_a_huge_page_range_is_refused_before_any_work(anonymous, no_jobs):
+    """A range is counted, never listed: two billion pages cost nothing."""
+    description = one_section({"id": "x", "file": "a.pdf", "pages": "1-999999"})
+    response, peak, seconds = _post_measured(anonymous, A, description)
+    body = refusal(response, 400, "too_large")
+    assert body["items"] == [{"id": "x", "code": "too_large"}]
+    assert body["limit_pages"] == 2000
+    assert no_jobs == []
+    assert peak < 8 * 1024 * 1024 and seconds < 5
+
+    description = one_section({"id": "x", "file": "a.pdf", "pages": "1-2000000000"})
+    response, peak, seconds = _post_measured(anonymous, A, description)
+    body = refusal(response, 400, "invalid")
+    assert body["items"] == [{"id": "x", "code": "invalid"}]
+    assert no_jobs == []
+    assert peak < 8 * 1024 * 1024 and seconds < 5
+
+
+def test_a_page_number_past_the_highest_allowed_is_invalid(anonymous, no_jobs):
+    for spec in (str(api_packet.MAX_PAGE_NUMBER + 1), "1-" + "9" * 5000):
+        body = refusal(post(anonymous, A, one_section({"id": "x", "file": "a.pdf",
+                                                       "pages": spec})), 400, "invalid")
+        assert body["items"] == [{"id": "x", "code": "invalid"}]
+    assert no_jobs == []
+
+
+def test_page_choices_past_the_cap_together_are_too_large(anonymous, no_jobs):
+    description = one_section({"id": "x", "file": "a.pdf", "pages": "1-1000"},
+                              {"id": "y", "file": "a.pdf", "pages": "1-1001"})
+    body = refusal(post(anonymous, A, description), 400, "too_large")
+    assert body["items"] == [] and body["limit_pages"] == 2000
+    assert no_jobs == []
+
+
+def test_many_repeats_are_refused_without_reading_them_all(anonymous, no_jobs):
+    """Short ranges repeated up to the description's size are refused from
+    the count, not by listing them."""
+    spec = ",".join(["1-2"] * 150_000)                # about 600 KB
+    description = one_section({"id": "x", "file": "a.pdf", "pages": spec})
+    response, peak, seconds = _post_measured(anonymous, A, description)
+    body = refusal(response, 400, "too_large")
+    assert body["items"] == [{"id": "x", "code": "too_large"}]
+    assert no_jobs == []
+    assert seconds < 5
+
+
+def test_repeats_up_to_the_page_cap_still_build(anonymous):
+    description = one_section({"file": "a.pdf", "pages": ",".join(["1-2"] * 999)},
+                              {"file": "a.pdf", "pages": "2,1"},
+                              options={"page_numbers": False})
+    response = post(anonymous, A, description)
+    assert response.status_code == 200, response.get_json()
+    assert response.headers["X-Docist-Pages"] == "2000"
+    assert len(PdfReader(io.BytesIO(response.data)).pages) == 2000
 
 
 def test_a_limit_in_the_job_is_limit(anonymous, monkeypatch):

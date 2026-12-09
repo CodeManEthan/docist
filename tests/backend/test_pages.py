@@ -4,12 +4,17 @@ Reuses fixtures from tests/backend/conftest.py (``client``, ``builders``).
 """
 import io
 import os
+import time
+import tracemalloc
 import zipfile
 
 import pytest
 from pypdf import PdfReader
 
 from pdf_ops.pages import (
+    TooManyPages,
+    page_sequence,
+    page_spec_size,
     parse_page_ranges,
     extract_pages,
     remove_pages,
@@ -76,6 +81,72 @@ def test_parse_backwards_range_raises():
 def test_parse_zero_page_count_raises():
     with pytest.raises(ValueError):
         parse_page_ranges("1", 0)
+
+
+def peak_bytes(work):
+    """The peak memory ``work()`` allocates, in bytes, and its result or
+    exception."""
+    tracemalloc.start()
+    try:
+        try:
+            result = work()
+        except Exception as exc:     # noqa: BLE001 - returned for the caller to check
+            result = exc
+        return tracemalloc.get_traced_memory()[1], result
+    finally:
+        tracemalloc.stop()
+
+
+# --------------------------------------------------------------------------
+# page_sequence / page_spec_size (the packet's ordered page choice)
+# --------------------------------------------------------------------------
+def test_page_sequence_keeps_order_and_repeats():
+    assert page_sequence("3,1-2,3", 5) == [2, 0, 1, 2]
+
+
+def test_page_spec_size_counts_without_listing():
+    assert page_spec_size("1-3,2") == 4
+    assert page_spec_size(" 5 , 7-9 ") == 4
+
+
+@pytest.mark.parametrize("spec", ["", "0", "2-1", "1,,2", "one", "1-", "1-2-3"])
+def test_page_spec_size_checks_the_syntax(spec):
+    with pytest.raises(ValueError):
+        page_spec_size(spec)
+
+
+def test_a_huge_range_is_counted_not_listed():
+    start = time.perf_counter()
+    peak, size = peak_bytes(lambda: page_spec_size("1-2000000000"))
+    assert size == 2_000_000_000
+    assert peak < 64 * 1024
+    assert time.perf_counter() - start < 1
+
+
+def test_counting_stops_once_past_the_cap():
+    spec = ",".join(["1-1000"] * 200_000)          # about 1.4 MB of text
+    start = time.perf_counter()
+    peak, size = peak_bytes(lambda: page_spec_size(spec, stop_after=2000))
+    assert size == 3000
+    assert peak < 64 * 1024                         # the spec is never split into a list
+    assert time.perf_counter() - start < 1
+
+
+def test_a_page_past_the_highest_number_is_refused_unconverted():
+    assert page_spec_size("1000000", max_page=1_000_000) == 1
+    for spec in ("1000001", "1-1000001", "9" * 100_000):
+        with pytest.raises(ValueError, match="highest page number"):
+            page_spec_size(spec, max_page=1_000_000)
+
+
+def test_page_sequence_stops_before_listing_past_max_pages():
+    assert len(page_sequence("1-1000,1-1000", 1000, max_pages=2000)) == 2000
+    with pytest.raises(TooManyPages):
+        page_sequence("1-1000,1-1000,1", 1000, max_pages=2000)
+    spec = ",".join(["1-1000"] * 200_000)
+    peak, result = peak_bytes(lambda: page_sequence(spec, 1000, max_pages=2000))
+    assert isinstance(result, TooManyPages) and result.limit == 2000
+    assert peak < 1024 * 1024
 
 
 # --------------------------------------------------------------------------
