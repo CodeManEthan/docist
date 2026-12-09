@@ -256,9 +256,13 @@ docist/
 │   └── samples/               # The sample files the first-visit intro offers
 ├── tests/                     # Backend (pytest), frontend (node:test) and
 │                              #   manual checklists
+├── integrations/              # The MCP engine: one tool catalog, a local
+│                              #   stdio server built from it (a developer
+│                              #   harness, not published) and the skill
 ├── docs/                      # README demo GIF and screenshots
 ├── units/docist.service       # Example systemd user unit
-├── .github/workflows/         # CI: pytest on 3.11 and 3.12, node --test
+├── .github/workflows/         # CI: pytest on 3.11 and 3.12, node --test,
+│                              #   the MCP engine's tests
 ├── Dockerfile, railway.json   # The production image and its Railway config
 ├── instance/                  # SQLite database + persisted secret key (gitignored)
 ├── output/                    # Processed results (auto-pruned, gitignored)
@@ -278,7 +282,7 @@ docist/
 node --test tests/frontend/*.test.js    # more than 300 frontend pure-logic tests
 ```
 
-GitHub Actions runs both on every push and pull request (`.github/workflows/tests.yml`). Hand-test checklists for what only a person can judge are in `tests/manual/`.
+GitHub Actions runs both on every push and pull request (`.github/workflows/tests.yml`), and in a third job the MCP engine's tests, which [`integrations/README.md`](integrations/README.md) describes. Hand-test checklists for what only a person can judge are in `tests/manual/`.
 
 ## Requirements
 

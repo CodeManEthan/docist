@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "docist-mcp"
+version = "0.1.0"
+description = "Docist's tool catalog and local MCP server: a developer harness over the REST API"
+readme = "README.md"
+license = "LicenseRef-Proprietary"
+# Not published: PyPI refuses any upload that carries this classifier.
+classifiers = ["Private :: Do Not Upload"]
+requires-python = ">=3.11"
+dependencies = [
+    "mcp==2.3.0",
+    "httpx==0.29.0",
+    "pydantic==2.14.4",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest==9.2.0",
+    "pypdf==7.0.0",
+]
+
+[project.scripts]
+docist-mcp = "docist_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/docist_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
