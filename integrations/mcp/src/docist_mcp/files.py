@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 
+from . import catalog
 from .client import DocistError
 
 MIB = 1024 * 1024
@@ -52,12 +53,10 @@ def resolve_inputs(paths, allowed_exts=None, what='this tool', max_bytes=None):
 
 def check_type(path, allowed_exts, what):
     """DocistError unless ``path``'s extension is one of ``allowed_exts``."""
-    ext = os.path.splitext(path)[1].lower()
-    if ext not in allowed_exts:
-        shown = ', '.join(sorted(allowed_exts))
-        raise DocistError(
-            f"Unsupported file type for {what}: {os.path.basename(path)} "
-            f"({ext or 'no extension'}). Accepted: {shown}.")
+    try:
+        catalog.check_type(path, allowed_exts, what)
+    except catalog.InputError as exc:
+        raise DocistError(str(exc)) from None
 
 
 def _mb(size):
