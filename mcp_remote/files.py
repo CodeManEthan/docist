@@ -83,6 +83,11 @@ class OwnerGone(FileError):
     """The account the file was for no longer exists; nothing was kept."""
 
 
+class StoreUnreadable(OSError):
+    """``files/`` could not be listed, so the janitor can't tell which files
+    exist; it deletes nothing that run."""
+
+
 # --------------------------------------------------------------------------
 # Settings
 # --------------------------------------------------------------------------
@@ -357,9 +362,34 @@ def _chunks(items):
         yield items[start:start + _CHUNK]
 
 
+def _listing(store):
+    """``(names, mtimes)`` of ``store``: every name the listing gave, and the
+    mtime of each regular file among them. Raises :class:`StoreUnreadable`
+    when the folder can't be listed, missing folder included: a failed
+    listing says nothing about which files exist."""
+    try:
+        names = set(os.listdir(store))
+    except OSError as exc:
+        raise StoreUnreadable(exc.errno, f'cannot list {store}: {exc}') from exc
+    mtimes = {}
+    for name in names:
+        path = os.path.join(store, name)
+        try:
+            if os.path.isfile(path):
+                mtimes[name] = os.path.getmtime(path)
+        except OSError:
+            continue
+    return names, mtimes
+
+
 def sweep(config, now=None):
     """Delete expired files, rows whose file is lost (a redeploy empties
     ``files/``), and files no row names that are over ORPHAN_AGE old.
+
+    ``files/`` is listed before anything is deleted. If it can't be listed,
+    nothing is deleted and :class:`StoreUnreadable` is raised for the caller
+    to log: a row is dropped as lost only when a listing that worked doesn't
+    name its file.
 
     Rows go in a transaction of their own, on a connection of its own, and
     their files after it commits. Safe to run in several workers at once.
@@ -370,6 +400,10 @@ def sweep(config, now=None):
     clock = time.time()
     counts = {'expired': 0, 'lost': 0, 'orphans': 0}
 
+    # The listing first, then the rows: a file written after the listing
+    # isn't judged, and its row is either read here or not yet written.
+    names, mtimes = _listing(store)
+
     with db.engine.begin() as conn:
         expired = conn.execute(select(ConnectorFile.id)
                                .where(ConnectorFile.expires_at <= now)).scalars().all()
@@ -378,32 +412,21 @@ def sweep(config, now=None):
                 delete(ConnectorFile).where(ConnectorFile.id.in_(chunk),
                                             ConnectorFile.expires_at <= now)).rowcount
     remove_paths(path_for(file_id, config) for file_id in expired)
+    for file_id in expired:   # gone now: neither lost nor an orphan
+        names.discard(file_id)
+        mtimes.pop(file_id, None)
 
-    # The listing first, then the rows: a file written after the listing
-    # isn't judged, and its row is either read here or not yet written.
-    listing = {}
-    try:
-        names = os.listdir(store)
-    except OSError:
-        names = []
-    for name in names:
-        path = os.path.join(store, name)
-        try:
-            if os.path.isfile(path):
-                listing[name] = os.path.getmtime(path)
-        except OSError:
-            continue
     settled = now - timedelta(seconds=ORPHAN_AGE)
     with db.engine.begin() as conn:
         rows = conn.execute(select(ConnectorFile.id, ConnectorFile.created_at)).all()
         lost = [file_id for file_id, created in rows
-                if file_id not in listing and created < settled]
+                if file_id not in names and created < settled]
         for chunk in _chunks(lost):
             counts['lost'] += conn.execute(
                 delete(ConnectorFile).where(ConnectorFile.id.in_(chunk),
                                             ConnectorFile.created_at < settled)).rowcount
     named = {file_id for file_id, _created in rows}
-    for name, mtime in listing.items():
+    for name, mtime in mtimes.items():
         if name in named or clock - mtime <= ORPHAN_AGE:
             continue
         try:

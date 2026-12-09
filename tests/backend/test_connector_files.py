@@ -618,6 +618,64 @@ def test_the_janitor_drops_a_settled_row_whose_file_is_lost(client, make_user):
     assert [row[0] for row in _rows()] == [fresh]
 
 
+@pytest.mark.parametrize('failure', [
+    OSError(24, 'Too many open files'),
+    PermissionError(13, 'Permission denied'),
+    FileNotFoundError(2, 'No such file or directory'),
+])
+def test_a_listing_that_fails_deletes_nothing_and_is_logged(client, make_user, monkeypatch,
+                                                           caplog, failure):
+    user = make_user()
+    now = utcnow()
+    settled = put_file(client.files_dir, user.id, created=now - timedelta(minutes=20))
+    expired = put_file(client.files_dir, user.id, created=now - timedelta(days=2),
+                       expires=now - timedelta(seconds=1))
+    orphan = client.files_dir / ('c' * 32)
+    orphan.write_bytes(b'%PDF')
+    _age(orphan, files.ORPHAN_AGE + 60)
+    _age(client.files_dir / settled, 3600)
+    real = os.listdir
+
+    def listdir(path):
+        if os.path.abspath(path) == os.path.abspath(client.files_dir):
+            raise failure
+        return real(path)
+
+    monkeypatch.setattr(files.os, 'listdir', listdir)
+    with app.app_context():
+        with pytest.raises(files.StoreUnreadable):
+            files.sweep(app.config)
+        assert FilesJanitor(interval=300).maybe_sweep(app.config, app.logger) is None
+    assert 'connector file cleanup failed' in caplog.text
+    assert 'cannot list' in caplog.text
+    # Nothing went: not the settled row, not the expired one, not the orphan.
+    assert sorted(row[0] for row in _rows()) == sorted([settled, expired])
+    assert _on_disk(client) == sorted([settled, expired, orphan.name])
+
+    # The next run that can read the folder finds every file still there.
+    monkeypatch.setattr(files.os, 'listdir', real)
+    counts = _db(lambda: files.sweep(app.config))
+    assert counts == {'expired': 1, 'lost': 0, 'orphans': 1}
+    assert [row[0] for row in _rows()] == [settled]
+    assert _on_disk(client) == [settled]
+
+
+def test_a_listed_file_that_cannot_be_read_is_not_lost(client, make_user, monkeypatch):
+    user = make_user()
+    settled = put_file(client.files_dir, user.id, created=utcnow() - timedelta(minutes=20))
+    unreadable = os.path.abspath(client.files_dir / settled)
+    real_isfile = os.path.isfile
+
+    def isfile(path):   # os.path.isfile answers False when stat fails
+        return False if os.path.abspath(path) == unreadable else real_isfile(path)
+
+    monkeypatch.setattr(files.os.path, 'isfile', isfile)
+    counts = _db(lambda: files.sweep(app.config))
+    assert counts == {'expired': 0, 'lost': 0, 'orphans': 0}
+    assert [row[0] for row in _rows()] == [settled]
+    assert _on_disk(client) == [settled]
+
+
 def test_the_janitor_runs_at_most_once_per_interval_and_swallows_failures(client,
                                                                           monkeypatch,
                                                                           caplog):

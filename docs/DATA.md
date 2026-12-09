@@ -352,8 +352,11 @@ results), and is gone for every reader from then. The files janitor
 request) deletes expired rows and then their files, rows whose file is
 missing (a redeploy empties `files/`, as it does `output/` and `staging/`),
 and any file no row names once it is 15 minutes old (a writer that died,
-or an account deletion whose last step failed). Deleting a file on
-`/files` removes its row and then the file at once.
+or an account deletion whose last step failed). It lists `files/` before
+it deletes anything: when the folder can't be listed, that run deletes
+nothing and logs an error, so a row is dropped as lost only when a listing
+that worked doesn't name its file. Deleting a file on `/files` removes its
+row and then the file at once.
 
 ## Deleting an account
 
