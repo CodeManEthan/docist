@@ -114,7 +114,7 @@ def test_every_media_path_in_the_rendered_hero_exists(landing_on, monkeypatch):
 def test_switch_off_root_is_the_merge_page_without_hero(client, monkeypatch):
     monkeypatch.setitem(flask_app_module.app.config, 'LANDING_HERO', 'clip')
     body = client.get('/').get_data(as_text=True)
-    assert '<title>Docist &mdash; Merge &amp; Convert</title>' in body
+    assert '<title>Docist — Merge &amp; Convert</title>' in body
     assert 'landing' not in body.split('</head>')[0]
     for marker in ('/static/hero/', 'landing-shot', 'og:image', 'landing-hero.js'):
         assert marker not in body, marker
