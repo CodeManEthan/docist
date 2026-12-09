@@ -274,7 +274,7 @@ is the account's id and asks Polar to anonymise its email and name
 
 ## Connected apps: the remote connector's sign-in
 
-Only while `DOCIST_MCP_REMOTE` is on (off by default, `app.py:298`), with
+Only while `DOCIST_MCP_REMOTE` is on (off by default, `app.py:303`), with
 `DOCIST_BASE_URL` set, can an AI assistant's app sign in to a Docist
 account; `/privacy` shows its Connected apps section only then, and with it
 off all four tables stay empty. What they hold, and the lifetimes the sign-in follows

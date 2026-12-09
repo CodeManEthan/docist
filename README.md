@@ -53,6 +53,8 @@ Accounts live in SQLite under `instance/` unless `DATABASE_URL` points at Postgr
 
 With `DOCIST_LANDING=1`, `/` serves a landing page that leads with the Packet Builder, and Merge & Convert moves to `/merge` (it answers there whatever the setting). Every figure on the page is read from the running config and code: the daily limits, how long results and staged files are kept, the number of formats and conversion pairs, and the `/api/v1` endpoint list. `DOCIST_MAKER` names who makes Docist and `DOCIST_CONTACT_EMAIL` gives the contact address. The setting is off by default.
 
+`DOCIST_LANDING_HERO` picks the picture at the top: one of three stills of the Packet Builder (`still-1`, the default, `still-2`, `still-3`), a looping `clip` of a packet being built, or `none` for the drawn figure. The media under `static/hero/` is captured from the real app building a packet from the invented sample files in `docs/sample-packet/`, whose README says how to make it again. In debug mode `/landing/hero-preview` shows the options side by side.
+
 ### Packet Builder (`/packet`)
 
 ![The Packet Builder with the three sample files staged and All pages on: a cover card, the report's two pages, the note's page and the chart, with the outline, the options and Build packet](docs/screenshots/packet.png)
@@ -264,7 +266,7 @@ docist/
 │   ├── auth.py                # Signup, login, logout, verify, forgot/reset
 │   ├── account.py             # Account page: password, API keys, sign-out-all, delete
 │   ├── merge.py               # Merge & convert endpoints + shared /download
-│   ├── landing.py             # Landing page at / (DOCIST_LANDING) and its figures
+│   ├── landing.py             # Landing page at / (DOCIST_LANDING), its figures and hero
 │   ├── packet.py              # Packet Builder page (/packet)
 │   ├── packet_stage.py        # Packet staging: stage, hold, page renders
 │   ├── packet_build.py        # Packet build: packet JSON in, one PDF out
@@ -310,13 +312,15 @@ docist/
 │   │                          #   each family's OFL.txt beside its files
 │   ├── vendor/sortablejs/     # SortableJS 1.15.7 for the Packet Builder,
 │   │                          #   its MIT LICENSE beside it
-│   └── samples/               # The sample files the first-visit intro offers
+│   ├── samples/               # The sample files the first-visit intro offers
+│   └── hero/                  # The landing hero's stills and clip
 ├── tests/                     # Backend (pytest), frontend (node:test) and
 │                              #   manual checklists
 ├── integrations/              # The MCP engine: one tool catalog, a local
 │                              #   stdio server built from it (a developer
 │                              #   harness, not published) and the skill
-├── docs/                      # README demo GIF and screenshots
+├── docs/                      # README demo GIF, screenshots and the hero's
+│                              #   sample packet and capture script
 ├── units/docist.service       # Example systemd user unit
 ├── .github/workflows/         # CI: pytest on 3.11 and 3.12, node --test,
 │                              #   the MCP engine's tests
