@@ -50,6 +50,7 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_LIMIT_PAID` | `0` | Daily operations for any plan other than `free`; `0` means unlimited. |
 | `DOCIST_API_ANONYMOUS` | `0` | `1` lets `/api/v1` POSTs run without a key (metered as anonymous). |
 | `DOCIST_LANDING` | `0` | `1` serves the landing page at `/`. The Merge & Convert page is at `/merge` either way, and also at `/` while this is off. |
+| `DOCIST_LANDING_HERO` | `still-1` | The picture at the top of the landing page: `still-1`, `still-2`, `still-3`, `clip` (a looping clip, poster only for visitors who prefer reduced motion) or `none` (the drawn before-and-after figure). An unknown value falls back to `still-1`. |
 | `DOCIST_MAKER` | unset | The landing page's "made by" name. Unset, the page shows `[maker name]`. |
 | `DOCIST_CONTACT_EMAIL` | unset | The landing page's contact address. Unset, the page shows `[contact address]`. |
 | `DOCIST_BASE_URL` | *(unset)* | Public origin for links in emails, e.g. `https://docist.example`. Required by the `smtp` and `resend` backends. |
