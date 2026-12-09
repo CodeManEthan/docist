@@ -12,10 +12,11 @@ The backend comes from ``DOCIST_EMAIL_BACKEND``:
 ``send()`` never raises: every failure is logged and returns False, so a
 broken sender can never fail a signup or a reset request.
 
-Links in emails are built from ``DOCIST_BASE_URL`` and never from the request
-Host header, since a poisoned Host would let an attacker receive someone
-else's reset link. Only the console backend falls back to the request's own
-root URL; smtp and resend refuse to send while ``DOCIST_BASE_URL`` is unset.
+Links in emails are built from ``DOCIST_BASE_URL``, read through
+``utils.public_url.base_url()``, and never from the request Host header, since
+a poisoned Host would let an attacker receive someone else's reset link. Only
+the console backend falls back to the request's own root URL; smtp and resend
+refuse to send while ``DOCIST_BASE_URL`` is unset or is not a public origin.
 
 Settings are read from the environment at call time, not import time.
 """
@@ -27,6 +28,8 @@ import urllib.request
 from email.message import EmailMessage
 
 from flask import has_request_context, request
+
+from utils import public_url
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +51,7 @@ def configured():
 
 
 def _base_url():
-    return (os.environ.get('DOCIST_BASE_URL') or '').strip().rstrip('/')
+    return public_url.base_url() or ''
 
 
 def absolute_url(path):
@@ -152,7 +155,8 @@ def send(to, subject, text):
         log.error('Email not sent: unknown DOCIST_EMAIL_BACKEND %r', name)
         return False
     if name != 'console' and not _base_url():
-        log.error('Email not sent: DOCIST_BASE_URL must be set for the %s backend', name)
+        log.error('Email not sent: DOCIST_BASE_URL must be set to the public origin '
+                  'for the %s backend', name)
         return False
     try:
         return bool(sender(to, subject, text))
