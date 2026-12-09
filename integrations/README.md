@@ -98,10 +98,16 @@ The tests start the Docist app from this repository on a local port with a
 throwaway SQLite database and test accounts, run every tool end to end
 against the sample files in `static/samples/`, check each error case and that
 the key appears in no output, check that the server's tools are the
-catalog's, and drive the server once over real stdio. CI runs them in their
-own job, with Tesseract and Ghostscript installed. The checks of the catalog
-against the API (`tests/backend/test_mcp_catalog.py`) run with the app's own
-suite.
+catalog's, and drive the server once over real stdio. `test_remote_e2e.py`
+runs a second copy of the app with the remote connector on, behind a small
+reverse proxy (`proxy.py`) that claims https and rewrites `Host`, and drives
+it with the official MCP SDK's client as an assistant would: discovery from
+the 401, registration, sign-in and consent, tool calls on a file uploaded to
+`/files`, refresh, and revocation. CI runs them in their own job, with
+Tesseract and Ghostscript installed. The checks of the catalog against the
+API (`tests/backend/test_mcp_catalog.py`) and the connector's identity tests
+under gunicorn (`tests/backend/test_connector_gunicorn.py`) run with the
+app's own suite.
 
 To try the local server by hand against a Docist running on your machine,
 run `docist-mcp` from that virtual environment with `DOCIST_SERVER_URL` set:

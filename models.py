@@ -184,6 +184,15 @@ class Usage(db.Model):
         ).rowcount
 
     @classmethod
+    def decrement(cls, subject, day):
+        """Take one off the counter, never below zero. Caller commits."""
+        db.session.execute(
+            update(cls)
+            .where(cls.subject == subject, cls.day == day, cls.count > 0)
+            .values(count=cls.count - 1)
+        )
+
+    @classmethod
     def increment(cls, subject, day):
         """Add one to the counter, creating the row on first use. Caller commits.
 

@@ -738,8 +738,10 @@ def test_the_limits_are_the_documented_numbers():
     assert limits.LIMITS == {
         'register': (300, 3600), 'authorize': (60, 600), 'token_ip': (600, 60),
         'token_client': (60, 60), 'revoke': (60, 60), 'files_upload': (30, 60),
+        'mcp_grant': (120, 60), 'mcp_ip': (120, 60),
     }
-    assert limits.SKIP_POST_LIMIT == {'oauth.register', 'oauth.token', 'oauth.revoke'}
+    assert limits.SKIP_POST_LIMIT == {'oauth.register', 'oauth.token', 'oauth.revoke',
+                                      'mcp.endpoint'}
 
 
 def test_registration_skips_the_per_ip_post_limit_and_has_its_own(connector, monkeypatch):

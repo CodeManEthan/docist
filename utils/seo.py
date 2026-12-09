@@ -130,6 +130,7 @@ NOT_PAGES = {
     'oauth.resource_metadata': "JSON for assistant apps: the connector's sign-in",
     'oauth.server_metadata': "JSON for assistant apps: the connector's sign-in",
     'oauth.authorize': 'the consent page an app sends a person to; never indexed',
+    'mcp.endpoint': "the connector's MCP endpoint, for assistant apps; GET is a 405",
     'files.page': "signed-in only: the files a person's assistant works on",
     'files.download': 'files, private to the account that owns them',
 }
