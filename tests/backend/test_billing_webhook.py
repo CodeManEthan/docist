@@ -331,6 +331,40 @@ class TestApply:
         _post(hook, _event(external_id=str(user.id)))
         assert fake_polar.calls == []
 
+    @pytest.mark.parametrize('status', ['paused', 'trial_ended', 'incomplete', 'canceled',
+                                        'some_new_status'])
+    def test_a_status_that_charges_nothing_moves_to_free(self, hook, make_user, status):
+        user = make_user()
+        uid = str(user.id)
+        _post(hook, _event(external_id=uid, at='2026-12-01T00:00:00Z'))
+        assert _user(user.id).plan == 'monthly'
+        response = _post(hook, _event('subscription.updated', status=status, external_id=uid,
+                                      at='2026-12-02T00:00:00Z'))
+        assert _status(response) == (202, 'applied')
+        assert _user(user.id).plan == 'free'
+        assert _row(user.id).status == status
+
+    def test_a_paused_subscription_that_resumes_is_paid_again(self, hook, make_user):
+        user = make_user()
+        uid = str(user.id)
+        _post(hook, _event('subscription.updated', status='paused', external_id=uid,
+                           at='2026-12-01T00:00:00Z'))
+        assert _user(user.id).plan == 'free'
+        _post(hook, _event('subscription.updated', status='active', external_id=uid,
+                           at='2026-12-02T00:00:00Z'))
+        assert _user(user.id).plan == 'monthly'
+
+    @pytest.mark.parametrize('status', ['active', 'trialing', 'past_due', 'unpaid'])
+    def test_a_status_polar_charges_or_retries_is_paid(self, hook, make_user, status):
+        user = make_user()
+        _post(hook, _event('subscription.updated', status=status, external_id=str(user.id)))
+        assert _user(user.id).plan == 'monthly'
+
+    def test_a_plan_set_by_hand_is_not_moved_by_a_pause(self, hook, make_user):
+        user = make_user(plan='team')
+        _post(hook, _event('subscription.updated', status='paused', external_id=str(user.id)))
+        assert _user(user.id).plan == 'team'
+
 
 # --------------------------------------------------------------------------
 # Events naming no live account
@@ -354,6 +388,15 @@ class TestNoLiveAccount:
         assert _status(_post(hook, event)) == (202, 'ignored')
         assert fake_polar.calls == [('revoke', ('sub_orphan',), {})]
         assert fake_polar.timeouts == [billing.WEBHOOK_REVOKE_TIMEOUT]
+        assert _pending() == {}
+
+    @pytest.mark.parametrize('status', ['paused', 'trial_ended'])
+    def test_a_subscription_that_charges_nothing_is_not_revoked(self, hook, fake_polar,
+                                                                status):
+        event = _event('subscription.updated', sub='sub_rest', status=status,
+                       external_id='424242')
+        assert _status(_post(hook, event)) == (202, 'ignored')
+        assert fake_polar.calls == []
         assert _pending() == {}
 
     def test_a_deleted_account_is_no_live_account(self, hook, fake_polar, make_user):

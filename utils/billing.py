@@ -73,8 +73,11 @@ SIGNATURE_TOLERANCE = 5 * 60   # seconds either side of now
 RUNNING = ('active', 'trialing')
 # A payment failed and Polar is retrying the card: paid access stays.
 PAYMENT_FAILED = ('past_due', 'unpaid')
-# Statuses in which Polar may still charge the card.
+# Statuses in which Polar may still charge the card: the paid ones. Every
+# other status (paused, trial_ended, incomplete, canceled, any new one) means
+# nothing is being charged, so the account is free.
 CHARGING = RUNNING + PAYMENT_FAILED
+PAID_STATUSES = CHARGING
 # Statuses after which a subscription never charges again.
 FINISHED = ('canceled', 'revoked', 'incomplete_expired')
 
@@ -604,16 +607,17 @@ def _apply(user, event_type, data, raw_time, fallback_time):
     row.last_event_at = event_time
     row.updated_at = utcnow()
 
-    # The plan follows the subscription's status in the newest event:
-    # running means monthly, revoked (Polar gave up, or the subscriber's
-    # paid period ended) means free, and anything else, past_due and unpaid
-    # among them, keeps the plan as it is. Only free and monthly are moved.
+    # The plan follows the subscription's status in the newest event: paid
+    # while Polar is charging the card or retrying it (active, trialing,
+    # past_due, unpaid), free on subscription.revoked and on every other
+    # status (paused, trial_ended, incomplete, canceled, or one not known
+    # here), since nothing is being charged. Only free and monthly are moved.
     plan = user.plan or FREE_PLAN
-    if revoked:
-        if plan == PAID_PLAN:
-            user.plan = FREE_PLAN
-    elif status in RUNNING and plan == FREE_PLAN:
-        user.plan = PAID_PLAN
+    if not revoked and status in PAID_STATUSES:
+        if plan == FREE_PLAN:
+            user.plan = PAID_PLAN
+    elif plan == PAID_PLAN:
+        user.plan = FREE_PLAN
     return 'applied'
 
 

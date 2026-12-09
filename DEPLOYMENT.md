@@ -336,21 +336,25 @@ any other product sold in the same Polar organization is answered 202
 `ignored` and changes nothing (no plan change, no revoke, no pending
 revoke), logged at info as `Polar subscription.<event> for subscription <id>
 is for product <id>, not Docist's; ignored`. The organization may sell other
-things beside Docist. It takes
+things beside Docist. The webhook takes
 the same row lock on the user that account deletion takes, so an event that
 arrives during a deletion waits for it. The subscription's status decides
-the plan: `active` and `trialing` give `monthly`, `subscription.revoked`
-gives `free`, and `past_due` and `unpaid` keep paid access while Polar
-retries the card (the account page says the payment failed). Only `free` and
-`monthly` are ever changed.
+the plan: a subscription Polar is still charging or retrying gives
+`monthly` (`active` and `trialing`, and `past_due` and `unpaid` while Polar
+retries the card, when the account page says the payment failed).
+`subscription.revoked` and every other status give `free`: `paused`,
+`trial_ended`, `incomplete`, `canceled` and any status Docist doesn't know,
+since nothing is being charged. A paused subscription that resumes is paid
+again on its next event. Only `free` and `monthly` are ever changed.
 
-**A subscription with no account behind it.** An event for Docist's product whose external id
-names no live account (deleted, or none at all) changes nothing and is
+**A subscription with no account behind it.** An event for Docist's product
+whose external id names no live account (deleted, or none at all) changes nothing and is
 logged as a warning: `Polar subscription.<event> for subscription <id>
 (status <status>) names no live account`. If that subscription is still
 charging (`active`, `trialing`, `past_due` or `unpaid`; for example a
 checkout that finished after its account was deleted), the webhook revokes
-it at Polar at once. If the revoke fails, the webhook still answers 202
+it at Polar at once; a `paused` or `trial_ended` one charges nothing and is
+left alone. If the revoke fails, the webhook still answers 202
 (Polar turns an endpoint off after 10 failed deliveries in a row), keeps the
 subscription's id in `billing_pending_revokes`, and logs `Polar subscription
 <id> still charges with no account behind it; its revoke is retried hourly`.
