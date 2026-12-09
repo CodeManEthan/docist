@@ -86,6 +86,10 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
     DOCIST_LANDING_HERO            the landing hero's picture: still-1 (the
                                    default), still-2, still-3, clip or none
                                    (the drawn figure); see routes/landing.py
+    DOCIST_MCP_REMOTE              the remote connector for AI assistants
+                                   (default off). For now it only shows
+                                   /privacy's Connected apps section; its
+                                   sign-in tables stay empty. Leave it off
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
 read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
@@ -288,6 +292,8 @@ app.config['DATA_RETENTION_DAYS'] = _env_days('DOCIST_DATA_RETENTION_DAYS', 90)
 app.config['LANDING_PAGE'] = _env_flag('DOCIST_LANDING')
 app.config['MAKER'] = os.environ.get('DOCIST_MAKER', '').strip()
 app.config['LANDING_HERO'] = os.environ.get('DOCIST_LANDING_HERO', '')
+# The remote connector's switch, off by default (models.py's OAuth tables).
+app.config['MCP_REMOTE'] = _env_flag('DOCIST_MCP_REMOTE')
 
 # Polar billing (utils/billing.py): the DOCIST_POLAR_* settings and the price.
 billing.init_app(app)

@@ -5,6 +5,8 @@ They describe what this instance actually does, so every figure a setting can
 change is read from the app config when the page is rendered: how long results,
 staged files and old account records are kept, the daily limits, the upload
 caps, the rate limit, the session lifetime and which email backend sends mail.
+The privacy page's Connected apps section shows only while the remote
+connector is on (DOCIST_MCP_REMOTE), with its lifetimes from models.py.
 docs/DATA.md is the full inventory these pages summarize.
 
 The contact address comes from DOCIST_CONTACT_EMAIL (app.py). When it is
@@ -22,7 +24,7 @@ when that is unset.
 """
 from flask import Blueprint, current_app, render_template
 
-from models import TOKEN_TTL
+from models import OAUTH_EXPIRED_KEPT, OAUTH_TTL, TOKEN_TTL
 from utils import mailer
 
 bp = Blueprint('legal', __name__)
@@ -77,6 +79,11 @@ def _facts():
         'legal_draft': bool(config['LEGAL_DRAFT']),
         'effective_date': (config.get('LEGAL_EFFECTIVE_DATE') or '').strip(),
         'effective_placeholder': DATE_PLACEHOLDER,
+        'connector_on': bool(config.get('MCP_REMOTE')),
+        'oauth_code_seconds': int(OAUTH_TTL['code'].total_seconds()),
+        'oauth_access_seconds': int(OAUTH_TTL['access'].total_seconds()),
+        'oauth_idle_days': OAUTH_TTL['refresh'].days,
+        'oauth_expired_days': OAUTH_EXPIRED_KEPT.days,
     }
 
 

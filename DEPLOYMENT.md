@@ -78,10 +78,10 @@ Settings added for the launch are in [Launch settings](#launch-settings) below.
 
 Every setting added for the launch, in one place; `app.py`'s docstring lists
 the same ones. Each is read once at start: change it and restart. The
-defaults keep the site as it is, the legal pages marked as drafts, billing
-off and the landing page off, with one exception: the cleanup of old records
-is on at 90 days, so the first deploy that has it deletes rows past that age
-within the hour.
+defaults keep the site as it is, the legal pages marked as drafts, and billing,
+the landing page and the remote connector off, with one exception: the cleanup
+of old records is on at 90 days, so the first deploy that has it deletes rows
+past that age within the hour.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -97,6 +97,7 @@ within the hour.
 | `DOCIST_LANDING` | off | `1` serves the landing page at `/`, and Merge & Convert moves to `/merge`. Off, `/` is Merge & Convert as before, `/merge` serves the same page with `/` as its canonical address, and only `/` is in the sitemap; on, both are. The nav's Merge link, the footer's Walkthrough link and the walkthrough follow the merge page. |
 | `DOCIST_MAKER` | *(unset)* | The name in the landing page's "Docist is made by …" clause. Unset, the clause is left out. |
 | `DOCIST_LANDING_HERO` | `still-1` | The picture at the top of the landing page: `still-1` (the Packet Builder with four files in order), `still-2` (the finished packet in a PDF viewer), `still-3` (a close crop of the file cards), `clip` (a looping clip of a packet being built; visitors who prefer reduced motion get it paused on a frame with the files in order, with controls) or `none` (the drawn before-and-after figure). An unknown value falls back to `still-1`. To compare them, run the app with `FLASK_DEBUG=1` and open `/landing/hero-preview`. |
+| `DOCIST_MCP_REMOTE` | off | The remote connector that lets an AI assistant's app sign in to a Docist account. Its sign-in tables (`oauth_clients`, `oauth_grants`, `oauth_codes`, `oauth_tokens`) exist either way and stay empty while it is off. In this version turning it on only adds the Connected apps section to `/privacy`, since the connector's routes are not built yet: leave it off. |
 
 The refund window is not a setting: it is 14 days, a constant in
 `routes/legal.py`, so the published refund rule changes only with the code.

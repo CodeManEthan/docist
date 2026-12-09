@@ -1,5 +1,6 @@
 """Database models: users, API keys, daily usage counters, email tokens,
-billing subscriptions, processed billing webhooks and pending revokes.
+billing subscriptions, processed billing webhooks, pending revokes, and the
+remote connector's sign-in clients, grants, codes and tokens.
 
 One ``db = SQLAlchemy()`` instance, bound to the app in app.py. The helpers on
 each model are the interface the auth, account and metering code builds on.
@@ -323,3 +324,128 @@ class BillingPendingRevoke(db.Model):
     last_error = db.Column(db.String(64), nullable=True)
     # When the once-a-day "still not revoked" error was last logged.
     last_alert_at = db.Column(db.DateTime, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# The remote connector's sign-in: Docist is the OAuth server an assistant's
+# app signs in to with a Docist account. Codes, tokens and client secrets are
+# kept only as their sha256 (hash_token), never raw. Nothing here is written
+# while DOCIST_MCP_REMOTE is off.
+#
+# The four tables are deleted from children first, in
+# utils.retention.CONNECTOR_DELETE_ORDER: tokens, codes, grants, clients.
+# --------------------------------------------------------------------------
+OAUTH_TTL = {
+    'code': timedelta(minutes=5),
+    'access': timedelta(hours=1),
+    # From the moment it is issued. Every refresh issues a new refresh token
+    # and stamps the grant's last_used_at, so an app in use stays connected
+    # and one unused this long is disconnected.
+    'refresh': timedelta(days=30),
+}
+# An expired code or token row is deleted this long after it expires.
+OAUTH_EXPIRED_KEPT = timedelta(days=1)
+# A registration no authorization has approved is deleted this long after it
+# was made (and may be evicted sooner when the store of them is full).
+OAUTH_UNAPPROVED_TTL = timedelta(hours=24)
+
+
+class OAuthClient(db.Model):
+    """An app registered through dynamic client registration (RFC 7591).
+
+    Holds what the app declared about itself, nothing about a person. It is
+    unapproved (``approved_at`` NULL) until an authorization completes with
+    an Allow; unapproved registrations live OAUTH_UNAPPROVED_TTL and are the
+    only ones evicted when their store is full, oldest ``created_at`` first,
+    sparing one an authorization request named lately
+    (``last_authorize_at``). An approved client stays while it has a live
+    grant; once it has none, it is deleted when ``last_grant_at`` is older
+    than DOCIST_DATA_RETENTION_DAYS.
+    """
+    __tablename__ = 'oauth_clients'
+
+    id = db.Column(db.Integer, primary_key=True)
+    client_id = db.Column(db.String(64), unique=True, nullable=False)
+    # sha256 of the secret, shown once at registration; None for a public client.
+    secret_hash = db.Column(db.String(64), nullable=True)
+    # 'none' | 'client_secret_basic' | 'client_secret_post'
+    auth_method = db.Column(db.String(30), nullable=False, default='none')
+    name = db.Column(db.String(100), nullable=False, default='')   # as the app declared it
+    redirect_uris = db.Column(db.Text, nullable=False)              # JSON list, 1 to 5
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
+    # The first Allow that made a grant for it; NULL while unapproved.
+    approved_at = db.Column(db.DateTime, nullable=True, index=True)
+    # The last authorization request that named it (counted before sign-in).
+    last_authorize_at = db.Column(db.DateTime, nullable=True)
+    # The last time one of its grants was made, used or ended.
+    last_grant_at = db.Column(db.DateTime, nullable=True)
+
+
+class OAuthGrant(db.Model):
+    """One Allow by one account for one client: a connected app on /account.
+
+    Every code and token issued from it belongs to it, so ending the grant
+    (Disconnect, a reused code or refresh token, a password reset) deletes
+    it with all of them at once; no revoked grant is kept. ``last_used_at``
+    is stamped when it is made, on each refresh and
+    each call, and the grant counts as disconnected once it is older than
+    OAUTH_TTL['refresh'].
+    """
+    __tablename__ = 'oauth_grants'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    client_pk = db.Column(db.Integer, db.ForeignKey('oauth_clients.id'), nullable=False,
+                          index=True)
+    redirect_uri = db.Column(db.Text, nullable=False)        # the one the Allow sent back to
+    scope = db.Column(db.String(100), nullable=False)
+    resource = db.Column(db.String(500), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    last_used_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
+
+    user = db.relationship('User')
+    client = db.relationship('OAuthClient')
+
+    @property
+    def idle_until(self):
+        """When the grant counts as disconnected if it is not used again."""
+        return self.last_used_at + OAUTH_TTL['refresh']
+
+
+class OAuthCode(db.Model):
+    """A one-time authorization code, bound to its grant (client, account,
+    resource and scope), the exact redirect URI and the PKCE challenge.
+    ``used_at`` is set by the one conditional UPDATE that redeems it."""
+    __tablename__ = 'oauth_codes'
+
+    id = db.Column(db.Integer, primary_key=True)
+    code_hash = db.Column(db.String(64), unique=True, nullable=False)
+    grant_id = db.Column(db.Integer, db.ForeignKey('oauth_grants.id'), nullable=False,
+                         index=True)
+    redirect_uri = db.Column(db.Text, nullable=False)
+    code_challenge = db.Column(db.String(128), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    used_at = db.Column(db.DateTime, nullable=True)
+
+    grant = db.relationship('OAuthGrant')
+
+
+class OAuthToken(db.Model):
+    """An access token or a refresh token of one grant. ``resource`` is the
+    MCP URL it was issued for; ``used_at`` marks a refresh token already
+    exchanged, kept until it expires so that presenting it again is caught."""
+    __tablename__ = 'oauth_tokens'
+
+    id = db.Column(db.Integer, primary_key=True)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False)
+    kind = db.Column(db.String(10), nullable=False)          # 'access' | 'refresh'
+    grant_id = db.Column(db.Integer, db.ForeignKey('oauth_grants.id'), nullable=False,
+                         index=True)
+    resource = db.Column(db.String(500), nullable=False)
+    scope = db.Column(db.String(100), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    used_at = db.Column(db.DateTime, nullable=True)
+
+    grant = db.relationship('OAuthGrant')
