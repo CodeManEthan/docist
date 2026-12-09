@@ -51,6 +51,27 @@
         <section class="account-section">
             <h2>Plan and usage</h2>
             <p>Plan: <strong>{{ user.plan }}</strong></p>
+            {% if checkout_pending %}
+            <p class="flash">Thanks! Your payment is being confirmed. The plan changes as soon as Polar confirms it, usually within a minute; reload this page to check.</p>
+            {% endif %}
+            {% if billing_kind == 'renews' %}
+            <p>Status: renews on <strong>{{ billing_date.strftime('%Y-%m-%d') if billing_date else 'the next billing date' }}</strong>.</p>
+            {% elif billing_kind == 'ends' %}
+            <p>Status: ends on <strong>{{ billing_date.strftime('%Y-%m-%d') if billing_date else 'the end of the period' }}</strong>. It won't renew.</p>
+            {% elif billing_kind == 'ended' %}
+            <p>Status: ended{% if billing_date %} on <strong>{{ billing_date.strftime('%Y-%m-%d') }}</strong>{% endif %}.</p>
+            {% elif billing_kind == 'payment_failed' %}
+            <p class="login-error">Status: payment failed: update your card.</p>
+            {% endif %}
+            {% if billing_enabled and has_billing %}
+            <form method="post" action="/billing/portal">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn">Manage billing</button>
+            </form>
+            {% endif %}
+            {% if usage.tier == 'free' %}
+            <p><a href="/pricing">See the paid plan</a></p>
+            {% endif %}
             {% if usage.limit %}
             <p>Today: <strong>{{ usage.used }} / {{ usage.limit }}</strong> operations
                ({{ usage.remaining }} left). The count resets at midnight UTC.</p>

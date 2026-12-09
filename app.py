@@ -66,6 +66,13 @@ local development):
                                    unset, Railway's RAILWAY_GIT_COMMIT_SHA is
                                    used, else "commit" is null
     FLASK_DEBUG                    set to 1 for the dev server's debugger
+    POLAR_ACCESS_TOKEN, POLAR_PRODUCT_ID, POLAR_WEBHOOK_SECRET
+                                   Polar billing (sandbox only); checkout is
+                                   off until all three are set (utils/billing.py)
+    POLAR_SERVER                   must be 'sandbox' (the default); any other
+                                   value turns billing off
+    DOCIST_PRICE_MONTHLY           the monthly price /pricing shows (default
+                                   '$4'); keep it equal to the Polar product's
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY,
 DOCIST_BASE_URL) are read by utils/mailer.py. DOCIST_PASSWORD and
@@ -105,7 +112,7 @@ from routes import errors
 from models import User, database_url, db, utcnow
 from pdf_ops import jobs, office
 from pdf_ops.limits import LimitError
-from utils import csrf, identity, metering, uploads
+from utils import billing, csrf, identity, metering, uploads
 from utils.retention import purge_old_data
 from utils.cleanup import OutputJanitor, RetentionJanitor, StagingJanitor
 from utils.ratelimit import RateLimiter
@@ -260,6 +267,7 @@ if app.config['REFUND_DAYS'] < 1:
     app.config['REFUND_DAYS'] = 14
 app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)
 app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE', '').strip()
+billing.init_app(app)
 
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for

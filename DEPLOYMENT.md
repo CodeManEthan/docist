@@ -75,6 +75,11 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_LEGAL_DRAFT` | on | While on, `/terms` and `/refunds` open with "Draft, not yet in effect." Set it to `0` to publish them: the line is dropped and each page shows `DOCIST_LEGAL_EFFECTIVE_DATE` instead. |
 | `DOCIST_LEGAL_EFFECTIVE_DATE` | *(unset)* | The effective date `/terms` and `/refunds` show once `DOCIST_LEGAL_DRAFT` is off, printed as written (e.g. `1 January 2027`). Unset, the pages show a visible placeholder. |
 | `DOCIST_COMMIT` | *(unset)* | The deployed commit. `/healthz` reports its first 12 characters as `commit`; when it is unset, Railway's `RAILWAY_GIT_COMMIT_SHA` is used, and with neither `commit` is `null`. Set it where the platform doesn't, e.g. `DOCIST_COMMIT=$(git rev-parse HEAD)` when you start the server. |
+| `POLAR_ACCESS_TOKEN` | *(unset)* | Polar organization access token, **sandbox** (scopes `checkouts:write`, `customer_sessions:write`). Checkout is off until this, `POLAR_PRODUCT_ID` and `POLAR_WEBHOOK_SECRET` are all set. See [Billing (Polar sandbox)](#billing-polar-sandbox). |
+| `POLAR_PRODUCT_ID` | *(unset)* | The id of the one paid product: $4, recurring monthly. |
+| `POLAR_WEBHOOK_SECRET` | *(unset)* | The secret Polar shows for the webhook endpoint. Signs deliveries to `/billing/webhook`; without it that endpoint answers 404. |
+| `POLAR_SERVER` | `sandbox` | Only `sandbox` (`https://sandbox-api.polar.sh`) is supported. Any other value turns billing off and logs a warning. |
+| `DOCIST_PRICE_MONTHLY` | `$4` | The price `/pricing` shows. Display only: Polar charges what the product says, so keep the two equal. |
 | `FLASK_DEBUG` | off | Dev server debugger/reloader. **Never set in production**: the Werkzeug debugger is remote code execution for anyone who can reach it. |
 
 ### The Word engine
@@ -231,13 +236,58 @@ flask --app app verify-user someone@example.com
 
 ### Plans
 
-There is no billing yet. Grant a plan from the command line; any value other
-than `free` counts as paid (unlimited by default):
+Billing (below) moves accounts between `free` and `monthly`. An operator can
+still grant a plan from the command line; any value other than `free` counts
+as paid (unlimited by default), and billing never changes a plan other than
+`free` or `monthly`:
 
 ```bash
 flask --app app set-plan someone@example.com monthly
 flask --app app set-plan someone@example.com free
 ```
+
+### Billing (Polar sandbox)
+
+One paid plan, $4 a month, monthly only, with Polar as merchant of record.
+Sandbox only for now: nothing here can take a real payment.
+
+1. In the Polar **sandbox** dashboard (sandbox.polar.sh), create a product:
+   recurring, monthly, $4. Copy its id into `POLAR_PRODUCT_ID`.
+2. Create an organization access token with `checkouts:write` and
+   `customer_sessions:write`; set it as `POLAR_ACCESS_TOKEN`.
+3. Add a webhook endpoint `https://<your host>/billing/webhook`, format
+   **Raw**, with the `subscription.*` events (at least `created`, `updated`,
+   `active`, `canceled`, `uncanceled`, `past_due`, `revoked`). Set its
+   secret as `POLAR_WEBHOOK_SECRET`.
+4. Set `DOCIST_BASE_URL` so the return links point at the public host
+   (otherwise they are built from the request).
+
+How it behaves:
+
+- `/pricing` shows Free and Monthly. With the variables unset, the paid card
+  says "Coming soon". The subscribe button is for signed-in, verified users.
+- Checkout sends the user to Polar with `external_customer_id` = their user
+  id and returns them to `/account?checkout_id=…`. That return only shows a
+  "being confirmed" note; **only a signed webhook changes the plan.**
+- `/billing/webhook` checks the Standard Webhooks signature over the raw body
+  (403 if wrong, or if the timestamp is more than 5 minutes off), ignores a
+  `webhook-id` it has already processed, and ignores an event older than the
+  newest one applied for that user (Polar does not guarantee order). A
+  running subscription (`active`, `uncanceled`, or `canceled` at period end)
+  means `monthly`; `revoked` means `free`; `past_due` keeps the plan and the
+  account page says "payment failed: update your card".
+- `/account` shows "renews on", "ends on" or "payment failed", and a
+  **Manage billing** button that opens a fresh Polar customer-portal session.
+- State lives in two tables `db.create_all` creates on start:
+  `billing_subscriptions` (one row per user) and `billing_webhook_events`
+  (processed ids). `users` is unchanged.
+- The webhook shares the per-IP POST rate limit (`DOCIST_RATE_LIMIT`). A
+  delivery refused with 429 is retried by Polar.
+
+To try a delivery by hand, sign a payload with `utils.billing.sign(body,
+secret, webhook_id, timestamp)` and POST it with the `webhook-id`,
+`webhook-timestamp` and `webhook-signature` headers; `tests/backend/test_billing.py`
+builds sample payloads this way.
 
 ## What the hardening gives you
 

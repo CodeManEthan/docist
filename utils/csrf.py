@@ -6,9 +6,10 @@ which static/csrf.js copies into an ``X-CSRF-Token`` header on same-origin
 fetch() calls. The header is read first, so a fetch upload is never parsed
 just to find the token.
 
-Exempt: the ``api`` blueprint and ``healthz``. The ``/api/v1`` endpoints
-never authenticate from the cookie, so there is nothing to forge; the
-``/api`` docs page reads the cookie but answers GET only. ``CSRF_ENABLED`` switches the
+Exempt: the ``api`` and ``billing_webhook`` blueprints and ``healthz``. The
+``/api/v1`` endpoints never authenticate from the cookie, so there is nothing
+to forge; the ``/api`` docs page reads the cookie but answers GET only. Polar's
+``/billing/webhook`` is authenticated by its signature instead. ``CSRF_ENABLED`` switches the
 check off for tests.
 """
 import hmac
@@ -20,6 +21,7 @@ HEADER = 'X-CSRF-Token'
 FIELD = 'csrf_token'
 _CHECKED_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}
 _EXEMPT_ENDPOINTS = {'healthz'}
+_EXEMPT_BLUEPRINTS = {'api', 'billing_webhook'}
 _MESSAGE = 'Session expired — reload the page and try again.'
 
 
@@ -49,7 +51,7 @@ def check_csrf():
         return None
     if request.method not in _CHECKED_METHODS:
         return None
-    if request.blueprint == 'api' or request.endpoint in _EXEMPT_ENDPOINTS:
+    if request.blueprint in _EXEMPT_BLUEPRINTS or request.endpoint in _EXEMPT_ENDPOINTS:
         return None
     expected = session.get('csrf')
     submitted = request.headers.get(HEADER)

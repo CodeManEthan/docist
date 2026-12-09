@@ -1,4 +1,4 @@
-"""Database models: users, API keys, daily usage counters and email tokens.
+"""Database models: users, API keys, daily usage, email tokens and billing.
 
 One ``db = SQLAlchemy()`` instance, bound to the app in app.py. The helpers on
 each model are the interface the auth, account and metering code builds on.
@@ -257,3 +257,33 @@ class EmailToken(db.Model):
             select(cls).where(cls.token_hash == digest)
         ).scalar_one()
         return token.user
+
+
+class BillingSubscription(db.Model):
+    """One user's Polar subscription, as the newest applied webhook left it.
+
+    Kept in its own table because ``db.create_all`` never alters ``users``.
+    The plan itself still lives in ``User.plan``; this row is what the account
+    page shows (renews on, ends on, payment failed) and what the webhook
+    compares an incoming event's time against, so an older event delivered
+    late never overwrites a newer one.
+    """
+    __tablename__ = 'billing_subscriptions'
+
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), primary_key=True)
+    polar_subscription_id = db.Column(db.String(64), nullable=True)
+    status = db.Column(db.String(32), nullable=True)
+    current_period_end = db.Column(db.DateTime, nullable=True)
+    cancel_at_period_end = db.Column(db.Boolean, nullable=False, default=False)
+    ends_at = db.Column(db.DateTime, nullable=True)
+    last_event_at = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class ProcessedWebhook(db.Model):
+    """A Polar ``webhook-id`` already handled, so a redelivery is a no-op."""
+    __tablename__ = 'billing_webhook_events'
+
+    webhook_id = db.Column(db.String(255), primary_key=True)
+    event_type = db.Column(db.String(64), nullable=False, default='')
+    received_at = db.Column(db.DateTime, nullable=False, default=utcnow)

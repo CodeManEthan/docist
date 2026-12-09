@@ -1,4 +1,4 @@
-"""The account page: plan and usage, password, sessions, API keys.
+"""The account page: plan, billing and usage, password, sessions, API keys.
 
 Everything here needs a signed-in user (``login_required`` sends anyone else
 to /login). API keys need a verified email too, so a throwaway signup can't
@@ -12,7 +12,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request
 
 from models import ApiKey, db
 from routes.auth import login_required, password_problem
-from utils import identity, mailer, metering
+from utils import billing, identity, mailer, metering
 
 bp = Blueprint('account', __name__)
 
@@ -35,8 +35,16 @@ def _live_keys(user):
 def render_account(status=200, new_key=None, new_key_label=None, error=None):
     """Render the account page for the current user."""
     user = identity.current_user()
+    subscription = billing.subscription_for(user)
+    billing_kind, billing_date = billing.describe(subscription)
     return render_template(
         'account.html',
+        billing_enabled=billing.enabled(),
+        has_billing=subscription is not None,
+        billing_kind=billing_kind,
+        billing_date=billing_date,
+        # Polar's return from checkout; a note only, the webhook sets the plan.
+        checkout_pending=bool(request.args.get('checkout_id')) and not user.is_paid,
         user=user,
         usage=metering.usage_summary(user),
         keys=_live_keys(user),
