@@ -2,7 +2,9 @@
 
 [![tests](https://github.com/CodeManEthan/docist/actions/workflows/tests.yml/badge.svg)](https://github.com/CodeManEthan/docist/actions/workflows/tests.yml)
 
-A self-hosted document toolkit. Build one PDF packet from files of any kind in the Packet Builder, merge 16 file types into one PDF, convert files across 102 format pairs, edit and split pages, impose booklets, export to images or text with OCR, and stamp, watermark and password-protect documents. Seven browser tools and a REST API, open to anonymous visitors within a daily limit, with email accounts for more.
+Docist turns a pile of Word files, PDFs, phone photos and spreadsheets into one numbered, ready-to-print packet. Drop the files into the Packet Builder, drag pages into order, add a cover, section dividers and a linked contents page, and download a single PDF with page numbers and bookmarks; Print Prep then folds it into a saddle-stitch booklet. The one-file tools are also a REST API, and underneath sits a converter that covers 102 format pairs. Guests can use it within a daily limit; email accounts get more.
+
+The source is published so it can be read and evaluated. It is not open source: see [LICENSE](LICENSE) for what is and isn't permitted.
 
 ![The Packet Builder: three sample files added and expanded into pages, the note's page dragged between the report's two pages, a cover added, and a five-page packet built](docs/demo.gif)
 
@@ -10,16 +12,19 @@ Live demo: [docist-production.up.railway.app](https://docist-production.up.railw
 
 ## Highlights
 
-- **Seven tool pages plus a REST API.** Packet Builder, Merge & Convert, Convert Files, Page Tools, Print Prep, Export, Watermark & Security, and a versioned `/api/v1` with docs served at `/api`.
-- **Plugin architecture.** Converters (`anything → PDF`) and transforms (`anything → anything`) are modules the app finds at startup, with no registry file to edit. When no direct transform exists, the registry pivots through PDF, so `DOCX → PNG` works without anyone writing it.
-- **Page thumbnails throughout.** The Packet Builder can show every page of every file, every PDF added to the merge list shows its first page, and Page Tools renders a clickable grid of the whole document that fills the page-range box for you.
-- **More than 1,700 backend tests and 300 frontend tests.** pytest and `node:test`, run in CI on Python 3.11 and 3.12, covering every converter, transform, PDF operation, route and hardening rule.
+- **A packet from a pile of files.** The Packet Builder takes 16 file types (PDF, Word, Excel, CSV, Markdown, HTML, text, RTF, SVG, and photos and images in HEIC, JPG, PNG, WebP, TIFF, GIF and BMP) and builds one PDF. Every file can be expanded into its pages, and any page can be dragged anywhere, by mouse, keyboard or touch.
+- **Ready to print.** A cover, section dividers, a contents page whose lines link to their pages, page numbers, one bookmark per file, and sections that start on a right-hand page for double-sided printing. Print Prep imposes the result as a saddle-stitch booklet or 2- or 4-up sheets, on Letter or A4.
+- **A REST API for the one-file tools.** 16 `POST` endpoints and a `GET /api/v1/formats` discovery call under a versioned `/api/v1`. The finished file comes back in the response body, and `/api` serves the full reference with a `curl` example for each.
+- **A converter underneath.** 102 format pairs across images, documents and data. When no direct transform exists, the registry pivots through PDF, so `DOCX → PNG` works without anyone writing it. OCR reads scans and photos in 14 languages in the Docker image.
+- **The rest of the toolkit.** Merge & Convert, Page Tools (extract, remove, rotate, split, compress, make searchable), Export to images or text, and Watermark & Security (watermarks, headers and footers, Bates numbers, AES-256 passwords), with page thumbnails wherever you pick pages.
+- **Plugin architecture.** Converters (`anything → PDF`) and transforms (`anything → anything`) are modules the app finds at startup, with no registry file to edit.
+- **More than 1,800 backend tests and 400 frontend tests.** pytest and `node:test`, run in CI on Python 3.11 and 3.12, covering every converter, transform, PDF operation, route and hardening rule.
 - **Accounts and daily limits.** Anonymous use with a per-IP daily allowance, email and password accounts with a larger one, per-user API keys, and results only their owner can download.
 - **Hardened for deployment.** CSRF protection, per-IP rate limiting, magic-byte content sniffing on every upload, traversal-proof downloads, each tool's work in its own capped child process, and AES-256 PDF encryption.
 
 ## Quick start
 
-Needs Python 3.11+ on Linux (macOS should work; untested).
+To evaluate Docist, run it locally. Needs Python 3.11+ on Linux (macOS should work; untested).
 
 ```bash
 git clone https://github.com/CodeManEthan/docist.git
@@ -160,7 +165,7 @@ Call it with an API key from `/account`, sent as a bearer token. Sign up, verify
 
 ## Security & Deployment
 
-Docist ships hardened for small self-hosted deployments (see `DEPLOYMENT.md` for the full recipe — gunicorn, nginx, systemd):
+Docist ships hardened for deployment (`DEPLOYMENT.md` describes how the live demo is run, and the gunicorn, nginx and systemd setup):
 
 - **Anonymous use, daily limits** — every tool works without an account, up to `DOCIST_LIMIT_ANON` operations a day per IP (default 10). A verified free account gets `DOCIST_LIMIT_FREE` (default 50); any paid plan is unlimited by default. One operation is one successful tool POST or API call; the count resets at midnight UTC and the nav shows what is left.
 - **Accounts** — email and password (scrypt hashes), email verification and password reset through a pluggable sender (`console`, SMTP or Resend), 30-day signed sessions (`HttpOnly`/`SameSite=Lax`, `Secure` behind HTTPS), "sign out everywhere", and throttled login/signup/reset forms. Unverified accounts stay on guest limits. Plans are set with `flask --app app set-plan EMAIL PLAN`; there is no billing yet.
@@ -270,8 +275,8 @@ docist/
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest tests        # more than 1,700 backend tests (and the page-serving tests)
-node --test tests/frontend/*.test.js    # more than 300 frontend pure-logic tests
+.venv/bin/python -m pytest tests        # more than 1,800 backend tests (and the page-serving tests)
+node --test tests/frontend/*.test.js    # more than 400 frontend pure-logic tests
 ```
 
 GitHub Actions runs both on every push and pull request (`.github/workflows/tests.yml`). Hand-test checklists for what only a person can judge are in `tests/manual/`.
