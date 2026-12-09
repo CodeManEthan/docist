@@ -60,7 +60,7 @@ change, and a reload offers to restore your draft.
 
 The nav bar reaches every tool: Merge & Convert, Packet Builder, Convert
 Files, Page Tools, Print Prep, Export, and Watermark & Security. Every
-one-file tool is also on the REST API; see the reference at
-http://localhost:5010/api.
+tool, the Packet Builder included, is also on the REST API; see the
+reference at http://localhost:5010/api.
 
 The full variable list is in `DEPLOYMENT.md`.

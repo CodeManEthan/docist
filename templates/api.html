@@ -49,7 +49,7 @@
     <div class="container">
         <h1><span class="h1-icon"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><defs><linearGradient id="h1-grad" gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22"><stop offset="0" stop-color="#ff8a3d"/><stop offset="0.5" stop-color="#ff4d5e"/><stop offset="1" stop-color="#ff5fa8"/></linearGradient></defs><g fill="none" stroke="url(#h1-grad)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/><path d="m14 4-4 16"/></g></svg></span>REST API</h1>
         <p class="subtitle" data-walkthrough="api">
-            Every one-file tool, scriptable. The Packet Builder is browser-only.
+            Every tool, scriptable, the Packet Builder included.
             Send a multipart form to <code>{{ api_origin }}/api/v1/…</code> and
             the finished <strong>file comes straight back in the response
             body</strong>: no polling, no download step, nothing left on the
@@ -105,6 +105,112 @@
   -F "number_position=bottom-center" \
   -F "bookmarks=true" \
   -o merged.pdf</pre>
+        </div>
+
+        <div class="api-endpoint" id="packet">
+            <h2><span class="verb">POST</span>/api/v1/packet</h2>
+            <p>Build a packet, as the <a href="/packet">Packet Builder</a>
+               does: files of any kind <code>merge</code> takes, arranged into
+               one PDF with an optional cover page, a divider page opening any
+               section, an optional contents page whose lines link to their
+               pages, page numbers and bookmarks. Send every file and the
+               packet description in one request. Returns
+               <code>application/pdf</code>, named after the cover title (else
+               the packet's <code>title</code>, else <code>packet.pdf</code>),
+               with its page count in an <code>X-Docist-Pages</code> header. A
+               build costs one operation, as on the website.</p>
+            <div class="api-table-wrap"><table>
+                <tr><th>Field</th><th>Required</th><th>Meaning</th></tr>
+                <tr><td><code>files[]</code></td><td>yes</td>
+                    <td>The uploads, once each. The description names each one by
+                        the filename it was sent with, so give every upload its
+                        own name, and send only files the packet uses.</td></tr>
+                <tr><td><code>packet</code></td><td>yes</td>
+                    <td>The packet description below, as JSON (at most 1 MB).</td></tr>
+            </table></div>
+            <p><strong>The packet description</strong> is a JSON object. Only
+               <code>sections</code> is required; everything else has a default.</p>
+            <div class="api-table-wrap"><table>
+                <tr><th>Key</th><th>Meaning</th></tr>
+                <tr><td><code>cover</code></td>
+                    <td><code>{"title", "subtitle", "date", "note"}</code>, each optional text:
+                        a cover page first. Leave it out (or <code>null</code>) for none.</td></tr>
+                <tr><td><code>title</code></td>
+                    <td>Optional text: the download's name when there is no cover title.</td></tr>
+                <tr><td><code>sections</code></td>
+                    <td>The packet's sections, in order. Each is
+                        <code>{"title", "divider", "items"}</code>: <code>title</code> is
+                        optional text, <code>divider</code> (<code>true</code>/<code>false</code>,
+                        default <code>false</code>) opens the section with a page
+                        carrying its title, and <code>items</code> lists its pages in
+                        order. With more than one section, each one is a heading in
+                        the contents and a bookmark with its files under it.</td></tr>
+                <tr><td>a file item</td>
+                    <td><code>{"file": "report.pdf"}</code>: every page of that upload.
+                        Optional: <code>"label"</code>, its line in the contents and its
+                        bookmark (default: the filename); <code>"pages"</code>, a list of
+                        <code>{"src": n, "rot": r}</code> to take only those pages, in that
+                        order, where <code>src</code> is 0-based (the first page is
+                        <code>0</code>) and <code>rot</code> turns the page clockwise by
+                        <code>0</code>, <code>90</code>, <code>180</code> or
+                        <code>270</code>; <code>"src_pages"</code>, the page count your
+                        <code>pages</code> were written for, refused as
+                        <code>stale</code> if the file has another. One upload may
+                        appear in any number of items.</td></tr>
+                <tr><td>a blank item</td>
+                    <td><code>{"kind": "blank"}</code>: one blank page.</td></tr>
+                <tr><td><code>id</code></td>
+                    <td>Optional on sections and items. Refusals name items by
+                        <code>id</code>; an item without one is numbered <code>i1</code>,
+                        <code>i2</code>, … in packet order, skipping ids you used.</td></tr>
+                <tr><td><code>options</code></td>
+                    <td>Each optional:
+                        <code>paper</code> <code>letter</code> (default) or <code>a4</code>, for the cover, dividers and contents and for converted files (PDFs keep their own pages);
+                        <code>contents</code> (default <code>false</code>) a contents page after the cover;
+                        <code>page_numbers</code> (default <code>true</code>), <code>number_position</code> and <code>start_number</code> as for <code>merge</code>, counting from the first section's first page;
+                        <code>number_generated</code> (default <code>false</code>) prints numbers on dividers and padding pages too;
+                        <code>bookmarks</code> (default <code>true</code>);
+                        <code>recto_starts</code> (default <code>false</code>) starts each section on a right-hand page, adding a blank page where needed.</td></tr>
+            </table></div>
+            <p>Refusals are <code>400</code> with
+               <code>{"error": "…", "code": "…"}</code>, the Packet Builder's own
+               codes. A problem with the description is <code>invalid</code>,
+               <code>stale</code> or <code>out_of_range</code>, with
+               <code>"items": [{"id", "code"}]</code> naming each bad item; a
+               packet with no page to build is <code>empty</code>; more than
+               2000 pages, or staged files over your upload limit in all, is
+               <code>too_large</code>. A file Docist can't use is
+               <code>rejected</code>, <code>unreadable</code> or
+               <code>encrypted</code>, with <code>"file"</code> naming it.
+               Each file is staged for the length of the request and counts
+               against the same staging allowance as your Packet Builder tabs
+               (200 MB or 100 files at once, by default): over it is
+               <code>staging_quota</code>, with the numbers, and a full server
+               is <code>staging_full</code>. A missing <code>packet</code>
+               field, two uploads with one name or an upload the description
+               doesn't use is <code>bad_request</code>. <code>429</code> with
+               <code>"code": "busy"</code> and a <code>Retry-After</code> means
+               another of your packet requests, or a Packet Builder tab, is
+               still preparing a file.</p>
+<pre class="api-curl">curl -X POST {{ api_origin }}/api/v1/packet \
+  -H "Authorization: Bearer $DOCIST_API_KEY" \
+  -F "files[]=@letter.docx" \
+  -F "files[]=@resume.pdf" \
+  -F "files[]=@transcript.pdf" \
+  -F "files[]=@photo.png" \
+  -F 'packet={
+    "cover": {"title": "Application", "subtitle": "Sam Doe", "date": "December 2026"},
+    "options": {"contents": true, "paper": "letter"},
+    "sections": [
+      {"title": "Letter", "items": [{"file": "letter.docx", "label": "Cover letter"}]},
+      {"title": "Records", "divider": true, "items": [
+        {"file": "resume.pdf"},
+        {"file": "transcript.pdf", "pages": [{"src": 0}, {"src": 2, "rot": 90}]},
+        {"file": "photo.png", "label": "ID photo"}
+      ]}
+    ]
+  }' \
+  -o application.pdf</pre>
         </div>
 
         <div class="api-endpoint">
@@ -569,7 +675,8 @@ curl -X POST {{ api_origin }}/api/v1/export \
                 <li><strong>Nothing is stored:</strong> API uploads and results
                     live in a temporary directory for the length of the request
                     only — unlike the web UI, no file is left in the server's
-                    output folder.</li>
+                    output folder. A packet's files are staged for the length of
+                    its request and removed when it ends.</li>
                 <li><strong>Content checks:</strong> uploads are sniffed against
                     their extension, so a renamed file (a ZIP called
                     <code>.pdf</code>) is refused with a <code>400</code>.</li>

@@ -55,7 +55,7 @@ const DocistWalkthrough = (function () {
         { n: 7, path: '/security', key: 'security', title: 'Watermark & Security',
           text: 'Stamp a watermark, header and footer text or Bates numbers, or add or remove a password. Print Prep and Export in the menu work the same way: one PDF in, one file back.' },
         { n: 8, path: '/api', key: 'api', title: 'REST API',
-          text: 'Every one-file tool is also an HTTP endpoint: send a file and the result comes back in the response. The Packet Builder is browser-only.' },
+          text: 'Every tool is also an HTTP endpoint, the Packet Builder included: send the files and the result comes back in the response.' },
         { n: 9, path: '/api', key: 'allowance', altKey: 'account', title: 'Your allowance',
           text: STEP9_TEXT.guestLimit },
     ].map(Object.freeze));

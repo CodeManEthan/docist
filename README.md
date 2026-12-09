@@ -122,11 +122,12 @@ File-to-file conversion: upload a file and pick a target format. The page lists 
 
 ## REST API
 
-Every one-file tool, scriptable. The Packet Builder is browser-only. Send a multipart form to `/api/v1/…` and the finished **file comes back in the response body**: no polling, no download step, and nothing is written to `output/`. Errors are JSON `{"error": "…"}`; `/api` lists every status the API answers (400, 401, 413, 429, 500) and what each one means.
+Every tool, scriptable, the Packet Builder included. Send a multipart form to `/api/v1/…` and the finished **file comes back in the response body**: no polling, no download step, and nothing is written to `output/`. Errors are JSON `{"error": "…"}`; `/api` lists every status the API answers (400, 401, 413, 429, 500) and what each one means.
 
 | Method | Endpoint | Returns |
 |---|---|---|
 | `POST` | `/api/v1/merge` | Several files (PDF or convertible) merged into one PDF |
+| `POST` | `/api/v1/packet` | A packet: `files[]` arranged by the `packet` description into one PDF with a cover, dividers and a contents page ([below](#packets-through-the-api)) |
 | `POST` | `/api/v1/convert` | One file converted to `target` (e.g. `.png`); a multi-page `pdf → png` comes back as a `.zip` |
 | `POST` | `/api/v1/pages/extract` | A new PDF with only the pages named in `ranges` |
 | `POST` | `/api/v1/pages/split` | The parts (`mode` `every_n` or `ranges`, with `value`), as one zip |
@@ -158,9 +159,47 @@ Call it with an API key from `/account`, sent as a bearer token. Sign up, verify
 
 ![The top of the /api page: the intro saying how to call the API on this server, with a key or keyless at the guest limit of 30 a day, and the merge endpoint's field table](docs/screenshots/api.png)
 
+### Packets through the API
+
+`POST /api/v1/packet` builds what the Packet Builder builds, on the same server code: one multipart request with every file as `files[]` and the packet description as a JSON `packet` field. The PDF comes back in the response body, with its page count in `X-Docist-Pages`; a build costs one operation, as on the website.
+
+The packet description is a JSON object:
+
+| Key | Meaning |
+|---|---|
+| `cover` | `{"title", "subtitle", "date", "note"}`, each optional text: a cover page first. Leave it out (or `null`) for none |
+| `title` | Optional text: the download's name when there is no cover title |
+| `sections` | Required. The sections in order, each `{"title", "divider", "items"}`. `divider: true` opens the section with a page carrying its title. With more than one section, each is a heading in the contents and a bookmark with its files under it |
+| file item | `{"file": "report.pdf"}`: every page of the upload sent with that filename. Optional `label` (its contents line and bookmark; default the filename), `pages` (a list of `{"src": n, "rot": r}` to take only those pages in that order; `src` is 0-based, `rot` is 0, 90, 180 or 270 clockwise) and `src_pages` (the page count `pages` was written for; a different count is refused as `stale`). An upload may appear in several items |
+| blank item | `{"kind": "blank"}`: one blank page |
+| `id` | Optional on sections and items; refusals name items by it. Items without one are numbered `i1`, `i2`, … in order |
+| `options` | Each optional: `paper` (`letter` or `a4`, for the generated pages and converted files), `contents` (a linked contents page after the cover, default `false`), `page_numbers` (default `true`), `number_position`, `start_number`, `number_generated` (number dividers and padding pages too), `bookmarks` (default `true`), `recto_starts` (start each section on a right-hand page) |
+
+```bash
+curl -X POST http://localhost:5010/api/v1/packet \
+  -H "Authorization: Bearer $DOCIST_API_KEY" \
+  -F "files[]=@letter.docx" \
+  -F "files[]=@resume.pdf" \
+  -F "files[]=@transcript.pdf" \
+  -F 'packet={
+    "cover": {"title": "Application", "subtitle": "Sam Doe"},
+    "options": {"contents": true},
+    "sections": [
+      {"title": "Letter", "items": [{"file": "letter.docx", "label": "Cover letter"}]},
+      {"title": "Records", "divider": true, "items": [
+        {"file": "resume.pdf"},
+        {"file": "transcript.pdf", "pages": [{"src": 0}, {"src": 2, "rot": 90}]}
+      ]}
+    ]
+  }' \
+  -o application.pdf
+```
+
+Refusals use the Packet Builder's codes: `invalid`, `stale` and `out_of_range` with `items` naming each bad item, `empty`, `too_large` (over 2000 pages, or more staged PDF than your upload limit), `rejected`, `unreadable` and `encrypted` with `file` naming the upload, and `bad_request` for a missing `packet` field, two uploads with one name or an upload the description doesn't use. Each file is staged only for the length of the request, against the same staging allowance as your Packet Builder tabs (`staging_quota` past it).
+
 ## Use Docist from Claude
 
-[`integrations/`](integrations/README.md) holds a local MCP server and a Claude Code skill that put the API's merge, convert, extract, split, OCR, booklet and watermark tools inside Claude Code and Claude Desktop, called with your own API key. Say "merge these three files into a packet" and the result is written next to your files. The README there covers install (`claude mcp add` or Claude Desktop's config file), getting a key from `/account`, a worked example and troubleshooting.
+[`integrations/`](integrations/README.md) holds a local MCP server and a Claude Code skill that put the API's merge, packet, convert, extract, split, OCR, booklet and watermark tools inside Claude Code and Claude Desktop, called with your own API key. Say "merge these three files into a packet" and the result is written next to your files. The README there covers install (`claude mcp add` or Claude Desktop's config file), getting a key from `/account`, a worked example and troubleshooting.
 
 ## Security & Deployment
 
@@ -226,7 +265,8 @@ docist/
 │   ├── security.py            # Watermark & security endpoints
 │   ├── preview.py             # Page-thumbnail endpoint (base64, nothing stored)
 │   ├── errors.py              # The one answer for a server error
-│   └── api.py                 # Versioned REST API (/api/v1) + docs page (/api)
+│   ├── api.py                 # Versioned REST API (/api/v1) + docs page (/api)
+│   └── api_packet.py          # The API's packet endpoint: stage and build in one request
 ├── pdf_ops/                   # Pure PDF operations (no Flask)
 │   ├── merge.py               # Configurable merge pipeline + bookmarks + interleave
 │   ├── packet.py              # Packet pipeline: cover, dividers, contents, numbers
