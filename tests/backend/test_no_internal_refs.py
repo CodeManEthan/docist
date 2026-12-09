@@ -28,6 +28,7 @@ ROUND_NAMES = (
     'prelaunch-fixes',
     'redesign',
     'showcase-fixes',
+    'showcase-followups',
     'walkthrough',
 )
 _ROUNDS = '|'.join(re.escape(name) for name in ROUND_NAMES)

@@ -152,7 +152,7 @@ Every one-file tool, scriptable. The Packet Builder is browser-only. Send a mult
 | `GET` | `/api/v1/formats` | Discovery JSON: operations, merge inputs, the conversion matrix, paper sizes, OCR languages |
 
 ```bash
-curl -X POST http://localhost:5010/api/v1/merge \
+curl -X POST https://docist-production.up.railway.app/api/v1/merge \
   -H "Authorization: Bearer $DOCIST_API_KEY" \
   -F "files[]=@chapter1.pdf" \
   -F "files[]=@notes.md" \
