@@ -1,5 +1,5 @@
 """The account page: plan, billing and usage, password, sessions, API keys,
-and deleting the account.
+connected apps (with the remote connector on), and deleting the account.
 
 Everything here needs a signed-in user (``login_required`` sends anyone else
 to /login). API keys need a verified email too, so a throwaway signup can't
@@ -11,7 +11,9 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, abort, flash, redirect, render_template, request
 
-from models import ApiKey, db
+import mcp_remote
+from mcp_remote import oauth
+from models import OAUTH_TTL, ApiKey, OAuthGrant, db
 from routes.auth import THROTTLED, _throttled, login_required, password_problem
 from utils import account_deletion, billing, identity, mailer, metering
 
@@ -33,6 +35,23 @@ def _live_keys(user):
     ).scalars().all()
 
 
+def _connected_apps(user):
+    """One entry per live grant of ``user``, most recently used first; None
+    while the connector is off, which hides the section."""
+    if not mcp_remote.enabled():
+        return None
+    grants = db.session.execute(
+        db.select(OAuthGrant)
+        .where(OAuthGrant.user_id == user.id,
+               OAuthGrant.last_used_at >= _now() - OAUTH_TTL['refresh'])
+        .order_by(OAuthGrant.last_used_at.desc(), OAuthGrant.id.desc())
+    ).scalars().all()
+    return [{'id': grant.id, 'name': oauth.client_name(grant.client),
+             'host': oauth.redirect_host(grant.redirect_uri),
+             'last_used_at': grant.last_used_at}
+            for grant in grants]
+
+
 def render_account(status=200, new_key=None, new_key_label=None, error=None):
     """Render the account page for the current user."""
     user = identity.current_user()
@@ -50,6 +69,7 @@ def render_account(status=200, new_key=None, new_key_label=None, error=None):
         user=user,
         usage=metering.usage_summary(user),
         keys=_live_keys(user),
+        connected_apps=_connected_apps(user),
         max_keys=MAX_KEYS,
         new_key=new_key,
         new_key_label=new_key_label,
@@ -128,6 +148,27 @@ def revoke_key(key_id):
         db.session.commit()
     flash(f'Revoked key {key.prefix}…', 'ok')
     return redirect('/account')
+
+
+@bp.route('/account/apps/<int:grant_id>/disconnect', methods=['POST'])
+@login_required
+def disconnect_app(grant_id):
+    """End one connected app's grant, with its codes and tokens, at once.
+    A form POST with the session's CSRF token; it takes no bearer token.
+    The path is the ordinary 404 while the connector is off."""
+    user = identity.current_user()
+    grant = db.session.get(OAuthGrant, grant_id)
+    if grant is None or grant.user_id != user.id:
+        abort(404)
+    name = oauth.client_name(grant.client)
+    try:
+        oauth.end_grants(user.id, [grant_id])
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    flash(f'Disconnected {name}. It can no longer use your account.', 'ok')
+    return redirect('/account#connected-apps')
 
 
 @bp.route('/account/delete', methods=['POST'])

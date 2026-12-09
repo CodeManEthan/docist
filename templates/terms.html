@@ -48,7 +48,7 @@
             <ul>
                 <li>Use an email address you can receive mail at. API keys need a verified address.</li>
                 <li>Keep your password and API keys to yourself. An API key is shown once; if you lose it, revoke it and make a new one on your account page.</li>
-                <li>Resetting your password signs out every session and revokes your API keys.</li>
+                <li>Resetting your password signs out every session and revokes your API keys{% if connector_on %}, and disconnects every connected app{% endif %}.</li>
                 <li>An account can be disabled, which signs it out and stops its API keys.</li>
             </ul>
         </section>

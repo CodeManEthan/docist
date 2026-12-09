@@ -16,8 +16,10 @@ Allowed, by name:
   inline SVG, CSS data: URIs and createElementNS calls. They are
   identifiers, never fetched.
 """
+import json
 import os
 import re
+from urllib.parse import urlencode
 
 import pytest
 
@@ -140,7 +142,30 @@ def _rendered_pages(client, sign_in):
         response = client.get(path)
         assert response.status_code == 200, path
         pages[path] = response.get_data(as_text=True)
+    pages[CONSENT_KEY] = _consent_page(client)
     return pages
+
+
+# The remote connector's consent page, for a signed-in account, with the
+# connector switched on and an app registered.
+CONSENT_KEY = "/oauth/authorize (consent page)"
+
+
+def _consent_page(client):
+    config = flask_app_module.app.config
+    saved = {key: config.get(key) for key in ("MCP_REMOTE", "OAUTH_ISSUER")}
+    config.update(MCP_REMOTE=True, OAUTH_ISSUER="https://docist.example")
+    try:
+        registered = client.post("/oauth/register", content_type="application/json",
+                                  data=json.dumps({"redirect_uris": ["com.example.app:/cb"]}))
+        query = urlencode({"response_type": "code", "client_id": registered.get_json()["client_id"],
+                           "redirect_uri": "com.example.app:/cb", "code_challenge": "c" * 43,
+                           "code_challenge_method": "S256"})
+        response = client.get("/oauth/authorize?" + query)
+        assert response.status_code == 200
+        return response.get_data(as_text=True)
+    finally:
+        config.update(saved)
 
 
 def _page_templates():

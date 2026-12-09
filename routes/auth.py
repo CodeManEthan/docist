@@ -25,6 +25,7 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from mcp_remote import oauth
 from models import ApiKey, EmailToken, User, db
 from utils import identity, mailer
 from utils.ratelimit import RateLimiter
@@ -402,7 +403,9 @@ def reset(token):
         db.session.rollback()
         return _dead_link()
 
-    # Recovery ends every credential issued before it: sessions and keys.
+    # Recovery ends every credential issued before it: sessions, keys and
+    # connected apps (their grants go first, under the account's lock).
+    apps = oauth.end_grants(user.id)
     user.set_password(password)
     if user.verified_at is None:
         user.verified_at = _now()  # they just proved they own the inbox
@@ -412,5 +415,6 @@ def reset(token):
 
     identity.login_user(user)
     flash('Your password is reset and every other session is signed out. '
-          'Any API keys you had were revoked; create new ones below.', 'ok')
+          'Any API keys you had were revoked; create new ones below.'
+          + (' Every connected app was disconnected.' if apps else ''), 'ok')
     return redirect('/account')
