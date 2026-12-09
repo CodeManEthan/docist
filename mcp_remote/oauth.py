@@ -3,11 +3,13 @@ tokens, revocation, and the cleanup of sign-in rows.
 
 The rules, and what each defends:
 
-  * An authorization request is checked whole before anything is shown. An
-    unknown ``client_id`` or a ``redirect_uri`` that doesn't match a
-    registered one is an error page, never a redirect, so Docist can't be
-    used to send a person anywhere an app didn't register. The match is
-    exact, except the port of a loopback redirect (RFC 8252 section 7.3).
+  * An authorization request is checked whole before anything is shown.
+    Every error in it (an unknown ``client_id``, a ``redirect_uri`` that
+    doesn't match a registered one, a bad or missing parameter) is an error
+    page, never a redirect: nothing is sent to an app's address until a
+    signed-in person has chosen Allow or Deny, so Docist can't be used to
+    bounce anyone anywhere. The redirect match is exact, except the port of
+    a loopback redirect (RFC 8252 section 7.3).
   * PKCE with S256 only, on every authorization: a stolen code is useless
     without the verifier.
   * The resource is the connector's one MCP URL (RFC 8707); a request naming
@@ -72,16 +74,6 @@ class OAuthError(Exception):
 
     def body(self):
         return {'error': self.error, 'error_description': self.description}
-
-
-class RedirectError(OAuthError):
-    """An authorization error that goes back to the app's validated
-    redirect URI, with ``state``."""
-
-    def __init__(self, error, description, redirect_uri, state):
-        super().__init__(error, description)
-        self.redirect_uri = redirect_uri
-        self.state = state
 
 
 @dataclass
@@ -203,9 +195,10 @@ def check_authorize(params):
     """Check an authorization request (query or form parameters, a
     MultiDict). Returns an AuthRequest.
 
-    Raises OAuthError, shown to the person and never redirected, when the
-    client or the redirect URI can't be trusted, and RedirectError for every
-    other problem, which goes back to the app."""
+    Raises OAuthError for every problem. It is shown to the person and
+    never redirected: the request has not yet reached a person's Allow or
+    Deny, and an error sent to an app's address then would let anyone use
+    Docist to bounce a person to an address they registered."""
     for key in ('client_id', 'redirect_uri'):
         if len(params.getlist(key)) > 1:
             raise OAuthError('invalid_request', f'The request names {key} more than once.')
@@ -220,27 +213,21 @@ def check_authorize(params):
                                             'it registered, so Docist will not send you '
                                             'there.')
     state = params.get('state')
-
-    def fail(error, description):
-        raise RedirectError(error, description, redirect_uri, state)
-
     for key in REQUEST_FIELDS:
         if key != 'resource' and len(params.getlist(key)) > 1:
-            fail('invalid_request', f'{key} is given more than once.')
+            raise OAuthError('invalid_request', f'{key} is given more than once.')
     if params.get('response_type') != 'code':
-        fail('unsupported_response_type', 'Only response_type=code is supported.')
+        raise OAuthError('unsupported_response_type', 'Only response_type=code is supported.')
     challenge = params.get('code_challenge')
     if not challenge:
-        fail('invalid_request', 'PKCE is required: send a code_challenge.')
+        raise OAuthError('invalid_request', 'PKCE is required: send a code_challenge.')
     if params.get('code_challenge_method') != 'S256':
-        fail('invalid_request', 'code_challenge_method must be S256.')
+        raise OAuthError('invalid_request', 'code_challenge_method must be S256.')
     if not _CHALLENGE.fullmatch(challenge):
-        fail('invalid_request', 'code_challenge must be 43 to 128 base64url characters.')
-    try:
-        resource = check_resource(params.getlist('resource'))
-        scope = check_scope(params.get('scope'))
-    except OAuthError as exc:
-        fail(exc.error, exc.description)
+        raise OAuthError('invalid_request',
+                         'code_challenge must be 43 to 128 base64url characters.')
+    resource = check_resource(params.getlist('resource'))
+    scope = check_scope(params.get('scope'))
     fields = {key: params.get(key) for key in REQUEST_FIELDS if params.get(key) is not None}
     fields['redirect_uri'] = redirect_uri
     return AuthRequest(client=client, redirect_uri=redirect_uri, state=state,

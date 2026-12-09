@@ -176,13 +176,14 @@ def _sign_in_first(fields):
 def authorize():
     """Check the whole request, then sign in, then ask. The POST checks
     every parameter again from the form and binds the grant to whoever is
-    signed in at that moment; nothing is kept between the two requests."""
+    signed in at that moment; nothing is kept between the two requests.
+
+    Nothing goes to the app's address before a signed-in person has chosen
+    Allow or Deny: every error until then is Docist's own page. After the
+    choice, the code or the error goes back to the app."""
     params = request.args if request.method == 'GET' else request.form
     try:
         req = oauth.check_authorize(params)
-    except oauth.RedirectError as exc:
-        return _back_to_app(exc.redirect_uri, error=exc.error,
-                            error_description=exc.description, state=exc.state)
     except oauth.OAuthError as exc:
         return _page("Can't connect this app", exc.description, 400)
     if request.method == 'GET':
@@ -211,6 +212,11 @@ def authorize():
     try:
         code = oauth.issue_code(user.id, req)
     except oauth.OAuthError as exc:
+        if exc.error == 'access_denied':
+            return _back_to_app(req.redirect_uri, error=exc.error,
+                                error_description=exc.description, state=req.state)
+        # The registration is gone, so its address is no longer one an app
+        # registered: the page, not a redirect.
         return _page("Can't connect this app", exc.description, exc.status)
     return _back_to_app(req.redirect_uri, code=code, state=req.state)
 

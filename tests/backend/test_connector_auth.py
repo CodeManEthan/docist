@@ -158,7 +158,7 @@ def test_a_parameter_named_twice_is_refused(user, connector):
     assert _location_is_not_a_redirect(connector.get('/oauth/authorize?' + query))
     query = urlencode(_params(reg['client_id'], challenge)) + '&state=again'
     resp = connector.get('/oauth/authorize?' + query)
-    assert resp.status_code == 302 and _query(resp)['error'] == 'invalid_request'
+    assert _location_is_not_a_redirect(resp) and b'given more than once' in resp.data
 
 
 # --- loopback: only the port may differ ---------------------------------------------------
@@ -203,32 +203,62 @@ def test_the_token_endpoint_wants_the_loopback_redirect_actually_used(user, conn
     assert resp.status_code == 200
 
 
-# --- the authorization request: errors that go back to the app ----------------------------
+# --- the authorization request: no error is sent to the app before Allow or Deny ----------
 
-@pytest.mark.parametrize('over,error', [
-    ({'response_type': 'token'}, 'unsupported_response_type'),
-    ({'response_type': None}, 'unsupported_response_type'),
-    ({'code_challenge': None}, 'invalid_request'),
-    ({'code_challenge_method': 'plain'}, 'invalid_request'),
-    ({'code_challenge_method': None}, 'invalid_request'),
-    ({'code_challenge': 'short'}, 'invalid_request'),
-    ({'code_challenge': 'a' * 129}, 'invalid_request'),
-    ({'code_challenge': '+' * 43}, 'invalid_request'),
-    ({'resource': 'https://other.example/mcp'}, 'invalid_target'),
-    ({'resource': ISSUER}, 'invalid_target'),
-    ({'scope': 'docist admin'}, 'invalid_scope'),
-])
-def test_bad_requests_go_back_to_the_app_with_state_and_iss(user, connector, over, error):
+PRE_CONSENT_ERRORS = [
+    ({'response_type': 'token'}, 'Only response_type=code'),
+    ({'response_type': None}, 'Only response_type=code'),
+    ({'code_challenge': None}, 'PKCE is required'),
+    ({'code_challenge_method': 'plain'}, 'must be S256'),
+    ({'code_challenge_method': None}, 'must be S256'),
+    ({'code_challenge': 'short'}, '43 to 128'),
+    ({'code_challenge': 'a' * 129}, '43 to 128'),
+    ({'code_challenge': '+' * 43}, '43 to 128'),
+    ({'resource': 'https://other.example/mcp'}, 'The only resource here'),
+    ({'resource': ISSUER}, 'The only resource here'),
+    ({'scope': 'docist admin'}, 'scope may name only'),
+    ({'client_id': 'nope'}, 'not registered'),
+    ({'client_id': None}, 'not registered'),
+    ({'redirect_uri': 'https://evil.example/cb'}, "doesn't match"),
+    ({'redirect_uri': None}, "doesn't match"),
+]
+
+
+@pytest.mark.parametrize('signed_in', [True, False], ids=['signed-in', 'signed-out'])
+@pytest.mark.parametrize('over,says', PRE_CONSENT_ERRORS)
+def test_every_error_before_consent_is_a_page_and_never_a_redirect(connector, make_user,
+                                                                   login, signed_in, over,
+                                                                   says):
+    if signed_in:
+        login(connector, make_user())
     reg = _register(connector)
     _, challenge = _pkce()
-    resp = connector.get('/oauth/authorize?' + urlencode(
-        _params(reg['client_id'], challenge, **over)))
-    assert resp.status_code == 302
-    assert resp.headers['Location'].startswith(REDIRECT + '?')
-    query = _query(resp)
-    assert query['error'] == error
-    assert query['state'] == 'st-1' and query['iss'] == ISSUER
-    assert resp.headers['Referrer-Policy'] == 'no-referrer'
+    params = {k: v for k, v in {**_params(reg['client_id'], challenge), **over}.items()
+              if v is not None}
+    resp = connector.get('/oauth/authorize?' + urlencode(params))
+    assert resp.status_code == 400 and 'Location' not in resp.headers
+    page = resp.data.decode()
+    assert "Can&#39;t connect this app" in page or "Can't connect this app" in page
+    assert says.replace("'", '&#39;') in page or says in page
+    for name, value in FRAME_HEADERS.items():
+        assert resp.headers[name] == value
+    assert _count(OAuthGrant) == 0
+
+
+def test_an_app_registered_to_an_outside_address_is_no_bounce(connector):
+    """Anyone can register any https address, so a link to /oauth/authorize
+    with a bad request must not send the person there."""
+    landing = 'https://evil.example/landing'
+    reg = _register(connector, uris=(landing,))
+    for over in ({'response_type': 'token'}, {'code_challenge': None},
+                 {'scope': 'admin'}, {'response_type': 'code', 'code_challenge_method': 'x'}):
+        params = _params(reg['client_id'], 'c' * 43, redirect_uri=landing, **over)
+        for method in ('GET', 'POST'):
+            resp = connector.open('/oauth/authorize', method=method,
+                                  query_string=params if method == 'GET' else None,
+                                  data=params if method == 'POST' else None)
+            assert 'Location' not in resp.headers, (method, over)
+            assert 'evil.example' not in resp.data.decode()
 
 
 @pytest.mark.parametrize('over', [
@@ -425,6 +455,22 @@ def test_deny_goes_back_with_access_denied_and_makes_nothing(user, connector):
     assert _count(OAuthClient, OAuthClient.approved_at.is_(None)) == 1
 
 
+def test_an_account_that_can_no_longer_connect_at_allow_goes_back_with_access_denied(
+        user, connector, monkeypatch):
+    reg = _register(connector)
+    _, challenge = _pkce()
+
+    def refuse(user_id, req, now=None):
+        raise oauth.OAuthError('access_denied', 'This account can no longer connect apps.',
+                               403)
+    monkeypatch.setattr(oauth, 'issue_code', refuse)
+    resp = _allow(connector, _params(reg['client_id'], challenge))
+    assert resp.status_code == 302 and resp.headers['Location'].startswith(REDIRECT + '?')
+    query = _query(resp)
+    assert query['error'] == 'access_denied' and query['state'] == 'st-1'
+    assert query['iss'] == ISSUER and 'code' not in query
+
+
 def test_a_decision_other_than_allow_or_deny_is_refused(user, connector):
     reg = _register(connector)
     _, challenge = _pkce()
@@ -438,12 +484,12 @@ def test_the_post_checks_every_parameter_again(user, connector):
     _, challenge = _pkce()
     params = _params(reg['client_id'], challenge)
     assert connector.get('/oauth/authorize?' + urlencode(params)).status_code == 200
-    resp = _allow(connector, {**params, 'redirect_uri': 'https://evil.example/cb'})
-    assert _location_is_not_a_redirect(resp)
-    resp = _allow(connector, {**params, 'code_challenge_method': 'plain'})
-    assert _query(resp)['error'] == 'invalid_request'
-    resp = _allow(connector, {**params, 'resource': 'https://other.example/mcp'})
-    assert _query(resp)['error'] == 'invalid_target'
+    for changed in ({'redirect_uri': 'https://evil.example/cb'},
+                    {'code_challenge_method': 'plain'},
+                    {'resource': 'https://other.example/mcp'}):
+        for decision in ('allow', 'deny'):
+            resp = _allow(connector, {**params, **changed}, decision=decision)
+            assert _location_is_not_a_redirect(resp), (changed, decision)
     assert _count(OAuthGrant) == 0
 
 
