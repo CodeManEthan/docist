@@ -35,7 +35,7 @@
 
         <section class="account-section" id="guests">
             <h2>Using Docist without an account</h2>
-            <p>Guests get {{ limit_anon }} operations a day. To count them, Docist stores a one-way keyed hash of your IP address with a daily count. Your IP address itself is never written to the database. These daily counts are not deleted.</p>
+            <p>Guests get {{ limit_anon }} operations a day. To count them, Docist stores a one-way keyed hash of your IP address with a daily count. Your IP address itself is never written to the database. {% if retention_days %}Each day's count is deleted <span data-retention="records">{{ retention_days }} day{{ '' if retention_days == 1 else 's' }}</span> later.{% else %}These daily counts are not deleted: this server has turned that cleanup off.{% endif %}</p>
             <p>To slow down abuse, the server also holds recent IP addresses, and the email addresses typed into the sign-in and password-reset forms, in memory only, never on disk. Each is needed for between {{ rate_window }} seconds and an hour, but can stay in memory until the server restarts.</p>
         </section>
 
@@ -48,7 +48,12 @@
                 <li><strong>Sign-in</strong> uses a signed cookie in your browser that lasts {{ session_days }} days. Changing your password or signing out everywhere ends every other session.</li>
                 <li>Verification links work for {{ verify_hours }} hours and reset links for {{ reset_hours }} hour{{ '' if reset_hours == 1 else 's' }}. Only a hash of each link's code is stored.</li>
             </ul>
-            <p>Account data is kept until the account is deleted. There is no delete button yet: email {% include "_contact.html" %} to have your account, keys and usage removed.</p>
+            {% if retention_days %}
+            <p>Daily counts, revoked API keys, and verification and reset codes that were used or have expired are deleted <span data-retention="records">{{ retention_days }} day{{ '' if retention_days == 1 else 's' }}</span> later, on the server's next cleanup (it runs about hourly while the site has visitors).</p>
+            {% else %}
+            <p>This server has turned off the cleanup of old records: daily counts, revoked API keys, and used or expired verification and reset codes are kept until the account is deleted.</p>
+            {% endif %}
+            <p>Everything else in your account is kept until the account is deleted. There is no delete button yet: email {% include "_contact.html" %} to have your account, keys and usage removed.</p>
         </section>
 
         <section class="account-section" id="email">

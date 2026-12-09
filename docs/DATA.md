@@ -14,9 +14,9 @@ read from the running app's config, so they follow the env vars below.
 |---|---|---|---|
 | Email address, password hash, account dates, plan | database, `users` table | until the operator deletes the row (no delete feature) | none |
 | Session cookie (user id, session epoch, CSRF token, anonymous owner id) | the visitor's browser, signed | 30 days after sign-in; browser session when signed out | none (fixed at 30 days in `app.py`) |
-| API key hash, prefix, label, dates | database, `api_keys` table | until the operator deletes the row; revoking keeps the row | none |
-| Email verify / reset token hashes | database, `email_tokens` table | usable 48 h / 1 h; the rows are never deleted | none (fixed in `models.py`) |
-| Daily usage counts per hashed IP or per user | database, `usage` table | the rows are never deleted | none |
+| API key hash, prefix, label, dates | database, `api_keys` table | active keys: until the operator deletes the row; revoked keys: `DOCIST_DATA_RETENTION_DAYS` after revoking (default 90) | `DOCIST_DATA_RETENTION_DAYS` (revoked keys only) |
+| Email verify / reset token hashes | database, `email_tokens` table | usable 48 h / 1 h; deleted `DOCIST_DATA_RETENTION_DAYS` after use or expiry (default 90) | lifetimes fixed in `models.py`; deletion by `DOCIST_DATA_RETENTION_DAYS` |
+| Daily usage counts per hashed IP or per user | database, `usage` table | `DOCIST_DATA_RETENTION_DAYS` after the day (default 90) | `DOCIST_DATA_RETENTION_DAYS` |
 | Raw client IPs and emails in throttles | worker memory | at least the throttle window; until restart at worst | `DOCIST_RATE_WINDOW` (POST limiter only) |
 | Uploaded files | per-request temp directory | until the request ends | none |
 | Results (with the uploaded file's name in the file name) | `output/` | `DOCIST_OUTPUT_MAX_AGE_MINUTES` (default 1440 = 24 h), then pruned | `DOCIST_OUTPUT_MAX_AGE_MINUTES` |
@@ -39,9 +39,11 @@ salt by default). The plain password is never stored or logged.
 `created_at` (`models.py:65-69`).
 
 **Retention.** There is no account-deletion feature, in the web app or the
-operator CLI (`app.py`, `set-plan` and `verify-user` only). A user row and
-everything tied to it stays until the operator deletes it in the database by
-hand. No env var controls it.
+operator CLI (`app.py`, `set-plan` and `verify-user` only). A user row stays
+until the operator deletes it in the database by hand, and so do its active
+API keys and its live tokens (old usage rows, revoked keys and spent tokens
+are deleted on their own; see "Deleting old rows"). No env var controls how
+long a user row is kept.
 
 ## Sessions
 
@@ -78,7 +80,10 @@ the request that created it (`routes/account.py:102-106`), and is never stored.
 (`models.py:136-138`).
 
 **How long.** Revoking a key sets `revoked_at` (`routes/account.py:111-120`,
-`models.py:141-148`); the row is kept. Rows are never deleted. No env var.
+`models.py:141-148`); the row is kept until `DOCIST_DATA_RETENTION_DAYS`
+(default 90) after that time, then deleted (see "Deleting old rows" below).
+An active key's row is never deleted, however old, until the operator
+deletes it by hand.
 
 ## Email verification and reset tokens
 
@@ -88,8 +93,10 @@ raw token only travels in the emailed link.
 
 **How long.** A verify token works for 48 hours, a reset token for 1 hour
 (`models.py:26-29`); a new reset token voids older unused ones
-(`models.py:211-217`). Used and expired rows are never deleted. The lifetimes
-are constants in code; no env var.
+(`models.py:211-217`, which marks them used). A used row is deleted
+`DOCIST_DATA_RETENTION_DAYS` (default 90) after `used_at`, an unused one that
+long after `expires_at` (see "Deleting old rows" below); a live token is
+never deleted. The lifetimes are constants in code; no env var.
 
 ## Metering by IP: daily usage
 
@@ -101,9 +108,25 @@ hex characters of an HMAC-SHA256 of the client IP, keyed by `SECRET_KEY`
 IPv6 client is grouped by its /64 network (`utils/identity.py:26-37`). For a
 verified account the subject is `u:<user id>` (`utils/metering.py:60`).
 
-**How long.** Rows are never deleted. Nothing prunes the `usage` table; no
-env var. (The daily limits themselves are `DOCIST_LIMIT_ANON`,
+**How long.** A row is deleted once its `day` is more than
+`DOCIST_DATA_RETENTION_DAYS` (default 90) before today, UTC (see "Deleting
+old rows" below). Only today's row is ever read, by the daily limit and the
+usage line on `/account` and in the nav (`utils/metering.py`), so deleting
+older rows changes no limit or page. (The daily limits themselves are `DOCIST_LIMIT_ANON`,
 `DOCIST_LIMIT_FREE` and `DOCIST_LIMIT_PAID`, `app.py:212-214`.)
+
+## Deleting old rows
+
+`utils/retention.py` deletes, in one transaction: `usage` rows older than
+the limit, `email_tokens` rows used or expired more than the limit ago, and
+`api_keys` rows revoked more than the limit ago. It never deletes `users`
+rows, active keys or live tokens. The limit is `DOCIST_DATA_RETENTION_DAYS`
+(default 90; `0` turns it off, and the three tables then keep their rows
+forever). It runs at most once an hour per worker on the next request
+(`RetentionJanitor` in `utils/cleanup.py`, called beside the output and
+staging janitors in `app.py`), so on a quiet server a row can outlive the
+limit until the next request after it. `flask --app app cleanup-data`
+runs it by hand and prints the counts; `--dry-run` only counts.
 
 ## Raw IPs and email addresses in memory (throttles)
 
