@@ -22,11 +22,13 @@ SELF = Path(__file__).resolve().relative_to(ROOT).as_posix()
 # "design" is a pointer into the notes.
 ROUND_NAMES = (
     'accounts',
+    'cloud-prs',
     'launch-hardening',
     'packet-builder',
     'prelaunch-fixes',
     'redesign',
     'showcase-fixes',
+    'walkthrough',
 )
 _ROUNDS = '|'.join(re.escape(name) for name in ROUND_NAMES)
 
