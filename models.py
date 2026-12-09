@@ -1,4 +1,5 @@
-"""Database models: users, API keys, daily usage counters and email tokens.
+"""Database models: users, API keys, daily usage counters, email tokens and
+billing subscriptions.
 
 One ``db = SQLAlchemy()`` instance, bound to the app in app.py. The helpers on
 each model are the interface the auth, account and metering code builds on.
@@ -257,3 +258,25 @@ class EmailToken(db.Model):
             select(cls).where(cls.token_hash == digest)
         ).scalar_one()
         return token.user
+
+
+class BillingSubscription(db.Model):
+    """One user's Polar subscription, as the newest applied webhook left it.
+
+    A table of its own because ``db.create_all`` never alters ``users``. The
+    plan itself still lives in ``User.plan``; this row is what the account
+    page shows (renews on, ends on, ended) and what a webhook compares an
+    incoming event's time against, so an older event delivered late never
+    overwrites a newer one. The user is matched to Polar only by its id,
+    sent to Polar as the external customer id.
+    """
+    __tablename__ = 'billing_subscriptions'
+
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), primary_key=True)
+    polar_subscription_id = db.Column(db.String(64), nullable=True)
+    status = db.Column(db.String(32), nullable=True)
+    current_period_end = db.Column(db.DateTime, nullable=True)
+    cancel_at_period_end = db.Column(db.Boolean, nullable=False, default=False)
+    ends_at = db.Column(db.DateTime, nullable=True)
+    last_event_at = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)

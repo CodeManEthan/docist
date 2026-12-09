@@ -41,7 +41,7 @@ NAMESPACE_PREFIXES = ("http://www.w3.org/",)
 # added.
 GUEST_PAGES = ("/", "/packet", "/convert", "/pages", "/print", "/export",
                "/security", "/api", "/login", "/signup", "/forgot",
-               "/reset/not-a-token", "/privacy", "/terms", "/refunds")
+               "/reset/not-a-token", "/privacy", "/terms", "/refunds", "/pricing")
 
 # An absolute or protocol-relative URL: scheme://host or //host.
 URL_RE = re.compile(r"(?:\b[a-zA-Z][a-zA-Z0-9+.-]*:)?//([A-Za-z0-9.-]+(?::\d+)?)[^\s\"'<>)]*")

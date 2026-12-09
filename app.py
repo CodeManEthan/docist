@@ -63,6 +63,16 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
     DOCIST_LEGAL_EFFECTIVE_DATE    the date the three pages show once
                                    DOCIST_LEGAL_DRAFT is off, printed as
                                    written (unset: a placeholder)
+    DOCIST_POLAR_ACCESS_TOKEN      Polar organization access token; billing
+                                   is on only when it, the product, the
+                                   webhook secret and DOCIST_BASE_URL are set
+                                   (utils/billing.py)
+    DOCIST_POLAR_PRODUCT_ID        the one paid product, monthly
+    DOCIST_POLAR_WEBHOOK_SECRET    signs Polar's deliveries to /billing/webhook
+    DOCIST_POLAR_SERVER            "sandbox" (default) or "production"; any
+                                   other value keeps billing off
+    DOCIST_PRICE_MONTHLY           the price the pages show (default $4);
+                                   display only, keep it equal to the product
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
 read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
@@ -100,7 +110,7 @@ from routes import errors
 from models import User, database_url, db, utcnow
 from pdf_ops import jobs, office
 from pdf_ops.limits import LimitError
-from utils import csrf, identity, metering, uploads
+from utils import billing, csrf, identity, metering, uploads
 from utils.cleanup import OutputJanitor, StagingJanitor
 from utils.ratelimit import RateLimiter
 
@@ -231,6 +241,8 @@ app.config['API_ANONYMOUS'] = _env_flag('DOCIST_API_ANONYMOUS')
 app.config['CONTACT_EMAIL'] = os.environ.get('DOCIST_CONTACT_EMAIL', '').strip()
 app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)
 app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE', '').strip()
+# Polar billing (utils/billing.py): the DOCIST_POLAR_* settings and the price.
+billing.init_app(app)
 
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for

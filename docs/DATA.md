@@ -16,6 +16,8 @@ read from the running app's config, so they follow the env vars below.
 | Session cookie (user id, session epoch, CSRF token, anonymous owner id) | the visitor's browser, signed | 30 days after sign-in; browser session when signed out | none (fixed at 30 days in `app.py`) |
 | API key hash, prefix, label, dates | database, `api_keys` table | until the operator deletes the row; revoking keeps the row | none |
 | Email verify / reset token hashes | database, `email_tokens` table | usable 48 h / 1 h; the rows are never deleted | none (fixed in `models.py`) |
+| Subscription id, status, period end, end date, last event time | database, `billing_subscriptions` table | until the operator deletes the row | none |
+| Account id (as Polar's external customer id); what you type at checkout | Polar, the merchant of record | Polar's own retention | outside Docist |
 | Daily usage counts per hashed IP or per user | database, `usage` table | the rows are never deleted | none |
 | Raw client IPs and emails in throttles | worker memory | at least the throttle window; until restart at worst | `DOCIST_RATE_WINDOW` (POST limiter only) |
 | Uploaded files | per-request temp directory | until the request ends | none |
@@ -201,6 +203,23 @@ Not stored by the server, but written by Docist's pages:
   step and whether it was ended, `docist.walkthrough.step` and
   `docist.walkthrough.ended` (`static/walkthrough.js:13-14`).
 
+## Billing
+
+**The subscription row.** `billing_subscriptions`, one row per user who has
+reached Polar's checkout (`models.py`, `BillingSubscription`): Polar's
+subscription id, its status, the current period's end, whether it ends at
+that period's end, when it ends or ended, and the time of the newest event
+applied. It holds no card details, address or email. No env var controls how
+long a row is kept; it stays until the operator deletes it.
+
+**What Polar receives from Docist.** Checkout and the customer portal send
+Polar the account's id as the external customer id, and nothing else about
+the user (`utils/billing.py`, `create_checkout_url` and `create_portal_url`).
+No email is sent: the email, name, card and billing address a subscriber
+types at checkout go to Polar directly and never pass through Docist. Polar,
+as merchant of record, keeps its customer, order and payment records under
+its own retention.
+
 ## Email sends
 
 **What.** Sign-up and "resend" send a verify email; "forgot password" sends a
@@ -249,5 +268,6 @@ served from `static/fonts/` (`templates/_head.html` preloads one,
 `static/style.css` holds the `@font-face` rules) and SortableJS from
 `static/vendor/` (`templates/packet.html`), so a visitor's browser contacts no
 other host when a page loads; `tests/backend/test_no_third_party_requests.py`
-checks every page. The only outbound call the server
-makes with personal data is the email send above.
+checks every page. The only outbound calls the server
+makes with personal data are the email send above and, with billing on, the
+account id sent to Polar (Billing, above).
