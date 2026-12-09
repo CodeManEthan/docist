@@ -10,7 +10,10 @@ The backend comes from ``DOCIST_EMAIL_BACKEND``:
     resend   one HTTPS POST to the Resend API, no SDK
 
 ``send()`` never raises: every failure is logged and returns False, so a
-broken sender can never fail a signup or a reset request. It ends every email
+broken sender can never fail a signup or a reset request. A failure is logged
+as one line naming the message kind, the backend and the error's type, never
+the recipient's address and never the error's own text, which can echo it
+(SMTP's recipient refusals do). It ends every email
 with one footer line: how to stop all email from Docist (delete the account)
 and the contact address.
 
@@ -26,6 +29,7 @@ import json
 import logging
 import os
 import smtplib
+import urllib.error
 import urllib.request
 from email.message import EmailMessage
 
@@ -41,6 +45,10 @@ DEFAULT_FROM = 'Docist <no-reply@localhost>'
 # Resend's edge refuses urllib's default User-Agent ("error code: 1010"),
 # so every request names the client.
 USER_AGENT = 'docist-mailer/1.0'
+
+
+class _NotSent(Exception):
+    """A backend refused before sending; the message is safe to log."""
 
 
 def backend():
@@ -73,6 +81,7 @@ def _from_address():
 
 
 def _send_console(to, subject, text):
+    # The console backend's whole job is to show the email in the log.
     log.warning('Email (console backend) to %s\nSubject: %s\n\n%s', to, subject, text)
     return True
 
@@ -80,13 +89,11 @@ def _send_console(to, subject, text):
 def _send_smtp(to, subject, text):
     host = os.environ.get('DOCIST_SMTP_HOST', '').strip()
     if not host:
-        log.error('Email not sent: DOCIST_SMTP_HOST is unset')
-        return False
+        raise _NotSent('DOCIST_SMTP_HOST is unset')
     try:
         port = int(os.environ.get('DOCIST_SMTP_PORT') or 587)
     except ValueError:
-        log.error('Email not sent: DOCIST_SMTP_PORT is not a number')
-        return False
+        raise _NotSent('DOCIST_SMTP_PORT is not a number') from None
     tls = (os.environ.get('DOCIST_SMTP_TLS') or 'starttls').strip().lower()
     user = os.environ.get('DOCIST_SMTP_USER', '')
     password = os.environ.get('DOCIST_SMTP_PASSWORD', '')
@@ -113,8 +120,7 @@ def _send_smtp(to, subject, text):
 def _send_resend(to, subject, text):
     api_key = os.environ.get('DOCIST_RESEND_API_KEY', '').strip()
     if not api_key:
-        log.error('Email not sent: DOCIST_RESEND_API_KEY is unset')
-        return False
+        raise _NotSent('DOCIST_RESEND_API_KEY is unset')
     body = json.dumps({
         'from': _from_address(),
         'to': [to],
@@ -132,8 +138,7 @@ def _send_resend(to, subject, text):
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         status = getattr(resp, 'status', 200)
     if not 200 <= status < 300:
-        log.error('Email not sent: Resend answered %s', status)
-        return False
+        raise _NotSent(f'Resend answered {status}')
     return True
 
 
@@ -177,21 +182,37 @@ def with_footer(text):
     return f'{text.rstrip()}\n\n{footer()}'
 
 
-def send(to, subject, text):
+def _error_type(exc):
+    """The error's class name, plus the status for an HTTP error; never its
+    text, which can carry the recipient's address."""
+    name = type(exc).__name__
+    if isinstance(exc, urllib.error.HTTPError):
+        return f'{name} {exc.code}'
+    return name
+
+
+def send(to, subject, text, kind='unnamed'):
     """Send one plain-text email, with the footer every Docist email carries.
-    Never raises; returns True on success."""
+
+    ``kind`` names the message (``verify``, ``reset``, ``goodbye``) in the
+    log line a failure writes; that line never holds ``to``. Never raises;
+    returns True on success.
+    """
     text = with_footer(text)
     name = backend()
     sender = get_sender()
     if sender is None:
-        log.error('Email not sent: unknown DOCIST_EMAIL_BACKEND %r', name)
+        log.error('Email not sent (%s): unknown DOCIST_EMAIL_BACKEND %r', kind, name)
         return False
     if name != 'console' and not _base_url():
-        log.error('Email not sent: DOCIST_BASE_URL must be set to the public origin '
-                  'for the %s backend', name)
+        log.error('Email not sent (%s): DOCIST_BASE_URL must be set to the public '
+                  'origin for the %s backend', kind, name)
         return False
     try:
         return bool(sender(to, subject, text))
-    except Exception:  # noqa: BLE001 -- a sender failure must never escape
-        log.exception('Email to %s failed (%s backend)', to, name)
+    except _NotSent as exc:
+        log.error('Email not sent (%s, %s backend): %s', kind, name, exc)
+        return False
+    except Exception as exc:  # noqa: BLE001 -- a sender failure must never escape
+        log.error('Email not sent (%s, %s backend): %s', kind, name, _error_type(exc))
         return False

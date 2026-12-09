@@ -122,11 +122,16 @@ def owner_tag():
     """16 hex binding a stored result to this user, or to this browser session."""
     user = current_user()
     if user is not None:
-        return _hmac16(f'user:{user.id}')
+        return user_owner_tag(user.id)
     owner = session.get('owner')
     if not owner:
         owner = session['owner'] = secrets.token_hex(16)
     return _hmac16(f'anon:{owner}')
+
+
+def user_owner_tag(user_id):
+    """The owner tag of user ``user_id``'s results (needs an app context only)."""
+    return _hmac16(f'user:{user_id}')
 
 
 def init_app(app):
