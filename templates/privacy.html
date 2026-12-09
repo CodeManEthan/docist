@@ -45,13 +45,14 @@
                 <li><strong>API keys</strong>: only a hash of each key, its first few characters, your label and when it was created, last used and revoked. The full key is shown once and never stored.</li>
                 <li><strong>Sign-in</strong> uses a signed cookie in your browser that lasts {{ session_days }} days. Changing your password or signing out everywhere ends every other session.</li>
                 <li>Verification links work for {{ verify_hours }} hours and reset links for {{ reset_hours }} hour{{ '' if reset_hours == 1 else 's' }}. Only a hash of each link's code is stored.</li>
+                <li>If you subscribe: your subscription's id at Polar, its status and its renewal or end date. Your card and billing details go to Polar, the payment processor, and never reach Docist.</li>
             </ul>
             {% if retention_days %}
             <p>Daily counts, revoked API keys, and verification and reset codes that were used or have expired are deleted <span data-retention="records">{{ retention_days }} day{{ '' if retention_days == 1 else 's' }}</span> later, on the server's next cleanup (it runs about hourly while the site has visitors).</p>
             {% else %}
-            <p>This server has turned off the cleanup of old records: daily counts, revoked API keys, and used or expired verification and reset codes are kept until the account is deleted.</p>
+            <p>This server has turned off the cleanup of old records, so daily counts, revoked API keys, and used or expired verification and reset codes are kept until the account is deleted.</p>
             {% endif %}
-            <p>Everything else in your account is kept until the account is deleted (see <a href="#delete">Deleting your account</a>).</p>
+            <p>Everything else in your account (the account itself, active API keys, links that still work and the subscription record) is kept until you delete the account (see <a href="#delete">Deleting your account</a>). The cleanup never deletes an account.</p>
         </section>
 
         <section class="account-section" id="delete">
@@ -68,7 +69,7 @@
             </ul>
             <p>A little stays, because Docist can't tie it to you or doesn't hold it:</p>
             <ul>
-                <li>Daily counts kept under a hash of your IP address (from before you verified your email, or from using Docist signed out). They carry no account or email.</li>
+                <li>Daily counts kept under a hash of your IP address (from before you verified your email, or from using Docist signed out). They carry no account or email, and {% if retention_days %}are deleted {{ retention_days }} day{{ '' if retention_days == 1 else 's' }} after their day, like every guest count{% else %}are kept, since this server has turned the cleanup off{% endif %}.</li>
                 <li>Your email address in the sign-in throttle's memory, until its window passes or the server restarts.</li>
                 <li>Emails already sent to you, and the server log, under the email provider's and the host's own retention.</li>
                 <li>Your payment and subscription history at Polar, the payment provider, which keeps it under its own terms and the law (for example tax records).</li>
@@ -86,7 +87,7 @@
             {% else %}
             <p>This server doesn't send email yet. Verification and password-reset messages, including your address and the link, are written to the server's log instead.</p>
             {% endif %}
-            <p>Docist sends no newsletters or marketing email.</p>
+            <p>{% if email_backend != 'console' %}The same service sends the one email confirming an account deletion. {% endif %}Docist sends no newsletters or marketing email.</p>
         </section>
 
         <section class="account-section" id="browser">
@@ -97,6 +98,7 @@
         <section class="account-section" id="logs">
             <h2>Logs and third parties</h2>
             <p>Docist has no analytics, ads or tracking. The server writes errors to its log, which can include a file name or the page that failed; the hosting provider keeps that log under its own terms. Fonts and scripts are served by Docist itself, so your browser does not contact any other site when a page loads.</p>
+            <p>If you subscribe, the checkout and the billing pages behind <strong>Manage billing</strong> are Polar's: Polar collects your email and payment details there under its own terms. Docist sends Polar only your account's id, and when you delete your account, the instruction to cancel your subscription.</p>
         </section>
 
         <section class="account-section" id="contact">

@@ -326,3 +326,28 @@ def test_legal_draft_flag_defaults_on(monkeypatch, value, expected):
     import inspect
     assert ("app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)"
             in inspect.getsource(flask_app_module))
+
+
+def test_privacy_is_one_story_about_deletion_and_cleanup(client, monkeypatch):
+    monkeypatch.setitem(flask_app_module.app.config, "DATA_RETENTION_DAYS", 90)
+    body = _body(client, "/privacy")
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body))
+    # Account deletion is on the Account page, not an email request.
+    assert "no delete button" not in text.lower()
+    assert 'href="/account#delete"' in body
+    # The cleanup is stated, and never claims to delete an account.
+    assert "deleted 90 days later" in text
+    assert "The cleanup never deletes an account." in text
+    # What survives a deletion agrees with the cleanup.
+    delete = text[text.index("Deleting your account"):text.index("Email")]
+    assert "are deleted 90 days after their day, like every guest count" in delete
+    # Billing appears where it applies.
+    assert "your subscription's id at Polar" in text
+    assert "Docist sends Polar only your account's id" in text
+
+
+def test_privacy_with_cleanup_off_still_agrees(client, monkeypatch):
+    monkeypatch.setitem(flask_app_module.app.config, "DATA_RETENTION_DAYS", 0)
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", _body(client, "/privacy")))
+    assert "days later" not in text
+    assert "are kept, since this server has turned the cleanup off" in text
