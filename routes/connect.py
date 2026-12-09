@@ -78,15 +78,20 @@ HARNESSES = (
         directory="Claude's Connectors Directory",
         steps=(
             Step('Open Customize, then Connectors. Click "+ Add", then "Add custom '
-                 'connector".'),
+                 'connector". On Team and Enterprise an owner does this once for '
+                 'everyone instead: Organization settings, then Connectors, click Add, '
+                 'then Custom, then Web.'),
             Step('Enter the address below, continue, keep OAuth as the sign-in method, '
                  'and click Add.', '{url}'),
-            Step('Click Connect. A Docist window opens: sign in and click Allow.'),
+            Step('Turn it on. On Free, Pro and Max: in a chat, click +, then '
+                 'Connectors, and switch Docist on. On Team and Enterprise, each '
+                 'member: open Customize, then Connectors, and click Connect on Docist. '
+                 'When a Docist window opens, sign in and click Allow.'),
         ),
         check=DOCS, checked_on='2026-12-09',
-        how=("Followed Claude's help article. A custom connector works on every plan; "
-             "the free plan allows one. On Team and Enterprise an owner adds it for "
-             "the organization and each member clicks Connect."),
+        how=("Followed Claude's help article, for an account of your own and for a "
+             "Team or Enterprise organization. A custom connector works on every plan; "
+             "the free plan allows one."),
         source='https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp'),
     Harness(
         key='chatgpt', name='ChatGPT', kind=APP,

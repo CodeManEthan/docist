@@ -35,7 +35,12 @@ Turn it on only once all of these are done:
    Their servers make the connection, not your computer, so this runs against
    an internet-reachable test copy of Docist with the switch on there and its
    own `DOCIST_BASE_URL`. Delete the test's connected apps and accounts when
-   it ends.
+   it ends. In the Claude test, follow the Claude row on `/connect` word for
+   word and fix the row where Claude shows something else. Its steps come from
+   Claude's help article: on Free, Pro and Max the steps end at Add and the
+   connector is switched on from a chat's + menu, under Connectors; on Team and
+   Enterprise an owner adds it and each member clicks Connect. Test the kind of
+   account you can, and say in the row's `how` which one that was.
 4. You have reviewed the privacy page's Connected apps and Files for your
    assistant paragraphs.
 5. docist.app is live.

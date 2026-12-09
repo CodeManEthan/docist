@@ -132,6 +132,17 @@ def test_every_row_adds_the_connector_by_its_address(connector):
             row['harness'].key
 
 
+
+def test_claude_steps_cover_both_kinds_of_account():
+    # Connect is the Team/Enterprise member's step; an account of one's own
+    # ends at Add and switches the connector on from a chat's + menu.
+    claude = next(h for h in connect.HARNESSES if h.key == 'claude')
+    text = ' '.join(step.text for step in claude.steps)
+    assert 'Organization settings' in text
+    assert 'On Free, Pro and Max: in a chat, click +' in text
+    assert 'each member' in text and 'click Connect' in text
+    assert not any(step.text.startswith('Click Connect') for step in claude.steps)
+
 def test_an_unverified_row_gives_only_the_address():
     url = 'https://docist.example/mcp'
     unverified = [row for row in connect.harness_rows(url)
