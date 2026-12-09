@@ -21,6 +21,7 @@ from flask import Blueprint, current_app, render_template
 
 from models import TOKEN_TTL
 from utils import mailer
+from utils.seo import indexable
 
 bp = Blueprint('legal', __name__)
 
@@ -66,15 +67,18 @@ def _facts():
 
 
 @bp.route('/privacy')
+@indexable
 def privacy():
     return render_template('privacy.html', **_facts())
 
 
 @bp.route('/terms')
+@indexable
 def terms():
     return render_template('terms.html', **_facts())
 
 
 @bp.route('/refunds')
+@indexable
 def refunds():
     return render_template('refunds.html', **_facts())

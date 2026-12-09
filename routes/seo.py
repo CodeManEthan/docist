@@ -26,9 +26,11 @@ def _page_url():
 
 
 # Paths a crawler has no reason to fetch: results, staged files, the JSON and
-# file API, and the account pages.
+# file API, the account pages, billing (checkout, portal and the webhook) and
+# the debug-only landing hero preview.
 _DISALLOW = ('/download', '/api/v1/', '/packet/stage/', '/account',
-             '/login', '/signup', '/forgot', '/reset/', '/verify/')
+             '/login', '/signup', '/forgot', '/reset/', '/verify/',
+             '/billing/', '/landing/')
 
 
 def sitemap_paths():

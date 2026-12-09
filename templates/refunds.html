@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Docist &mdash; Refunds{% if legal_draft %} (draft){% endif %}</title>
+    {% set meta_title = 'Docist — Refunds' ~ (' (draft)' if legal_draft else '') %}
+    {% set meta_description = "How refunds and cancelling work for Docist's paid plan: a full refund on request within the refund window, cancel anytime, and how to ask." %}
+    {% include "_meta.html" %}
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     {% include "_fonts.html" %}
     <link rel="stylesheet" href="/static/style.css">

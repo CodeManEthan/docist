@@ -187,7 +187,7 @@ def test_terms_is_marked_draft_at_the_top(client):
     container = body[body.index('<div class="container">'):]
     first = re.search(r"<(p|h1)\b[^>]*>(.*?)</\1>", container, re.S)
     assert first.group(2) == "Draft, not yet in effect."
-    assert "<title>Docist &mdash; Terms (draft)</title>" in body
+    assert "<title>Docist — Terms (draft)</title>" in body
 
 
 @pytest.mark.parametrize("path", ("/privacy", "/terms"))

@@ -4,12 +4,15 @@
 (routes/seo.py). A view whose rule takes arguments passes ``values``, a
 callable returning one dict of rule arguments per page to list.
 
-:func:`base_url` is the scheme and host of the current request, so the
-sitemap, robots.txt and each page's canonical and Open Graph URLs name the
-address the visitor actually used. The scheme is right behind a proxy when
+:func:`base_url` is ``DOCIST_BASE_URL`` when it is set, so the sitemap,
+robots.txt and every page's canonical and Open Graph URLs name one address
+whichever host a visitor used; unset, it is the scheme and host of the
+current request. The scheme is right behind a proxy when
 ``DOCIST_TRUSTED_PROXIES`` is set (app.py), since ProxyFix then applies
 ``X-Forwarded-Proto``.
 """
+import os
+
 from flask import current_app, request
 
 
@@ -30,8 +33,11 @@ def indexable_values(view):
 
 
 def base_url():
-    """``https://host`` of the current request, with no trailing slash."""
-    return request.host_url.rstrip('/')
+    """The site's public origin, with no trailing slash: ``DOCIST_BASE_URL``
+    when it is set (the same setting email links use, utils/mailer.py), else
+    the scheme and host of the current request."""
+    configured = (os.environ.get('DOCIST_BASE_URL') or '').strip().rstrip('/')
+    return configured or request.host_url.rstrip('/')
 
 
 def canonical_path(path):

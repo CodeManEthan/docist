@@ -6,12 +6,12 @@ Neither changes the plan: only a signed webhook does that
 (routes/billing_webhook.py). The ``checkout_id`` Polar appends to the success
 URL is shown as a "being confirmed" note on /account and is never trusted.
 """
-import os
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request
+from flask import Blueprint, current_app, flash, redirect, render_template
 
 from routes.auth import login_required
 from utils import billing, identity, metering
+from utils.seo import base_url, indexable
 
 bp = Blueprint('billing', __name__)
 
@@ -20,10 +20,7 @@ UNAVAILABLE = "Billing isn't available right now. Please try again in a minute."
 
 def absolute_url(path):
     """``DOCIST_BASE_URL`` + ``path``, else this request's root + ``path``."""
-    base = (os.environ.get('DOCIST_BASE_URL') or '').strip().rstrip('/')
-    if not base:
-        base = request.url_root.rstrip('/')
-    return f'{base}{path}'
+    return f'{base_url()}{path}'
 
 
 def _mb(limit_bytes):
@@ -31,6 +28,7 @@ def _mb(limit_bytes):
 
 
 @bp.route('/pricing')
+@indexable
 def pricing():
     config = current_app.config
     user = identity.current_user()

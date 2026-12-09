@@ -7,11 +7,12 @@ config and the converter and transform registries, never written into the
 template.
 """
 
-from flask import Blueprint, abort, current_app, render_template, request
+from flask import Blueprint, abort, current_app, render_template
 
 import transforms
 from converters import supported_extensions
 from utils import billing
+from utils.seo import base_url
 
 # Extensions that name the same format. Counting formats and conversion
 # pairs folds each alias into the name on the right, so .jpg and .jpeg are
@@ -179,7 +180,7 @@ def facts():
         'staging_max_hours': config['STAGING_MAX_HOURS'],
         'maker': (config.get('MAKER') or '').strip(),
         'contact': (config.get('CONTACT_EMAIL') or '').strip(),
-        'origin': request.host_url.rstrip('/'),
+        'origin': base_url(),
         'hero': hero_media(hero_choice()),
         # The paid card: the price /pricing shows (DOCIST_PRICE_MONTHLY), only
         # while billing is configured; "Coming soon" otherwise.

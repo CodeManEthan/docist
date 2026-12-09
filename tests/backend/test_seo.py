@@ -201,3 +201,67 @@ def test_tool_page_has_description_and_open_graph(client, path):
 def test_canonical_drops_the_query_string(client):
     body = client.get('/?walkthrough=start', base_url=HOST).get_data(as_text=True)
     assert f'<link rel="canonical" href="{HOST}/">' in body
+
+
+# ---- The launch pages: landing, pricing and the legal pages ----
+
+import app as flask_app_module  # noqa: E402
+
+PUBLIC_PAGES = ['/pricing', '/privacy', '/terms', '/refunds']
+PRIVATE_PREFIXES = ['/account', '/billing/', '/login', '/signup', '/landing/']
+
+
+def test_sitemap_lists_the_public_launch_pages(client):
+    paths = {loc[len(HOST):] for loc in _sitemap_locs(client)}
+    for path in PUBLIC_PAGES:
+        assert path in paths, path
+    for prefix in PRIVATE_PREFIXES:
+        assert not any(p.startswith(prefix) for p in paths), prefix
+
+
+def test_landing_switch_decides_what_slash_is(client, monkeypatch):
+    # Off: / is the merge page, listed once; /merge is the same page.
+    monkeypatch.setitem(flask_app_module.app.config, 'LANDING_PAGE', False)
+    paths = [loc[len(HOST):] for loc in _sitemap_locs(client)]
+    assert paths[0] == '/' and '/merge' not in paths
+    merge = client.get('/merge', base_url=HOST).get_data(as_text=True)
+    assert f'<link rel="canonical" href="{HOST}/">' in merge
+    # On: / is the landing page and /merge is listed as the merge page.
+    monkeypatch.setitem(flask_app_module.app.config, 'LANDING_PAGE', True)
+    paths = [loc[len(HOST):] for loc in _sitemap_locs(client)]
+    assert paths[0] == '/' and '/merge' in paths
+    merge = client.get('/merge', base_url=HOST).get_data(as_text=True)
+    assert f'<link rel="canonical" href="{HOST}/merge">' in merge
+
+
+def test_robots_keeps_account_billing_and_webhook_out(client):
+    text = client.get('/robots.txt', base_url=HOST).get_data(as_text=True)
+    for path in ('/account', '/billing/', '/landing/'):
+        assert f'Disallow: {path}\n' in text, path
+    for path in PUBLIC_PAGES:
+        assert f'Disallow: {path}\n' not in text, path
+
+
+@pytest.mark.parametrize('path', PUBLIC_PAGES)
+def test_launch_pages_have_meta_tags(client, path):
+    body = client.get(path, base_url=HOST).get_data(as_text=True)
+    assert _meta(body, 'name', 'description')
+    assert f'<link rel="canonical" href="{HOST}{path}">' in body
+    assert _meta(body, 'property', 'og:url') == HOST + path
+
+
+BASE = 'https://docist.example.org'
+
+
+def test_base_url_setting_names_one_address_everywhere(client, monkeypatch):
+    monkeypatch.setenv('DOCIST_BASE_URL', BASE + '/')
+    monkeypatch.setitem(flask_app_module.app.config, 'LANDING_PAGE', True)
+    for path in ['/', '/merge', '/convert', '/convert/heic-to-jpg', '/api'] + PUBLIC_PAGES:
+        body = client.get(path, base_url=HOST).get_data(as_text=True)
+        canonical = re.search(r'<link rel="canonical" href="([^"]+)">', body).group(1)
+        assert canonical == BASE + path, path
+        assert HOST not in body, path
+    locs = _sitemap_locs(client)
+    assert locs and all(loc.startswith(BASE + '/') for loc in locs)
+    robots = client.get('/robots.txt', base_url=HOST).get_data(as_text=True)
+    assert f'Sitemap: {BASE}/sitemap.xml' in robots

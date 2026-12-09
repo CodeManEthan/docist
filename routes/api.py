@@ -73,7 +73,7 @@ from utils.render_opts import (
     run_in_job,
     take_notes,
 )
-from utils.seo import indexable
+from utils.seo import base_url, indexable
 from utils.uploads import (
     charge_uploads,
     convert_large_ok,
@@ -259,12 +259,13 @@ def _handle_api_error(exc):
 @indexable
 def api_docs():
     """Human-readable documentation for the /api/v1 endpoints. The curl
-    examples use the origin this page was requested at, and the first
+    examples use the site's origin (DOCIST_BASE_URL, else the one this page
+    was requested at), and the first
     paragraph says whether this server also takes keyless calls."""
     config = current_app.config
     return render_template(
         'api.html',
-        api_origin=request.host_url.rstrip('/'),
+        api_origin=base_url(),
         api_anonymous=bool(config.get('API_ANONYMOUS')),
         guest_limit=config['LIMIT_ANON'],
         server_error_message=SERVER_ERROR_MESSAGE,
