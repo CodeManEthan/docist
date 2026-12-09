@@ -19,7 +19,9 @@ text result up to TEXT_INLINE_MAX characters. No file content travels in
 arguments or results as base64.
 """
 import email.message
+import errno
 import importlib.util
+import logging
 import mimetypes
 import os
 import sys
@@ -28,6 +30,9 @@ from pathlib import Path
 import mcp_remote
 from mcp_remote import files as store
 from mcp_remote import inprocess
+from utils import metering
+
+log = logging.getLogger(__name__)
 
 CATALOG_PATH = (Path(__file__).resolve().parent.parent
                 / 'integrations' / 'mcp' / 'src' / 'docist_mcp' / 'catalog.py')
@@ -260,23 +265,58 @@ def _run(user_id, spec, args, protocol_version):
     if refusal is not None:
         return error_result(f'{refusal} The Files page: {upload_url()}')
 
-    with inprocess.post(user_id, spec.endpoint, spec.field, uploads, data) as answer:
-        if answer.status != 200:
-            return error_result(_failure_message(answer))
-        server_name = _disposition_name(answer.headers) or catalog.fallback_name(spec, args)
-        out_name = catalog.output_name(args.get('output_name'), server_name)
+    try:
+        with inprocess.post(user_id, spec.endpoint, spec.field, uploads, data) as answer:
+            if answer.status != 200:
+                return error_result(_failure_message(answer))
+            server_name = _disposition_name(answer.headers) or catalog.fallback_name(spec, args)
+            out_name = catalog.output_name(args.get('output_name'), server_name)
 
-        def write(path):
-            with open(path, 'wb') as out:
-                for chunk in answer.body:
-                    out.write(chunk)
-        try:
-            row = store.add_result(user_id, out_name, write)
-        except store.OwnerGone as exc:
-            return error_result(str(exc))
-        saved = {'id': row.id, 'name': row.name, 'size': int(row.bytes)}
-        headers = answer.headers
+            def write(path):
+                with open(path, 'wb') as out:
+                    for chunk in answer.body:
+                        out.write(chunk)
+            try:
+                row = store.add_result(user_id, out_name, write)
+            except store.OwnerGone as exc:
+                return error_result(str(exc))
+            except OSError as exc:
+                _log_file_error(spec, 'saving the result', exc)
+                if answer.counted:
+                    metering.refund(answer.counted)
+                return error_result(_save_failed(exc))
+            saved = {'id': row.id, 'name': row.name, 'size': int(row.bytes)}
+            headers = answer.headers
+    except OSError as exc:   # opening or reading the caller's files
+        _log_file_error(spec, 'reading the files', exc)
+        return error_result(_read_failed(exc))
     return _result(saved, action, headers, protocol_version)
+
+
+# --------------------------------------------------------------------------
+# A file that fails under a call
+# --------------------------------------------------------------------------
+def _log_file_error(spec, stage, exc):
+    """Log a file error of a call by tool, stage and error code only: no
+    path, file name or account."""
+    code = errno.errorcode.get(exc.errno) or type(exc).__name__
+    log.warning('connector tool %s: %s failed (%s)', spec.name, stage, code)
+
+
+def _read_failed(exc):
+    if isinstance(exc, FileNotFoundError):
+        return ('One of the files is no longer in Docist: it was deleted or expired as the '
+                'call started. Nothing was charged. Call docist_list_files for the files '
+                f'there now, or ask the person to upload it again at {upload_url()}.')
+    return ("Docist could not read the files for this call (a storage error on Docist's "
+            'server). Nothing was charged. Try again later.')
+
+
+def _save_failed(exc):
+    why = ("the server's disk is full" if exc.errno == errno.ENOSPC
+           else "a storage error on Docist's server")
+    return (f'Docist made the result but could not save it ({why}). Nothing was charged. '
+            'Try again later.')
 
 
 # --------------------------------------------------------------------------
@@ -336,9 +376,9 @@ def _inline_text(path, name):
     of UTF-8; else None."""
     if os.path.splitext(name)[1].lower() not in TEXT_EXTENSIONS:
         return None
-    if os.path.getsize(path) > TEXT_INLINE_MAX * 4:
-        return None
     try:
+        if os.path.getsize(path) > TEXT_INLINE_MAX * 4:
+            return None
         with open(path, encoding='utf-8') as handle:
             text = handle.read(TEXT_INLINE_MAX + 1)
     except (OSError, UnicodeDecodeError):

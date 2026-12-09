@@ -1,8 +1,10 @@
 """The connector's tool calls: the in-process /api/v1 call and who it runs
 as, one call per account, /files ids in and results out, and what a call
 costs (mcp_remote/tools.py, mcp_remote/inprocess.py, utils/identity.py)."""
+import errno
 import io
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -334,6 +336,91 @@ def test_a_result_whose_owner_went_is_removed(connector, user, token, pdfs, monk
     result = call(connector, token, 'docist_rotate_pages', {'file_id': source, 'angle': 90})
     assert result['isError'] is True and 'no longer exists' in text_of(result)
     assert sorted(p.name for p in connector.files_dir.iterdir() if p.is_file()) == [source]
+
+
+# --------------------------------------------------------------------------
+# A file that fails under a call
+# --------------------------------------------------------------------------
+def _no_lane_left(connector):
+    lanes = connector.files_dir / inprocess.LANES_DIR
+    return not lanes.exists() or list(lanes.iterdir()) == []
+
+
+def _logged_without_personal_data(caplog, user, *file_ids):
+    lines = [r.getMessage() for r in caplog.records if r.name == 'mcp_remote.tools']
+    assert lines, 'the file error was not logged'
+    for line in lines:
+        assert user.email not in line and str(user.id) not in line.split('(')[0]
+        for file_id in file_ids:
+            assert file_id not in line
+        assert '/' not in line                     # no path
+    return lines
+
+
+@pytest.mark.parametrize('error, says', [
+    (None, 'no longer in Docist'),
+    (PermissionError(errno.EACCES, 'Permission denied'), 'could not read the files'),
+])
+def test_an_upload_gone_or_unreadable_as_the_call_opens_it(connector, user, token, pdfs,
+                                                            metered, monkeypatch, caplog,
+                                                            error, says):
+    source = put(user, pdfs())
+    real = inprocess.build_environ
+
+    def between_bind_and_open(endpoint, field, uploads, data):
+        if error is not None:
+            raise error
+        for path, _name in uploads:
+            os.remove(path)        # the janitor or the person, after the ids were bound
+        return real(endpoint, field, uploads, data)
+    monkeypatch.setattr(inprocess, 'build_environ', between_bind_and_open)
+    caplog.set_level(logging.WARNING, logger='mcp_remote.tools')
+    result = call(connector, token, 'docist_rotate_pages', {'file_id': source, 'angle': 90})
+    assert result['isError'] is True
+    assert says in text_of(result) and 'Nothing was charged' in text_of(result)
+    assert used_today(user) == 0
+    assert _no_lane_left(connector)
+    lines = _logged_without_personal_data(caplog, user, source)
+    assert 'ENOENT' in lines[0] if error is None else 'EACCES' in lines[0]
+    monkeypatch.setattr(inprocess, 'build_environ', real)
+    again = put(user, pdfs('b.pdf', folder='b'))
+    assert call(connector, token, 'docist_rotate_pages',
+                {'file_id': again, 'angle': 90})['isError'] is False   # the lane is free
+
+
+@pytest.mark.parametrize('code, says', [
+    (errno.ENOSPC, "the server's disk is full"),
+    (errno.EIO, "a storage error on Docist's server"),
+])
+def test_a_result_that_cannot_be_written_is_an_error_and_free(connector, user, token, pdfs,
+                                                              metered, monkeypatch, caplog,
+                                                              code, says):
+    source = put(user, pdfs())
+    real = store.add_result
+
+    def failing_disk(user_id, name, write):
+        def write_then_fail(path):
+            write(path)
+            raise OSError(code, os.strerror(code), path)
+        return real(user_id, name, write_then_fail)
+    monkeypatch.setattr(store, 'add_result', failing_disk)
+    caplog.set_level(logging.WARNING, logger='mcp_remote.tools')
+    result = call(connector, token, 'docist_rotate_pages', {'file_id': source, 'angle': 90})
+    assert result['isError'] is True, result
+    assert says in text_of(result) and 'Nothing was charged' in text_of(result)
+    assert used_today(user) == 0                    # the API counted it; the call gave it back
+    assert file_rows(user) == [('doc.pdf', 'upload')]
+    assert sorted(p.name for p in connector.files_dir.iterdir() if p.is_file()) == [source]
+    assert _no_lane_left(connector)
+    lines = _logged_without_personal_data(caplog, user, source)
+    assert errno.errorcode[code] in lines[0]
+    monkeypatch.setattr(store, 'add_result', real)
+    done = call(connector, token, 'docist_rotate_pages', {'file_id': source, 'angle': 90})
+    assert done['isError'] is False and used_today(user) == 1
+
+
+def test_a_result_gone_before_its_text_is_read_still_answers(tmp_path):
+    assert tools._inline_text(str(tmp_path / 'gone.txt'), 'gone.txt') is None
 
 
 # --------------------------------------------------------------------------

@@ -38,6 +38,7 @@ from werkzeug.test import EnvironBuilder, run_wsgi_app
 import mcp_remote
 from models import db
 from utils.identity import INTERNAL_CALL_KEY, internal_call
+from utils.metering import COUNTED_KEY
 
 LANES_DIR = '.lanes'
 
@@ -102,10 +103,13 @@ def account_lane(user_id):
 # --------------------------------------------------------------------------
 class Answer:
     """The inner request's answer: ``status`` (int), ``headers`` and
-    ``body``, an iterable of bytes, read before the ``post`` block ends."""
+    ``body``, an iterable of bytes, read before the ``post`` block ends;
+    ``counted`` is the ``(subject, day)`` metering counted it under, or None
+    when it counted nothing."""
 
-    def __init__(self, status, headers, body):
+    def __init__(self, status, headers, body, counted=None):
         self.status, self.headers, self.body = status, headers, body
+        self.counted = counted
 
     def json(self):
         try:
@@ -159,17 +163,19 @@ def post(user_id, endpoint, field, uploads, data):
     app = current_app._get_current_object()
     environ, handles = build_environ(endpoint, field, uploads, data)
     body = None
+    counted = []
     try:
         db.session.commit()
         with internal_call(user_id) as marker:
             environ[INTERNAL_CALL_KEY] = marker
+            environ[COUNTED_KEY] = counted
             # A fresh app context: Flask reuses the current one for a request
             # of the same app, and the inner request must not share ``g`` or
             # the database session with the outer one.
             with app.app_context():
                 body, status, headers = run_wsgi_app(
                     functools.partial(Flask.wsgi_app, app), environ)
-        yield Answer(int(str(status).split()[0]), headers, body)
+        yield Answer(int(str(status).split()[0]), headers, body, counted[0] if counted else None)
     finally:
         if body is not None:
             getattr(body, 'close', lambda: None)()

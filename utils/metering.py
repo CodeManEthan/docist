@@ -27,6 +27,12 @@ from utils.identity import anon_subject, current_user
 
 log = logging.getLogger(__name__)
 
+# A caller that builds a request's WSGI environ itself (the connector's
+# in-process call) may put a list under this key; ``record`` appends the
+# ``(subject, day)`` it counted, so the caller can take the operation back
+# with ``refund``.
+COUNTED_KEY = 'docist.metered'
+
 METERED_BLUEPRINTS = {'merge', 'convert', 'pages', 'print', 'export', 'security', 'api',
                       'packet_build'}
 
@@ -129,9 +135,13 @@ def record(response):
     subject, limit, used = meter
     if response.status_code < 400:
         try:
-            Usage.increment(subject, today())
+            day = today()
+            Usage.increment(subject, day)
             db.session.commit()
             used += 1
+            counted = request.environ.get(COUNTED_KEY)
+            if isinstance(counted, list):
+                counted.append((subject, day))
         except SQLAlchemyError:
             # The operation already ran; losing one count beats failing it.
             db.session.rollback()
@@ -141,6 +151,19 @@ def record(response):
         str(max(0, limit - used)) if limit else 'unlimited'
     )
     return response
+
+
+def refund(counted):
+    """Take back one operation ``record`` counted: ``counted`` is the
+    ``(subject, day)`` it left under COUNTED_KEY. For an operation whose
+    result could not be handed over."""
+    subject, day = counted
+    try:
+        Usage.decrement(subject, day)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        log.exception('usage refund failed')
 
 
 def init_app(app):

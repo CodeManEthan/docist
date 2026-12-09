@@ -114,12 +114,14 @@ token is never deleted. The lifetimes are constants in code; no env var.
 ## Metering by IP: daily usage
 
 **What.** One `usage` row per subject per UTC day with a count of successful
-operations (`models.py:151-157`, written by `utils/metering.py:124-140`).
+operations (`models.py:151-157`, written by `utils/metering.py:130-153`; a
+connector tool call whose result could not be saved takes its operation back,
+`utils/metering.py:156-166`).
 For a guest or an unverified account the subject is `ip:` plus the first 16
 hex characters of an HMAC-SHA256 of the client IP, keyed by `SECRET_KEY`
 (`utils/identity.py:40-49`); the raw IP is never written to the database. An
 IPv6 client is grouped by its /64 network (`utils/identity.py:26-37`). For a
-verified account the subject is `u:<user id>` (`utils/metering.py:60`).
+verified account the subject is `u:<user id>` (`utils/metering.py:66`).
 
 **How long.** A row is deleted once its `day` is more than
 `DOCIST_DATA_RETENTION_DAYS` (default 90) before today, UTC (see
@@ -455,7 +457,12 @@ What can reach the log:
 - A failed Packet Builder conversion: the upload's file name
   (`utils/staging.py:808-809`).
 - A failed usage count: the metering subject, i.e. `u:<user id>` or a hashed
-  IP (`utils/metering.py:138`).
+  IP (`utils/metering.py:148`). A failed take-back of a connector call's
+  operation logs the database error (`utils/metering.py:166`).
+- A connector tool call whose files failed on disk (an upload gone or
+  unreadable, a result that could not be written): the tool's name, the
+  stage and the error code, never a path, file name or account
+  (`mcp_remote/tools.py`, `_log_file_error`).
 - A failed Polar call (billing): for a checkout or a Manage billing
   session, the account's user id; for a revoke, the Polar subscription id;
   in each case only the error's type and HTTP status, never Polar's error
