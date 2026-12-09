@@ -44,7 +44,7 @@ def test_flag_defaults_off():
 
 def test_flag_off_root_is_the_merge_page(client):
     body = _body(client, '/')
-    assert '<title>Docist &mdash; Merge &amp; Convert</title>' in body
+    assert '<title>Docist — Merge &amp; Convert</title>' in body
     assert 'id="sampleBtn"' in body and '/static/app.js' in body
     assert 'landing.css' not in body
     nav = NAV_RE.search(body).group(1)

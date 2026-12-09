@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 
 from flask import Blueprint, Response, current_app, url_for
 
-from utils.seo import base_url, indexable_values, page_url
+from utils.seo import base_url, canonical_path, indexable_values, page_url
 
 bp = Blueprint('seo', __name__)
 
@@ -42,8 +42,12 @@ def sitemap_paths():
         if values is None:
             continue
         for kwargs in values:
-            if set(kwargs) == set(rule.arguments):
-                paths.add(url_for(rule.endpoint, **kwargs))
+            if set(kwargs) != set(rule.arguments):
+                continue
+            # A view on two rules (merge.index at / and /merge) lists each
+            # rule's own path; url_for would name the same one twice.
+            path = rule.rule if not rule.arguments else url_for(rule.endpoint, **kwargs)
+            paths.add(canonical_path(path))
     return sorted(paths, key=lambda p: (p != '/', p))
 
 

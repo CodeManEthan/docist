@@ -10,7 +10,7 @@ address the visitor actually used. The scheme is right behind a proxy when
 ``DOCIST_TRUSTED_PROXIES`` is set (app.py), since ProxyFix then applies
 ``X-Forwarded-Proto``.
 """
-from flask import request
+from flask import current_app, request
 
 
 def indexable(view=None, *, values=None):
@@ -34,6 +34,14 @@ def base_url():
     return request.host_url.rstrip('/')
 
 
+def canonical_path(path):
+    """The address a page is listed under. With the landing page off, / and
+    /merge serve the same merge page, and / is its address."""
+    if path == '/merge' and not current_app.config.get('LANDING_PAGE'):
+        return '/'
+    return path
+
+
 def page_url():
     """The current page's URL without its query string."""
-    return base_url() + request.path
+    return base_url() + canonical_path(request.path)
