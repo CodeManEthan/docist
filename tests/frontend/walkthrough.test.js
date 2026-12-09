@@ -307,3 +307,50 @@ test('footLift: clears the Build bar wherever it sits in the window', () => {
     assert.equal(W.footLift(bar(430, 70), 500), 0);
     assert.equal(W.footLift(bar(431, 70), 501), 70);
 });
+
+// ---- The merge page's address: / unless the landing page has it ----
+
+test('pageKey: the merge page is step path / wherever it is served', () => {
+    // Landing page off: / and /merge are both the merge page.
+    assert.equal(W.pageKey('/', '/'), '/');
+    assert.equal(W.pageKey('/merge', '/'), '/');
+    assert.equal(W.pageKey('/packet', '/'), '/packet');
+    // Landing page on: /merge is the merge page and / has no steps.
+    assert.equal(W.pageKey('/merge', '/merge'), '/');
+    assert.equal(W.pageKey('/', '/merge'), '');
+    assert.equal(W.pageKey('/api', '/merge'), '/api');
+    assert.equal(W.pageKey('/merge', undefined), '/');
+    assert.deepEqual(W.STEPS.filter((s) => s.path === W.pageKey('/', '/merge')), []);
+});
+
+test('stepUrl: the merge steps go to the merge page, the rest stay put', () => {
+    assert.equal(W.stepUrl(3), '/?walkthrough=3');
+    assert.equal(W.stepUrl(3, '/'), '/?walkthrough=3');
+    assert.equal(W.stepUrl(1, '/merge'), '/merge?walkthrough=1');
+    assert.equal(W.stepUrl(4, '/merge'), '/packet?walkthrough=4');
+    assert.equal(W.stepUrl(9, '/merge'), '/api?walkthrough=9');
+    assert.equal(W.stepUrl(0, '/merge'), null);
+});
+
+test('the walkthrough offers itself on /merge under both settings', () => {
+    for (const home of ['/', '/merge']) {
+        const ctx = {
+            path: W.pageKey('/merge', home), param: null, dismissed: false, ended: false,
+            step: null, storageOk: true, automated: false, allowAutomated: false,
+        };
+        assert.equal(W.shouldAutoOpen(ctx), true, home);
+        assert.equal(W.shouldAutoOpen({ ...ctx, dismissed: true }), false, home);
+        assert.equal(W.parseStartParam('start', W.pageKey('/merge', home)), 1, home);
+    }
+});
+
+test('the landing page never auto-opens or starts the walkthrough', () => {
+    const ctx = {
+        path: W.pageKey('/', '/merge'), param: null, dismissed: false, ended: false,
+        step: null, storageOk: true, automated: false, allowAutomated: false,
+    };
+    assert.equal(W.shouldAutoOpen(ctx), false);
+    assert.equal(W.parseStartParam('start', W.pageKey('/', '/merge')), null);
+    assert.equal(W.parseStartParam('3', W.pageKey('/', '/merge')), null);
+    assert.equal(W.stepForPage('3', W.pageKey('/', '/merge')), null);
+});

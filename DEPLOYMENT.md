@@ -78,9 +78,10 @@ Settings added for the launch are in [Launch settings](#launch-settings) below.
 
 Every setting added for the launch, in one place; `app.py`'s docstring lists
 the same ones. Each is read once at start: change it and restart. The
-defaults keep the site as it is, the legal pages marked as drafts and billing
-off, with one exception: the cleanup of old records is on at 90 days, so the
-first deploy that has it deletes rows past that age within the hour.
+defaults keep the site as it is, the legal pages marked as drafts, billing
+off and the landing page off, with one exception: the cleanup of old records
+is on at 90 days, so the first deploy that has it deletes rows past that age
+within the hour.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -93,6 +94,8 @@ first deploy that has it deletes rows past that age within the hour.
 | `DOCIST_POLAR_SERVER` | `sandbox` | `sandbox` (`https://sandbox-api.polar.sh`, test cards) or `production` (`https://api.polar.sh`, real payments). Any other value keeps billing off and logs a warning. The sandbox runs only on a test copy, never on the public site: with it on, a test card buys a paid plan, and startup logs a warning saying so. |
 | `DOCIST_PRICE_MONTHLY` | `$4` | The price `/pricing` shows while billing is on. Display only: Polar charges what the product says, so keep the two equal. While billing is off no price is shown. |
 | `DOCIST_DATA_RETENTION_DAYS` | `90` | Daily usage rows, used or expired email tokens, and API keys revoked more than this many days ago are deleted, at most once an hour per worker on the back of incoming requests (see [Old rows](#old-rows)). `0` turns the cleanup off and keeps them forever. Active keys, live tokens and user rows are never touched. `/privacy` states the number, or says the cleanup is off. A negative or non-numeric value logs a warning and falls back to `90`. |
+| `DOCIST_LANDING` | off | `1` serves the landing page at `/`, and Merge & Convert moves to `/merge`. Off, `/` is Merge & Convert as before, `/merge` serves the same page with `/` as its canonical address, and only `/` is in the sitemap; on, both are. The nav's Merge link, the footer's Walkthrough link and the walkthrough follow the merge page. |
+| `DOCIST_MAKER` | *(unset)* | The name in the landing page's "Docist is made by …" clause. Unset, the clause is left out. |
 
 The refund window is not a setting: it is 14 days, a constant in
 `routes/legal.py`, so the published refund rule changes only with the code.
@@ -216,6 +219,11 @@ still charges revokes it (below).
 | `DOCIST_BASE_URL` | the public `https://…` origin |
 | `DOCIST_EMAIL_BACKEND` and its settings | see below |
 | `DOCIST_PASSWORD`, `DOCIST_PUBLIC_DEMO` | removed (left over from the old password gate) |
+
+The service runs in Railway's US West region (`sfo`, the service's region
+setting). The landing page says "Files are processed on servers in the US",
+which is true only while the service runs in a US region: moving it out of
+the US means changing that line first.
 
 `/healthz` reports the deployed commit from `RAILWAY_GIT_COMMIT_SHA`, which
 Railway sets on deploys from GitHub; set `DOCIST_COMMIT` only for a deploy

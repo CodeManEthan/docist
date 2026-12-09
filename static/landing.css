@@ -1,0 +1,540 @@
+/* The landing page (templates/landing.html). Loaded after style.css and
+ * built from its tokens: the same ground, glass panels, stamp-red button
+ * and Inter type as the tool pages, laid out wider. */
+
+/* ---- Nav: section links, the account corner, then Make a packet ---- */
+body.landing .tool-nav a.nav-brand {
+    padding: 6px 18px 6px 0;
+    border-radius: 0;
+    border: 0;
+    border-right: 1px solid var(--line);
+    color: var(--ink);
+    font-size: 1.02em;
+    text-decoration: none;
+}
+
+body.landing .tool-nav a.nav-brand:hover {
+    background: transparent;
+}
+
+body.landing .tool-nav a {
+    text-decoration: none;
+}
+
+body.landing .tool-nav a.nav-cta {
+    margin-left: 6px;
+    color: #fff;
+    font-weight: 600;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: linear-gradient(135deg, var(--accent-2) 0%, var(--accent) 45%, #d93a7a 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 18px -8px rgba(255, 90, 71, 0.7);
+}
+
+body.landing .tool-nav a.nav-cta:hover {
+    color: #fff;
+    filter: brightness(1.08);
+}
+
+/* ---- Page frame ---- */
+.landing-main {
+    width: 100%;
+    max-width: 1120px;
+    margin-top: 56px;
+}
+
+.landing-flash {
+    margin-bottom: 8px;
+}
+
+.landing-main a {
+    text-decoration: none;
+}
+
+.landing-main a:hover {
+    text-decoration: underline;
+}
+
+.landing h1 {
+    font-size: 3em;
+    line-height: 1.05;
+    letter-spacing: -0.04em;
+    margin-bottom: 18px;
+}
+
+.landing h2 {
+    color: var(--ink);
+    font-size: 1.75em;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+}
+
+.landing h3 {
+    color: var(--ink);
+    font-size: 1.05em;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin-bottom: 8px;
+}
+
+.landing-sub {
+    color: var(--muted);
+    margin: 6px 0 22px;
+    line-height: 1.5;
+}
+
+/* ---- Hero ---- */
+.landing-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 48px;
+    align-items: center;
+    padding: 12px 0 40px;
+}
+
+.landing-lede {
+    color: var(--ink-soft);
+    font-size: 1.1em;
+    line-height: 1.6;
+    margin-bottom: 26px;
+}
+
+.landing-cta {
+    display: inline-block;
+    padding: 15px 30px;
+    font-size: 1.05em;
+}
+
+.landing-main a.landing-cta:hover {
+    text-decoration: none;
+}
+
+.landing-note {
+    margin-top: 12px;
+    color: var(--faint);
+    font-size: 0.92em;
+}
+
+/* The before-and-after: four files, an arrow, one packet. */
+.landing-visual {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 16px;
+    align-items: center;
+    padding: 26px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015) 40%),
+        rgba(14, 14, 19, 0.72);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.07),
+        0 40px 100px -30px rgba(0, 0, 0, 0.8),
+        0 0 120px -40px rgba(255, 90, 71, 0.18);
+}
+
+.lv-files {
+    list-style: none;
+    display: grid;
+    gap: 8px;
+}
+
+.lv-files li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink-soft);
+    font-size: 0.8em;
+    overflow-wrap: anywhere;
+}
+
+.lv-ext {
+    flex: none;
+    font-family: var(--mono);
+    font-size: 0.78em;
+    font-weight: 500;
+    padding: 2px 5px;
+    border-radius: 5px;
+    color: #fff;
+}
+
+.lv-docx { background: #3b6fd8; }
+.lv-pdf  { background: #d84a3b; }
+.lv-img  { background: #8a5bd6; }
+.lv-xlsx { background: #2e9a5a; }
+
+.lv-arrow {
+    color: var(--accent);
+    font-size: 1.6em;
+}
+
+.lv-packet {
+    padding: 16px;
+    border-radius: 12px;
+    background: #f7f7f9;
+    color: #2a2a33;
+    box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.8);
+}
+
+.lv-packet-name {
+    font-weight: 700;
+    color: #111;
+    overflow-wrap: anywhere;
+}
+
+.lv-packet-meta {
+    font-size: 0.78em;
+    color: #6a6a78;
+    margin-bottom: 12px;
+}
+
+.lv-contents-title {
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #6a6a78;
+    margin-bottom: 6px;
+}
+
+.lv-contents {
+    padding-left: 18px;
+    font-size: 0.82em;
+    line-height: 1.7;
+}
+
+/* ---- Sections and cards ---- */
+.landing-section {
+    padding: 44px 0 8px;
+    border-top: 1px solid var(--line);
+    margin-top: 28px;
+}
+
+.landing-grid {
+    display: grid;
+    gap: 16px;
+}
+
+.landing-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.landing-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.landing-card {
+    padding: 20px;
+    border-radius: 16px;
+    border: 1px solid var(--line);
+    background: var(--tint);
+    line-height: 1.55;
+    font-size: 0.95em;
+}
+
+.landing-steps {
+    list-style: none;
+    counter-reset: step;
+}
+
+.landing-steps > li {
+    counter-increment: step;
+}
+
+.landing-steps > li::before {
+    content: counter(step);
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    margin-bottom: 10px;
+    border-radius: 50%;
+    background: var(--accent-wash);
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 0.85em;
+}
+
+.landing-kicker {
+    color: var(--accent-2);
+    font-size: 0.78em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+}
+
+.landing-files {
+    font-family: var(--mono);
+    font-size: 0.8em;
+    color: var(--muted);
+    margin-bottom: 8px;
+}
+
+.landing-main a.landing-link-card {
+    display: block;
+    color: var(--ink-soft);
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.landing-main a.landing-link-card:hover {
+    text-decoration: none;
+    border-color: rgba(255, 90, 71, 0.55);
+    background: var(--tint-strong);
+}
+
+.landing-btn-quiet {
+    display: inline-block;
+    margin-top: 18px;
+    padding: 9px 18px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.landing-main a.landing-btn-quiet {
+    color: var(--ink);
+}
+
+.landing-main a.landing-btn-quiet:hover {
+    text-decoration: none;
+    background: var(--tint-strong);
+}
+
+/* ---- Convert tiles ---- */
+.landing-tiles {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.landing-tiles li {
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink);
+    font-weight: 500;
+    font-size: 0.92em;
+    text-align: center;
+}
+
+/* ---- Developers ---- */
+.landing-dev {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+}
+
+.landing-dev p {
+    line-height: 1.6;
+    margin-bottom: 12px;
+}
+
+.landing-dev code,
+.landing-curl {
+    font-family: var(--mono);
+}
+
+.landing-endpoints {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 16px;
+    margin-top: 16px;
+    font-size: 0.8em;
+}
+
+.landing-endpoints li {
+    overflow-wrap: anywhere;
+    color: var(--ink-soft);
+}
+
+.landing-endpoints .verb {
+    display: inline-block;
+    min-width: 3.4em;
+    color: var(--accent-2);
+    font-weight: 600;
+    font-size: 0.85em;
+}
+
+.landing-curl {
+    margin: 0;
+    padding: 18px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink);
+    font-size: 0.82em;
+    line-height: 1.6;
+    overflow-x: auto;
+    max-width: 100%;
+}
+
+/* ---- Pricing ---- */
+.landing-plan ul {
+    list-style: none;
+    display: grid;
+    gap: 6px;
+}
+
+.landing-plan li::before {
+    content: "✓ ";
+    color: var(--accent);
+}
+
+.landing-price {
+    color: var(--ink);
+    font-size: 2em;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin-bottom: 12px;
+}
+
+.landing-price .landing-per {
+    font-size: 0.45em;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--ink-soft);
+}
+
+.landing-price.landing-soon {
+    font-size: 1.3em;
+    color: var(--accent-2);
+    padding: 8px 0 6px;
+}
+
+.landing-footnote {
+    margin-top: 16px;
+    color: var(--faint);
+    font-size: 0.88em;
+}
+
+/* ---- Your files, questions ---- */
+.landing-facts {
+    display: grid;
+    gap: 10px;
+    padding-left: 20px;
+    line-height: 1.55;
+    max-width: 780px;
+}
+
+.landing-contact {
+    line-height: 1.6;
+    max-width: 780px;
+}
+
+.landing-footer {
+    line-height: 1.8;
+}
+
+/* ---- Narrower screens ---- */
+@media (max-width: 960px) {
+    .landing-hero {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 32px;
+    }
+
+    .landing-grid-4,
+    .landing-tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .landing-grid-3,
+    .landing-dev {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 720px) {
+    .landing-main {
+        margin-top: 28px;
+    }
+
+    .landing h1 {
+        font-size: 2.1em;
+    }
+
+    .landing h2 {
+        font-size: 1.45em;
+    }
+
+    /* The section links live further down the page; the nav keeps the
+       brand, the account corner and Make a packet. */
+    body.landing .tool-nav a[href^="#"],
+    body.landing .tool-nav .nav-usage {
+        display: none;
+    }
+
+    body.landing .tool-nav a.nav-brand {
+        margin-right: auto;
+    }
+
+    .landing-visual {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 18px;
+    }
+
+    .lv-arrow {
+        justify-self: center;
+        transform: rotate(90deg);
+    }
+
+    .landing-section {
+        padding-top: 32px;
+    }
+}
+
+@media (max-width: 520px) {
+    .landing-grid-4,
+    .landing-tiles,
+    .landing-endpoints {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .landing-tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .landing-cta {
+        display: block;
+        text-align: center;
+    }
+}
+
+/* Phone and tablet: style.css lays the tool nav out as a top row and a row
+   of tool links. The landing nav has no tool links, so it is one row:
+   the brand, the account corner, then Make a packet. */
+@media (max-width: 800px) {
+    body.landing .tool-nav[data-signed-in] > a.nav-brand {
+        order: 0;
+        font-size: 1em;
+        padding: 6px 0;
+        background: transparent;
+        border-color: transparent;
+    }
+
+    body.landing .tool-nav[data-signed-in]::after {
+        content: none;
+    }
+
+    body.landing .tool-nav[data-signed-in] > a[href^="#"] {
+        display: none;
+    }
+
+    body.landing .tool-nav[data-signed-in] > a.nav-cta {
+        order: 5;
+        font-size: 0.82em;
+        padding: 6px 12px;
+        color: #fff;
+        border-color: rgba(255, 255, 255, 0.12);
+        background: linear-gradient(135deg, var(--accent-2) 0%, var(--accent) 45%, #d93a7a 100%);
+    }
+
+    body.landing .tool-nav[data-signed-in] .nav-usage {
+        display: none;
+    }
+}

@@ -45,8 +45,13 @@ GUEST_PAGES = ("/", "/packet", "/convert", "/pages", "/print", "/export",
 
 # Pages a template already in GUEST_PAGES also renders, with more in them: a
 # common-conversion page is convert.html with its own words, meta tags and
-# preset. They are rendered and checked too, but add no template to the count.
-SHARED_TEMPLATE_PAGES = ("/convert/heic-to-jpg",)
+# preset, and /merge is the merge page again. They are rendered and checked
+# too, but add no template to the count.
+SHARED_TEMPLATE_PAGES = ("/convert/heic-to-jpg", "/merge")
+
+# The landing page, rendered at / with DOCIST_LANDING on and a maker and
+# contact address set, and kept under this key.
+LANDING_KEY = "/ (landing page)"
 
 # An absolute or protocol-relative URL: scheme://host or //host.
 URL_RE = re.compile(r"(?:\b[a-zA-Z][a-zA-Z0-9+.-]*:)?//([A-Za-z0-9.-]+(?::\d+)?)[^\s\"'<>)]*")
@@ -121,6 +126,15 @@ def _rendered_pages(client, sign_in):
         response = client.get(path)
         assert response.status_code < 500, path
         pages[path] = response.get_data(as_text=True)
+    config = flask_app_module.app.config
+    saved = {key: config.get(key) for key in ("LANDING_PAGE", "MAKER", "CONTACT_EMAIL")}
+    config.update(LANDING_PAGE=True, MAKER="Sam Example", CONTACT_EMAIL="help@example.org")
+    try:
+        response = client.get("/")
+        assert response.status_code == 200
+        pages[LANDING_KEY] = response.get_data(as_text=True)
+    finally:
+        config.update(saved)
     reset_token, verify_token = sign_in()
     for path in ("/account", f"/reset/{reset_token}", f"/verify/{verify_token}"):
         response = client.get(path)
@@ -140,6 +154,7 @@ def test_every_page_template_renders(client, sign_in):
     pages = _rendered_pages(client, sign_in)
     assert len(pages) == len(_page_templates()) + len(SHARED_TEMPLATE_PAGES)
     assert all(pages[path].count("<title>") == 1 for path in SHARED_TEMPLATE_PAGES)
+    assert 'href="/static/landing.css"' in pages[LANDING_KEY]
     resets = [html for path, html in pages.items() if path.startswith("/reset/")]
     assert sum("Choose a new password</h1>" in html for html in resets) == 1
     assert "Link expired</h1>" in pages["/reset/not-a-token"]

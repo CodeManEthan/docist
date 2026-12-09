@@ -8,6 +8,12 @@ its own ``<title>``; tests/backend/test_seo.py checks the two agree. The
 common-conversion pages (utils/convert_pages.py) are one entry whose slugs
 come from :func:`pair_slugs`.
 
+The merge page's endpoint serves two paths (routes/merge.py). While the
+landing page is off, / and /merge are the same merge page: / is listed and is
+the canonical address of both. While it is on, / is the landing page, with
+the title and description in ``LANDING``, and /merge the merge page, and the
+sitemap lists both.
+
 ``NOT_PAGES`` names every other GET endpoint and why it stays out. A GET
 route in neither fails test_seo.py, so a new page is listed or excluded on
 purpose.
@@ -26,6 +32,16 @@ from utils.convert_pages import pair_page, pair_pages
 
 # The common-conversion pages: one endpoint, a page per slug.
 PAIR_ENDPOINT = 'convert.convert_pair'
+# The merge page, at / and /merge; the landing page at / when it is on.
+MERGE_ENDPOINT = 'merge.index'
+MERGE_PATH = '/merge'
+
+# The landing page's title and description (templates/landing.html).
+LANDING = (
+    'Docist: turn a pile of files into one PDF packet',
+    'Drop in Word docs, PDFs, phone photos and spreadsheets. Docist turns '
+    'each one into PDF pages, puts them in your order, numbers the pages and '
+    'hands back one file. No account needed.')
 
 # endpoint -> (title, description). Titles match the templates' <title>s.
 # The pair pages' come from utils/convert_pages.py.
@@ -132,6 +148,25 @@ def _legal_published():
     return legal_pages_published()
 
 
+def _landing_on():
+    from routes.landing import enabled
+    return enabled()
+
+
+def merge_paths():
+    """The paths the sitemap lists for the merge endpoint: / always, and
+    /merge too while the landing page has /."""
+    return ['/', MERGE_PATH] if _landing_on() else ['/']
+
+
+def canonical_path(path):
+    """The address a page at ``path`` is listed under: /merge is the merge
+    page's address only while the landing page has /; otherwise it is /."""
+    if path == MERGE_PATH and not _landing_on():
+        return '/'
+    return path
+
+
 def listed(endpoint):
     """True when the sitemap may list ``endpoint`` now: /pricing only while
     billing is on, the legal pages only once published."""
@@ -151,6 +186,8 @@ def sitemap_paths():
             continue
         if endpoint == PAIR_ENDPOINT:
             paths += [url_for(endpoint, slug=slug) for slug in pair_slugs()]
+        elif endpoint == MERGE_ENDPOINT:
+            paths += merge_paths()
         else:
             paths.append(url_for(endpoint))
     return paths
@@ -165,13 +202,16 @@ def site_origin():
 
 def page_meta():
     """The current page's title, description and URL for its meta tags, or
-    None for a page not in ``PAGES``. The URL has no query string."""
+    None for a page not in ``PAGES``. The URL has no query string, and is
+    the page's canonical address (:func:`canonical_path`)."""
     endpoint = request.endpoint
     if endpoint == PAIR_ENDPOINT:
         page = pair_page((request.view_args or {}).get('slug'))
         if page is None:
             return None
         title, description = page['title'] + ' — Docist', page['description']
+    elif endpoint == MERGE_ENDPOINT and request.path == '/' and _landing_on():
+        title, description = LANDING
     else:
         entry = PAGES.get(endpoint)
         if entry is None:
@@ -180,4 +220,4 @@ def page_meta():
         if endpoint in LEGAL_ENDPOINTS and not _legal_published():
             title += ' (draft)'
     return {'title': title, 'description': description,
-            'url': site_origin() + request.path}
+            'url': site_origin() + canonical_path(request.path)}

@@ -213,6 +213,16 @@ class TestDelete:
         assert len(outbox) == 1 and to == 'gone@x.io' and 'deleted' in subject
         assert 'has been deleted' in body and 'subscription' not in body
 
+    def test_confirmation_shows_on_the_landing_page_when_it_is_on(
+            self, billing_on, fake_polar, victim, outbox, monkeypatch):
+        monkeypatch.setitem(app.config, 'LANDING_PAGE', True)
+        populate(billing_on, victim, 'a')
+        response = _delete(billing_on)
+        assert response.status_code == 302 and response.headers['Location'] == '/'
+        home = billing_on.get('/').get_data(as_text=True)
+        flash = home.index('Your account and its data have been deleted.')
+        assert home.index('class="landing-flash"') < flash < home.index('class="landing-hero"')
+
     def test_active_subscription_is_revoked_then_the_customer_deleted(
             self, billing_on, fake_polar, victim, outbox):
         populate(billing_on, victim, 'a', subscription_status='active')
