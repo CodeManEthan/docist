@@ -20,7 +20,8 @@ from utils import billing
 from utils.cleanup import PendingRevokeJanitor
 
 from billing_helpers import (  # noqa: F401 (fixtures)
-    SECRET, AlreadyCanceled, _add_row, _db, _user, billing_off, billing_on, fake_polar)
+    PRODUCT, SECRET, AlreadyCanceled, _add_row, _db, _user, billing_off, billing_on,
+    fake_polar)
 
 _ids = count(1)
 
@@ -28,7 +29,7 @@ _ids = count(1)
 def _event(event_type='subscription.active', sub='sub_1', status='active',
            external_id=None, at='2026-12-01T12:00:00Z', email=None, **data):
     customer = {'id': 'cus_1', 'external_id': external_id, 'email': email}
-    payload = {'id': sub, 'status': status, 'customer': customer,
+    payload = {'id': sub, 'status': status, 'customer': customer, 'product_id': PRODUCT,
                'current_period_end': '2027-01-01T12:00:00Z', 'cancel_at_period_end': False}
     payload.update(data)
     return {'type': event_type, 'timestamp': at, 'data': payload}
@@ -436,6 +437,71 @@ class TestNoLiveAccount:
         monkeypatch.delenv('DOCIST_BASE_URL')
         assert _post(billing_on, _event(sub='sub_off', external_id='77')).status_code == 202
         assert _pending() == {'sub_off': (1, 'BillingUnavailable')}
+
+
+# --------------------------------------------------------------------------
+# Another product in the same Polar organization
+# --------------------------------------------------------------------------
+class TestOtherProduct:
+    def test_a_matching_external_id_does_not_turn_the_user_paid(self, hook, fake_polar,
+                                                                make_user, caplog):
+        user = make_user()
+        event = _event(sub='sub_other', external_id=str(user.id), product_id='prod-other')
+        with caplog.at_level(logging.INFO, logger='utils.billing'):
+            response = _post(hook, event, webhook_id='msg_other')
+        assert _status(response) == (202, 'ignored')
+        assert _user(user.id).plan == 'free'
+        assert _row(user.id) is None
+        assert _processed() == {'msg_other'}
+        assert fake_polar.calls == []
+        infos = _messages(caplog, logging.INFO)
+        assert any('sub_other' in m and 'prod-other' in m for m in infos)
+
+    def test_a_paid_users_plan_is_not_ended_by_it(self, hook, fake_polar, make_user):
+        user = make_user()
+        uid = str(user.id)
+        _post(hook, _event(external_id=uid, at='2026-12-01T00:00:00Z'))
+        assert _user(user.id).plan == 'monthly'
+        _post(hook, _event('subscription.revoked', sub='sub_other', status='canceled',
+                           external_id=uid, at='2026-12-02T00:00:00Z',
+                           product_id='prod-other'))
+        assert _user(user.id).plan == 'monthly'
+        assert _row(user.id).polar_subscription_id == 'sub_1'
+
+    @pytest.mark.parametrize('external_id', [None, 'not-a-number', '424242'])
+    def test_an_unknown_customer_is_not_revoked(self, hook, fake_polar, external_id):
+        event = _event(sub='sub_other', status='active', external_id=external_id,
+                       product_id='prod-other')
+        assert _status(_post(hook, event)) == (202, 'ignored')
+        assert fake_polar.calls == []
+        assert _pending() == {}
+
+    def test_an_ended_one_leaves_a_pending_row_alone(self, hook, fake_polar):
+        _db(lambda: (db.session.add(BillingPendingRevoke(polar_subscription_id='sub_p')),
+                     db.session.commit()))
+        event = _event('subscription.revoked', sub='sub_p', status='canceled',
+                       external_id='77', product_id='prod-other')
+        _post(hook, event)
+        assert set(_pending()) == {'sub_p'}
+
+    def test_the_product_object_is_read_when_there_is_no_product_id(self, hook, make_user):
+        user = make_user()
+        event = _event(external_id=str(user.id), product_id=None,
+                       product={'id': PRODUCT})
+        assert _status(_post(hook, event)) == (202, 'applied')
+        assert _user(user.id).plan == 'monthly'
+
+    def test_no_product_at_all_is_ignored(self, hook, fake_polar, make_user):
+        user = make_user()
+        event = _event(external_id=str(user.id), product_id=None)
+        assert _status(_post(hook, event)) == (202, 'ignored')
+        assert _user(user.id).plan == 'free'
+        assert fake_polar.calls == []
+
+    def test_a_redelivery_is_a_duplicate(self, hook, fake_polar):
+        event = _event(sub='sub_other', external_id='77', product_id='prod-other')
+        _post(hook, event, webhook_id='msg_o')
+        assert _status(_post(hook, event, webhook_id='msg_o')) == (200, 'duplicate')
 
 
 # --------------------------------------------------------------------------

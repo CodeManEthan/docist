@@ -455,6 +455,13 @@ def _external_id(data):
     return str(value) if value not in (None, '') else None
 
 
+def _product_id(data):
+    """The product a subscription event is about, or None."""
+    product = data.get('product') if isinstance(data.get('product'), dict) else {}
+    value = data.get('product_id') or product.get('id')
+    return str(value) if value not in (None, '') else None
+
+
 def _user_id(external_id):
     try:
         return int(external_id)
@@ -469,7 +476,8 @@ def handle_event(event, webhook_id, fallback_time=None):
 
     Returns ``'duplicate'`` (already handled: the caller rolls back),
     ``'applied'``, ``'stale'`` (older than the state stored) or ``'ignored'``
-    (not a subscription event, no live account, or a late event about an
+    (not a subscription event, a subscription to a product other than
+    ``DOCIST_POLAR_PRODUCT_ID``, no live account, or a late event about an
     older subscription).
 
     The user is found only by the external customer id, never by email, and
@@ -481,6 +489,17 @@ def handle_event(event, webhook_id, fallback_time=None):
     if not event_type.startswith('subscription.') or not isinstance(data, dict):
         if is_processed(webhook_id):
             return 'duplicate'
+        _mark_processed(webhook_id, event_type)
+        return 'ignored'
+
+    product_id = _product_id(data)
+    if product_id is None or product_id != current_app.config.get('POLAR_PRODUCT_ID'):
+        # Another product sold in the same Polar organization: not Docist's
+        # to act on, so no plan change, no revoke and no pending row.
+        if is_processed(webhook_id):
+            return 'duplicate'
+        log.info('Polar %s for subscription %s is for product %s, not Docist\'s; '
+                 'ignored', event_type, str(data.get('id') or '') or None, product_id)
         _mark_processed(webhook_id, event_type)
         return 'ignored'
 

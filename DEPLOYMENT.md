@@ -88,7 +88,7 @@ first deploy that has it deletes rows past that age within the hour.
 | `DOCIST_LEGAL_DRAFT` | on | While on, `/privacy`, `/terms` and `/refunds` open with "Draft, not yet in effect.", say "(draft)" in their titles, carry `<meta name="robots" content="noindex">` and are kept out of any sitemap. No page links to them. Set it to `0` to publish them: each then shows `DOCIST_LEGAL_EFFECTIVE_DATE` instead. |
 | `DOCIST_LEGAL_EFFECTIVE_DATE` | *(unset)* | The date the three pages show once `DOCIST_LEGAL_DRAFT` is off, printed as written (e.g. `1 January 2027`). Unset, the pages show `[effective date not set]`. |
 | `DOCIST_POLAR_ACCESS_TOKEN` | *(unset)* | Polar organization access token for the environment `DOCIST_POLAR_SERVER` names, with the scopes `customers:read`, `customers:write`, `checkouts:write`, `customer_sessions:write` and `subscriptions:write`. Billing is on only when this, `DOCIST_POLAR_PRODUCT_ID`, `DOCIST_POLAR_WEBHOOK_SECRET` and `DOCIST_BASE_URL` are all set. See [Billing (Polar)](#billing-polar). |
-| `DOCIST_POLAR_PRODUCT_ID` | *(unset)* | The id of the one paid product: recurring, monthly, $4. |
+| `DOCIST_POLAR_PRODUCT_ID` | *(unset)* | The id of the one paid product: recurring, monthly, $4. It also scopes the webhook: a subscription event for any other product in the Polar organization is ignored. |
 | `DOCIST_POLAR_WEBHOOK_SECRET` | *(unset)* | The secret Polar shows for the webhook endpoint `<DOCIST_BASE_URL>/billing/webhook`. Without it the endpoint answers 404. |
 | `DOCIST_POLAR_SERVER` | `sandbox` | `sandbox` (`https://sandbox-api.polar.sh`, test cards) or `production` (`https://api.polar.sh`, real payments). Any other value keeps billing off and logs a warning. The sandbox runs only on a test copy, never on the public site: with it on, a test card buys a paid plan, and startup logs a warning saying so. |
 | `DOCIST_PRICE_MONTHLY` | `$4` | The price `/pricing` shows while billing is on. Display only: Polar charges what the product says, so keep the two equal. While billing is off no price is shown. |
@@ -330,7 +330,13 @@ signature (403 if wrong, missing or more than 5 minutes off), handles each
 `webhook-id` once (a redelivery gets 200 `duplicate`; the id is stored in the
 same transaction as the event's changes, so an event that failed is handled
 again on Polar's retry), ignores an event older than the stored state (202
-`stale`), and finds the account only by the external customer id. It takes
+`stale`), and finds the account only by the external customer id.
+`DOCIST_POLAR_PRODUCT_ID` scopes it: a subscription event whose product is
+any other product sold in the same Polar organization is answered 202
+`ignored` and changes nothing (no plan change, no revoke, no pending
+revoke), logged at info as `Polar subscription.<event> for subscription <id>
+is for product <id>, not Docist's; ignored`. The organization may sell other
+things beside Docist. It takes
 the same row lock on the user that account deletion takes, so an event that
 arrives during a deletion waits for it. The subscription's status decides
 the plan: `active` and `trialing` give `monthly`, `subscription.revoked`
@@ -338,7 +344,7 @@ gives `free`, and `past_due` and `unpaid` keep paid access while Polar
 retries the card (the account page says the payment failed). Only `free` and
 `monthly` are ever changed.
 
-**A subscription with no account behind it.** An event whose external id
+**A subscription with no account behind it.** An event for Docist's product whose external id
 names no live account (deleted, or none at all) changes nothing and is
 logged as a warning: `Polar subscription.<event> for subscription <id>
 (status <status>) names no live account`. If that subscription is still

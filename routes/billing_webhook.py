@@ -16,8 +16,8 @@ stop every billing event. The revoke is retried hourly instead.
   200  ``duplicate``: this ``webhook-id`` was handled already, or a
        delivery of it racing this one finished first
   202  ``applied``, ``stale`` (older than the stored state) or ``ignored``
-       (not a subscription event, no live account, or a late event about an
-       older subscription)
+       (not a subscription event, another product's subscription, no live
+       account, or a late event about an older subscription)
 """
 import json
 
