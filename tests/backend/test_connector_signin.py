@@ -737,7 +737,7 @@ def test_an_approved_client_is_stamped_without_using_the_share(connector):
 def test_the_limits_are_the_documented_numbers():
     assert limits.LIMITS == {
         'register': (300, 3600), 'authorize': (60, 600), 'token_ip': (600, 60),
-        'token_client': (60, 60), 'revoke': (60, 60),
+        'token_client': (60, 60), 'revoke': (60, 60), 'files_upload': (30, 60),
     }
     assert limits.SKIP_POST_LIMIT == {'oauth.register', 'oauth.token', 'oauth.revoke'}
 

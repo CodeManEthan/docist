@@ -140,6 +140,8 @@
             <h2>Connected apps</h2>
             <p>Apps you allowed to use Docist's tools for you. Each stays connected while it is
                used; one unused for 30 days is disconnected. Disconnecting ends its access at once.</p>
+            <p>The files they work on, and the results they make, are on your
+               <a href="/files">Files</a> page.</p>
             {% if connected_apps %}
             <table class="key-table">
                 <thead>
@@ -193,7 +195,8 @@
         <section class="account-section danger-zone" id="delete">
             <h2>Delete my account</h2>
             <p>This deletes your account for good: your email address and password, your API keys,
-               your usage history, and any results or Packet Builder files still on the server.
+               your usage history, and any results{% if connected_apps is not none %}, files on your
+               Files page{% endif %} or Packet Builder files still on the server.
                It can't be undone.</p>
             {% if has_live_subscription %}
             <p><strong>Your subscription is cancelled at once</strong>, not at the end of the period,

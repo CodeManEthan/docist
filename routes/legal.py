@@ -5,8 +5,10 @@ They describe what this instance actually does, so every figure a setting can
 change is read from the app config when the page is rendered: how long results,
 staged files and old account records are kept, the daily limits, the upload
 caps, the rate limit, the session lifetime and which email backend sends mail.
-The privacy page's Connected apps section shows only while the remote
-connector is on (DOCIST_MCP_REMOTE), with its lifetimes from models.py.
+The privacy page's Connected apps and Files for your assistant sections show
+only while the remote connector is on (DOCIST_MCP_REMOTE), with the sign-in's
+lifetimes from models.py and the /files store's time and caps from the app
+config (mcp_remote/files.py).
 docs/DATA.md is the full inventory these pages summarize.
 
 The contact address comes from DOCIST_CONTACT_EMAIL (app.py). When it is
@@ -24,6 +26,7 @@ when that is unset.
 """
 from flask import Blueprint, current_app, render_template
 
+from mcp_remote import files as connector_files
 from models import OAUTH_EXPIRED_KEPT, OAUTH_TTL, TOKEN_TTL
 from utils import mailer
 
@@ -84,6 +87,9 @@ def _facts():
         'oauth_access_seconds': int(OAUTH_TTL['access'].total_seconds()),
         'oauth_idle_days': OAUTH_TTL['refresh'].days,
         'oauth_expired_days': OAUTH_EXPIRED_KEPT.days,
+        'files_kept_seconds': connector_files.max_age_seconds(config),
+        'files_cap_files': connector_files.caps(config)['files'],
+        'files_cap_mb': _mib(connector_files.caps(config)['bytes']),
     }
 
 

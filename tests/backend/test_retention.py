@@ -408,10 +408,10 @@ def test_cleanup_and_account_deletion_delete_in_the_same_order(user_id):
     with app.app_context():
         report = account_deletion.delete_account(db.session.get(User, user_id))
     assert tuple(report.rows)[:3] == retention.DELETE_ORDER
-    # Then the connector's sign-in rows in their own order, then the rest.
+    # Then the connector's sign-in and file rows in their own order, then the rest.
     connector = tuple(t for t in retention.CONNECTOR_DELETE_ORDER if t != "oauth_clients")
-    assert tuple(report.rows)[3:6] == connector
-    assert tuple(report.rows)[6:] == ("billing_subscriptions", "users")
+    assert tuple(report.rows)[3:7] == connector
+    assert tuple(report.rows)[7:] == ("billing_subscriptions", "users")
     assert set(retention.DELETE_ORDER) == set(retention.KINDS)
 
 

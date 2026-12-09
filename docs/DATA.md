@@ -23,6 +23,7 @@ read from the running app's config, so they follow the env vars below.
 | Connected apps (only with `DOCIST_MCP_REMOTE` on): per Allow, the account, the app, its redirect URI, scope, resource, when connected and last used | database, `oauth_grants` table | until disconnected, unused for 30 days, or the account is deleted | lifetimes fixed in `models.py` |
 | Sign-in code and token hashes of connected apps, with their expiry and use times | database, `oauth_codes` and `oauth_tokens` tables | codes usable 5 min, access tokens 1 h, refresh tokens 30 days; deleted a day after expiry, at once on disconnect | fixed in `models.py` |
 | App registrations: the app's declared name, redirect URIs, secret hash, dates (nothing about a person) | database, `oauth_clients` table | unapproved: 24 h; approved: until `DOCIST_DATA_RETENTION_DAYS` after its last grant ended | `DOCIST_DATA_RETENTION_DAYS` (approved apps) |
+| Files for an assistant (only with `DOCIST_MCP_REMOTE` on): uploads on `/files` and the results tools make, with their names, sizes, kind and times | `files/`, named by id, and the database, `connector_files` table | `DOCIST_OUTPUT_MAX_AGE_MINUTES` after arriving (default 1440 = 24 h), or until deleted on `/files` or with the account | `DOCIST_OUTPUT_MAX_AGE_MINUTES` |
 | Daily usage counts per hashed IP or per user | database, `usage` table | `DOCIST_DATA_RETENTION_DAYS` after the day (default 90) | `DOCIST_DATA_RETENTION_DAYS` |
 | Raw client IPs and emails in throttles | worker memory | at least the throttle window; until restart at worst | `DOCIST_RATE_WINDOW` (POST limiter only) |
 | Uploaded files | per-request temp directory | until the request ends | none |
@@ -316,6 +317,44 @@ tables takes them tokens, codes, grants, then clients
 (`CONNECTOR_DELETE_ORDER`, `utils/retention.py:48`), after the tables of
 `DELETE_ORDER` when it touches those too, so no two of them deadlock.
 
+## Files for an assistant: `files/`
+
+Only while `DOCIST_MCP_REMOTE` is on (as for Connected apps above); with it
+off `/files` is a 404, the folder stays empty and `/privacy` leaves out its
+Files for your assistant section.
+
+**What.** A connected app can't read a person's disk, so the files its
+tools work on are kept here: what the person uploads on `/files`, and each
+result a tool call makes. Each file is one `connector_files` row
+(`models.py:462`, `ConnectorFile`): a 32-hex id (128 random bits), the user
+id, the file's name as uploaded or as the tool named it (path parts and
+control characters removed), its size, its kind (`upload` or `result`),
+`created_at` and `expires_at`. The file itself is stored under its id, so
+the name on disk says nothing about it (`mcp_remote/files.py`). Uploads are
+sniffed as the API sniffs its uploads and must have an extension some tool
+takes. An account keeps at most 50 files and 500 MB, the store 4 GB in all
+(`FILES_ACCOUNT_FILES`, `FILES_ACCOUNT_BYTES`, `FILES_STORE_BYTES`, config
+keys with the defaults at the top of `mcp_remote/files.py`).
+
+**Who sees it.** Only the signed-in owner, on `/files` (list, download,
+delete; `routes/files.py`), and the apps the owner connected, through their
+tokens. Any other account, app or visitor gets the same 404 for an id as
+for one that never existed. A tool's result goes back to the app that
+called it, which keeps it under its own terms.
+
+**Where.** `FILES_FOLDER` = `files/` (`app.py:257`), and the
+`connector_files` table.
+
+**How long.** A file expires `DOCIST_OUTPUT_MAX_AGE_MINUTES` after it
+arrives (default 1440, 24 hours: as long as the website keeps its
+results), and is gone for every reader from then. The files janitor
+(`mcp_remote/files.py`, `sweep`, run at most every 5 minutes on the next
+request) deletes expired rows and then their files, rows whose file is
+missing (a redeploy empties `files/`, as it does `output/` and `staging/`),
+and any file no row names once it is 15 minutes old (a writer that died,
+or an account deletion whose last step failed). Deleting a file on
+`/files` removes its row and then the file at once.
+
 ## Deleting an account
 
 The account page's **Delete my account** (`POST /account/delete`, password
@@ -329,13 +368,16 @@ typed again) and `flask --app app delete-user EMAIL` run the same function,
    is deleted. With billing off, a user with any subscription row is refused.
 3. One transaction deletes the user's `api_keys`, `email_tokens` and `u:<id>`
    `usage` rows (in the cleanup's `DELETE_ORDER`), its connected apps'
-   `oauth_tokens`, `oauth_codes` and `oauth_grants` rows
-   (`utils/connector_data.py`, `remove_user_connector_data`), its
-   `billing_subscriptions` row, then the `users` row. Sessions, API keys and
-   connected apps stop working with it.
+   `oauth_tokens`, `oauth_codes` and `oauth_grants` rows and its
+   `connector_files` rows (`utils/connector_data.py`,
+   `remove_user_connector_data`, which first reads the paths of the user's
+   files), its `billing_subscriptions` row, then the `users` row. Sessions,
+   API keys and connected apps stop working with it.
 4. After the commit it removes the user's results in `output/` and Packet
-   Builder entries in `staging/` (by the user's owner tag), best effort; what
-   it misses expires on the usual schedule.
+   Builder entries in `staging/` (by the user's owner tag), and the user's
+   files in `files/` (by the paths step 3 read), best effort; what it misses
+   expires on the usual schedule, and the files janitor removes any file in
+   `files/` that no row names.
 
 What stays: `usage` rows under a hashed IP (no user id; the cleanup removes
 them), the `oauth_clients` registrations of apps the user had connected (they

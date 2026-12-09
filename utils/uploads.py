@@ -25,6 +25,11 @@ limit for everyone, so the larger limit doesn't widen the resource risks
 elsewhere (raster and frame bombs, archive expansion, split parts, results
 read into memory).
 
+Rule: an upload to the remote connector's /files store takes Merge's limit
+(``LIMIT_AS``), since a stored file may go to Merge or Convert. The store
+only keeps the file; each tool call is then held to its own endpoint's limit
+by the API itself, so the paid limit reaches no tool it isn't given for.
+
 Rule: a missed step fails closed. :class:`LimitedRequest` returns the limit
 :func:`apply_limit` stored in the WSGI environ, else ``MAX_CONTENT_LENGTH``,
 the free limit. Only that step can raise a request's limit.
@@ -53,7 +58,9 @@ PAID_ENDPOINTS = frozenset({
 })
 # A tool page's own uploads go to this endpoint (for the page's meta tag).
 _PAGE_UPLOADS = {'merge.index': 'merge.upload_files', 'convert.convert_index': 'convert.run_convert',
-                 'packet.index': 'packet_stage.stage'}
+                 'packet.index': 'packet_stage.stage', 'files.page': 'files.upload'}
+# Endpoints whose limit is another endpoint's: a /files upload is Merge's.
+LIMIT_AS = {'files.upload': 'api.api_merge'}
 
 
 class LimitedRequest(Request):
@@ -88,7 +95,9 @@ def paid_limit_bytes():
 def limit_bytes(user, endpoint=None):
     """The body limit for ``user`` sending to ``endpoint``, in bytes. The one
     place it is computed: the paid limit for a paid user on
-    ``PAID_ENDPOINTS``, else the free limit."""
+    ``PAID_ENDPOINTS`` (an endpoint in ``LIMIT_AS`` counts as the one it
+    names), else the free limit."""
+    endpoint = LIMIT_AS.get(endpoint, endpoint)
     if tier(user) == 'paid' and endpoint in PAID_ENDPOINTS:
         return paid_limit_bytes()
     return free_limit_bytes()

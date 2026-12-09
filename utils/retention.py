@@ -40,12 +40,14 @@ KINDS = ('usage', 'email_tokens', 'api_keys')
 # finds nothing.
 DELETE_ORDER = ('api_keys', 'email_tokens', 'usage')
 
-# The remote connector's sign-in tables, children first, in the same spirit:
-# every transaction that deletes from more than one of them (account
-# deletion, the connector's own cleanup of expired rows) takes them in this
-# order, after DELETE_ORDER's tables when it touches those too. They are not
-# part of the 90-day cleanup above, which keeps to KINDS.
-CONNECTOR_DELETE_ORDER = ('oauth_tokens', 'oauth_codes', 'oauth_grants', 'oauth_clients')
+# The remote connector's tables, its sign-in's children first and then its
+# /files store, in the same spirit: every transaction that deletes from more
+# than one of them (account deletion, the connector's own cleanup of expired
+# rows) takes them in this order, after DELETE_ORDER's tables when it touches
+# those too. They are not part of the 90-day cleanup above, which keeps to
+# KINDS.
+CONNECTOR_DELETE_ORDER = ('oauth_tokens', 'oauth_codes', 'oauth_grants', 'oauth_clients',
+                          'connector_files')
 
 
 def _conditions(days, now):

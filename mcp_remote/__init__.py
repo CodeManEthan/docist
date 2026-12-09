@@ -19,6 +19,9 @@ Modules:
                replace the app's per-IP POST limit on the ones apps call
     clients    dynamic client registration: the redirect URI rule, the cap
                on unapproved registrations and their eviction and expiry
+    files      the /files store: the files a person keeps for their
+               assistant and the results its tools make, owner-only, capped
+               and kept as long as the website's results
 """
 import re
 from urllib.parse import urlsplit

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docist &mdash; Your files</title>
+    <meta name="robots" content="noindex">
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    {% include "_head.html" %}
+    <link rel="stylesheet" href="/static/style.css">
+    {% include "_csrf_head.html" %}
+    <script src="/static/files.js" defer></script>
+    <style>
+        /* Page-local tweaks only; the shared look comes from style.css. */
+        .container { max-width: 760px; }
+        .files-upload input[type="file"] { margin: 8px 0 12px; }
+        .files-note { color: var(--muted); font-size: 0.92em; }
+    </style>
+</head>
+<body>
+    {% include "_nav.html" %}
+    <div class="container">
+        <h1><span class="h1-icon"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><defs><linearGradient id="h1-grad" gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22"><stop offset="0" stop-color="#ff8a3d"/><stop offset="0.5" stop-color="#ff4d5e"/><stop offset="1" stop-color="#ff5fa8"/></linearGradient></defs><g fill="none" stroke="url(#h1-grad)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g></svg></span>Your files</h1>
+        <p class="subtitle">Files here can be used by the apps you've connected to your Docist account,
+           such as an AI assistant. Upload what you want it to work on, then ask it; the results its
+           Docist tools make appear here too. Each file is kept up to
+           <span data-retention="files">{{ kept_for(kept) }}</span> after it arrives, then deleted.</p>
+
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+        <p class="{{ 'login-error' if category == 'error' else 'flash' }}">{{ message }}</p>
+        {% endfor %}
+        {% if error %}
+        <p class="login-error">{{ error }}</p>
+        {% endif %}
+        <p class="login-error" id="files-error" hidden></p>
+
+        <section class="account-section">
+            <h2>Upload</h2>
+            {% if user.is_verified %}
+            <form method="post" action="/files" enctype="multipart/form-data" class="files-upload" id="files-upload">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="file" name="file" multiple required>
+                <button type="submit" class="btn">Upload</button>
+            </form>
+            <p class="files-note">Each file can be up to {{ per_file_mb }} MB. You can keep up to
+               {{ cap_files }} files and {{ cap_mb }} MB here at a time; you have {{ used_files }}
+               file{{ '' if used_files == 1 else 's' }} ({{ used_mb }} MB). Uploading doesn't count
+               against your daily operations.</p>
+            <p class="files-note">Accepted: {{ accepted }}.</p>
+            {% else %}
+            <p>Verify your email address (see your <a href="/account">Account</a> page) to upload files.</p>
+            {% endif %}
+        </section>
+
+        <section class="account-section">
+            <h2>Files</h2>
+            {% if files %}
+            <table class="key-table">
+                <thead>
+                    <tr><th>Name</th><th>Size</th><th>From</th><th>Deleted after</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% for file in files %}
+                    <tr>
+                        <td><a href="/files/{{ file.id }}">{{ file.name }}</a></td>
+                        <td>{{ '%.1f'|format(file.bytes / 1024) }} KB</td>
+                        <td>{{ 'you' if file.kind == 'upload' else 'a tool' }}</td>
+                        <td>{{ file.expires_at.strftime('%Y-%m-%d %H:%M') ~ ' UTC' }}</td>
+                        <td>
+                            <form method="post" action="/files/{{ file.id }}/delete">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="nav-signout">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p>No files yet.</p>
+            {% endif %}
+            <p class="files-note">Only you and the apps you've connected can see these files. The
+               server's disk is emptied when Docist is updated, so a file can go sooner.</p>
+        </section>
+    </div>
+    {% include "_footer.html" %}
+</body>
+</html>

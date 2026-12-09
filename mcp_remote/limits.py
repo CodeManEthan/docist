@@ -1,4 +1,5 @@
-"""Request limits of the connector's sign-in endpoints.
+"""Request limits of the connector's sign-in endpoints, and of uploads to its
+/files store.
 
 Like the login throttles they live in memory, per gunicorn worker: with two
 workers each real limit is twice the number here, and all of them start
@@ -29,6 +30,7 @@ LIMITS = {
     'token_ip': (600, MINUTE),        # per IP
     'token_client': (60, MINUTE),     # per client, checked by the token view
     'revoke': (60, MINUTE),           # per IP
+    'files_upload': (30, MINUTE),     # per account, checked by the /files upload view
 }
 
 # The IP-keyed limit each endpoint gets at the head of the request chain.

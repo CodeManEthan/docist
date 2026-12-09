@@ -97,7 +97,7 @@ past that age within the hour.
 | `DOCIST_LANDING` | off | `1` serves the landing page at `/`, and Merge & Convert moves to `/merge`. Off, `/` is Merge & Convert as before, `/merge` serves the same page with `/` as its canonical address, and only `/` is in the sitemap; on, both are. The nav's Merge link, the footer's Walkthrough link and the walkthrough follow the merge page. |
 | `DOCIST_MAKER` | *(unset)* | The name in the landing page's "Docist is made by …" clause. Unset, the clause is left out. |
 | `DOCIST_LANDING_HERO` | `still-1` | The picture at the top of the landing page: `still-1` (the Packet Builder with four files in order), `still-2` (the finished packet in a PDF viewer), `still-3` (a close crop of the file cards), `clip` (a looping clip of a packet being built; visitors who prefer reduced motion get it paused on a frame with the files in order, with controls) or `none` (the drawn before-and-after figure). An unknown value falls back to `still-1`. To compare them, run the app with `FLASK_DEBUG=1` and open `/landing/hero-preview`. |
-| `DOCIST_MCP_REMOTE` | off | The remote connector that lets an AI assistant's app sign in to a Docist account, with Docist as its own OAuth sign-in server. On only when `DOCIST_BASE_URL` is also set to a usable origin, which becomes the sign-in's issuer; read once at start. While it is off, or `DOCIST_BASE_URL` is missing, every connector address (`/mcp`, `/oauth/…`, `/.well-known/oauth-…`, `/files`, `/connect`, `/account/apps/…`) is the ordinary 404 and the start log says which is missing. Its sign-in tables (`oauth_clients`, `oauth_grants`, `oauth_codes`, `oauth_tokens`) exist either way and stay empty while it is off. The connector's tool endpoint is not built yet: leave it off. |
+| `DOCIST_MCP_REMOTE` | off | The remote connector that lets an AI assistant's app sign in to a Docist account, with Docist as its own OAuth sign-in server. On only when `DOCIST_BASE_URL` is also set to a usable origin, which becomes the sign-in's issuer; read once at start. While it is off, or `DOCIST_BASE_URL` is missing, every connector address (`/mcp`, `/oauth/…`, `/.well-known/oauth-…`, `/files`, `/connect`, `/account/apps/…`) is the ordinary 404 and the start log says which is missing. Its sign-in tables (`oauth_clients`, `oauth_grants`, `oauth_codes`, `oauth_tokens`) and its `/files` store (the `connector_files` table and the `files/` folder) exist either way and stay empty while it is off. The connector's tool endpoint is not built yet: leave it off. |
 
 The refund window is not a setting: it is 14 days, a constant in
 `routes/legal.py`, so the published refund rule changes only with the code.
@@ -122,11 +122,11 @@ the call's timeout), and an idle one lives until the container restarts.
 `DOCIST_PASSWORD` and `DOCIST_PUBLIC_DEMO` are gone. If `DOCIST_PASSWORD` is
 still set, the app logs a warning at startup and ignores it.
 
-## Disk: results and the Packet Builder's staging
+## Disk: results, the Packet Builder's staging and the connector's files
 
-Docist writes to three directories, all gitignored: `instance/` next to
-`app.py`, and `output/` and `staging/` in the directory the server starts in
-(the checkout with `run.sh`, `/app` in the image).
+Docist writes to four directories, all gitignored: `instance/` next to
+`app.py`, and `output/`, `staging/` and `files/` in the directory the server
+starts in (the checkout with `run.sh`, `/app` in the image).
 
 - `instance/` holds the SQLite database (when `DATABASE_URL` is unset) and
   the generated secret key. Back it up.
@@ -137,10 +137,17 @@ Docist writes to three directories, all gitignored: `instance/` next to
   is never kept. A staged file is deleted `DOCIST_STAGING_TTL_MINUTES` after
   its last use or `DOCIST_STAGING_MAX_HOURS` after it was added, whichever
   comes first.
+- `files/` holds the remote connector's `/files` store, empty while
+  `DOCIST_MCP_REMOTE` is off: what a person uploads there for their
+  assistant and the results its tools make, each named by a random id and
+  kept `DOCIST_OUTPUT_MAX_AGE_MINUTES`. It is capped at 4 GB in all and 50
+  files or 500 MB per account (the constants at the top of
+  `mcp_remote/files.py`).
 
-Both `output/` and `staging/` are cleaned by janitors that run at most every
-5 minutes, on the back of incoming requests, so an idle server cleans up on
-its next request. The staging janitor also clears temp directories a crash
+`output/`, `staging/` and `files/` are cleaned by janitors that run at most
+every 5 minutes, on the back of incoming requests, so an idle server cleans
+up on its next request. The `files/` janitor also removes any file no row
+names once it is 15 minutes old. The staging janitor also clears temp directories a crash
 left behind (after an hour) and rebuilds its byte ledger from what is on
 disk.
 
@@ -151,10 +158,12 @@ What to watch:
   constants at the top of `utils/staging.py`). At the global cap new files
   are refused with "Docist is busy, try again later."; at a visitor's cap
   that visitor is told their staging limit. Size the disk for
-  4 GB of staging plus a day of results, or lower the caps.
+  4 GB of staging plus a day of results, or lower the caps; with the
+  connector on, add 4 GB for `files/`.
 - **`output/` size.** It has no cap beyond the age limit; a busy day's
   results all sit there for 24 hours.
-- **Ephemeral disks.** On Railway without a volume, a redeploy empties both.
+- **Ephemeral disks.** On Railway without a volume, a redeploy empties all
+  three; the `/files` janitor then drops the rows of files that are gone.
   A Packet Builder draft restored after that shows its files as expired and
   asks for them again; results already offered for download are gone.
 

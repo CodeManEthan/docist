@@ -33,7 +33,8 @@ def pg_app(pg_url, tmp_path, monkeypatch):  # noqa: F811
     pg.config.update(SQLALCHEMY_DATABASE_URI=pg_url, SQLALCHEMY_ENGINE_OPTIONS={},
                      MCP_REMOTE=True, OAUTH_ISSUER='https://docist.example',
                      OUTPUT_FOLDER=str(tmp_path / 'output'),
-                     STAGING_FOLDER=str(tmp_path / 'staging'))
+                     STAGING_FOLDER=str(tmp_path / 'staging'),
+                     FILES_FOLDER=str(tmp_path / 'files'))
     (tmp_path / 'output').mkdir()
     db.init_app(pg)
     with pg.app_context():

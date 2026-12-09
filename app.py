@@ -140,8 +140,8 @@ from pdf_ops.limits import LimitError
 import mcp_remote
 from mcp_remote import limits as connector_limits
 from utils import billing, csrf, identity, metering, uploads
-from utils.cleanup import (ConnectorJanitor, OutputJanitor, PendingRevokeJanitor,
-                           RetentionJanitor, StagingJanitor)
+from utils.cleanup import (ConnectorJanitor, FilesJanitor, OutputJanitor,
+                           PendingRevokeJanitor, RetentionJanitor, StagingJanitor)
 from utils.ratelimit import RateLimiter
 from utils.retention import purge_old_data
 
@@ -254,9 +254,11 @@ os.makedirs(app.instance_path, exist_ok=True)
 app.config['UPLOAD_FOLDER'] = 'uploads'
 app.config['OUTPUT_FOLDER'] = 'output'
 app.config['STAGING_FOLDER'] = 'staging'   # the packet builder's staged files (utils/staging.py)
+app.config['FILES_FOLDER'] = 'files'       # the connector's /files store (mcp_remote/files.py)
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(app.config['OUTPUT_FOLDER'], exist_ok=True)
 os.makedirs(app.config['STAGING_FOLDER'], exist_ok=True)
+os.makedirs(app.config['FILES_FOLDER'], exist_ok=True)
 
 app.config['SQLALCHEMY_DATABASE_URI'] = database_url(os.environ)
 if os.environ.get('DOCIST_SECRET_KEY'):
@@ -430,6 +432,10 @@ _revoke_janitor = PendingRevokeJanitor(interval=3600)
 # The connector's expired and idle sign-in rows (mcp_remote/oauth.sweep), on
 # or off: with the switch off its tables are empty.
 _connector_janitor = ConnectorJanitor(interval=600)
+# The connector's /files store (mcp_remote/files.sweep): expired files, rows
+# whose file a redeploy lost, and files no row names; on or off, like the
+# output and staging janitors.
+_files_janitor = FilesJanitor(interval=300)
 
 
 def _rate_limit():
@@ -457,18 +463,20 @@ def _before_request():
     if response is not None:
         return response
 
-    # 1. Prune stale results, sweep the packet staging store and delete
-    #    database rows past the retention limit, and retry Polar revokes
-    #    still pending, opportunistically (each throttled inside its
-    #    janitor; the retention and revoke ones never raise).
-    #    Skipped under test so suites never touch the real output or staging
-    #    folders, or rows a test wrote.
+    # 1. Prune stale results, sweep the packet staging store and the
+    #    connector's /files store, delete database rows past the retention
+    #    limit, and retry Polar revokes still pending, opportunistically
+    #    (each throttled inside its janitor; all but the output and staging
+    #    ones never raise).
+    #    Skipped under test so suites never touch the real output, staging
+    #    or files folders, or rows a test wrote.
     if not app.testing:
         _janitor.maybe_prune(app.config['OUTPUT_FOLDER'])
         _staging_janitor.maybe_sweep(app.config)
         _retention_janitor.maybe_purge(app.config, app.logger)
         _revoke_janitor.maybe_retry(app.logger)
         _connector_janitor.maybe_sweep(app.config, app.logger)
+        _files_janitor.maybe_sweep(app.config, app.logger)
 
     # 2. Per-IP POST rate limit, so 401s and CSRF 400s are limited too. The
     #    connector's sign-in endpoints have their own limits here
@@ -644,8 +652,9 @@ def delete_user(email, skip_billing, yes):
                    f'{report.user_id} in the Polar dashboard.')
     rows = ', '.join(f'{table} {count}' for table, count in report.rows.items())
     click.echo(f'Deleted rows: {rows}.')
-    click.echo(f'Removed {report.output_files} result file(s) and '
-               f'{report.staged_entries} staged Packet Builder file(s).')
+    click.echo(f'Removed {report.output_files} result file(s), '
+               f'{report.staged_entries} staged Packet Builder file(s) and '
+               f'{report.connector_files} /files file(s).')
     sent = account_deletion.send_goodbye(report)
     click.echo(f'{report.email}: deleted; goodbye email '
                + ('sent.' if sent else 'NOT sent (see the log).'))

@@ -1,6 +1,7 @@
 """Database models: users, API keys, daily usage counters, email tokens,
-billing subscriptions, processed billing webhooks, pending revokes, and the
-remote connector's sign-in clients, grants, codes and tokens.
+billing subscriptions, processed billing webhooks, pending revokes, the
+remote connector's sign-in clients, grants, codes and tokens, and its /files
+store's file rows.
 
 One ``db = SQLAlchemy()`` instance, bound to the app in app.py. The helpers on
 each model are the interface the auth, account and metering code builds on.
@@ -450,3 +451,30 @@ class OAuthToken(db.Model):
     used_at = db.Column(db.DateTime, nullable=True)
 
     grant = db.relationship('OAuthGrant')
+
+
+# --------------------------------------------------------------------------
+# The remote connector's file store (/files, mcp_remote/files.py): the files
+# a person puts on Docist for their assistant, and the results its tools make
+# from them. Each row names one file in FILES_FOLDER, stored under the row's
+# id. Nothing here is written while DOCIST_MCP_REMOTE is off.
+# --------------------------------------------------------------------------
+class ConnectorFile(db.Model):
+    """One file in an account's /files store.
+
+    ``id`` is 128 random bits as 32 hex characters, and is also the file's
+    name on disk, so it can't be guessed and names nothing about the file.
+    ``name`` is the file's name as shown and downloaded; ``kind`` is
+    ``'upload'`` (put there on the /files page) or ``'result'`` (written by
+    a tool call). A file is gone once ``expires_at`` passes, whether or not
+    the janitor has deleted it yet.
+    """
+    __tablename__ = 'connector_files'
+
+    id = db.Column(db.String(32), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    name = db.Column(db.String(255), nullable=False)
+    bytes = db.Column(db.BigInteger, nullable=False)
+    kind = db.Column(db.String(10), nullable=False)          # 'upload' | 'result'
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)

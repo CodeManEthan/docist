@@ -132,7 +132,7 @@ def _page_templates():
 
 def test_every_page_template_includes_the_shared_head():
     pages = _page_templates()
-    assert len(pages) == 22
+    assert len(pages) == 23
     for page in pages:
         source = page.read_text(encoding="utf-8")
         head = source.split("</head>", 1)[0]

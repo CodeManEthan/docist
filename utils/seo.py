@@ -130,6 +130,8 @@ NOT_PAGES = {
     'oauth.resource_metadata': "JSON for assistant apps: the connector's sign-in",
     'oauth.server_metadata': "JSON for assistant apps: the connector's sign-in",
     'oauth.authorize': 'the consent page an app sends a person to; never indexed',
+    'files.page': "signed-in only: the files a person's assistant works on",
+    'files.download': 'files, private to the account that owns them',
 }
 
 # Paths a crawler has no reason to fetch: results, staged files, the JSON and

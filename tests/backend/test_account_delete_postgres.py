@@ -30,8 +30,8 @@ from sqlalchemy.exc import IntegrityError
 
 import app as flask_app_module
 from billing_helpers import AlreadyCanceled, FakePolar, Invalid, NotFound, PRODUCT, SECRET
-from models import (BillingPendingRevoke, BillingSubscription, OAuthClient, OAuthCode,
-                    OAuthGrant, OAuthToken, ProcessedWebhook, User, db, utcnow)
+from models import (BillingPendingRevoke, BillingSubscription, ConnectorFile, OAuthClient,
+                    OAuthCode, OAuthGrant, OAuthToken, ProcessedWebhook, User, db, utcnow)
 from utils import account_deletion, billing
 
 app = flask_app_module.app
@@ -98,6 +98,7 @@ def pg_app(pg_url, tmp_path, monkeypatch):
     pg.config.update(
         SQLALCHEMY_DATABASE_URI=pg_url, SQLALCHEMY_ENGINE_OPTIONS={},
         OUTPUT_FOLDER=str(tmp_path / 'output'), STAGING_FOLDER=str(tmp_path / 'staging'),
+        FILES_FOLDER=str(tmp_path / 'files'),
         POLAR_SERVER='sandbox', POLAR_ACCESS_TOKEN='polar_oat_test',
         POLAR_PRODUCT_ID=PRODUCT, POLAR_WEBHOOK_SECRET=SECRET)
     (tmp_path / 'output').mkdir()
@@ -299,3 +300,36 @@ def test_a_connected_app_is_deleted_under_postgres_foreign_keys(pg_app):
             assert db.session.query(model).count() == 0, model
         client = db.session.query(OAuthClient).one()   # the app's registration stays
         assert client.last_grant_at is not None
+
+
+def test_connector_files_are_deleted_under_postgres_foreign_keys(pg_app, tmp_path):
+    from mcp_remote import files as connector_files
+    pg = pg_app
+    folder = tmp_path / 'files'
+    folder.mkdir()
+    user_id, _grant_id = _connected_user(pg)
+    with pg.app_context():
+        # The key is enforced: no file row for an account that isn't there.
+        with pytest.raises(IntegrityError):
+            db.session.add(ConnectorFile(id='0' * 32, user_id=user_id + 1000, name='x.pdf',
+                                         bytes=1, kind='result', expires_at=utcnow()))
+            db.session.flush()
+        db.session.rollback()
+        row = connector_files.add_result(
+            user_id, 'scan-merged.pdf', lambda path: open(path, 'wb').write(b'%PDF-1.4\n'))
+        stored = row.id
+        assert (folder / stored).is_file()
+
+        report = account_deletion.delete_account(db.session.get(User, user_id),
+                                                 skip_billing=True)
+    assert report.rows['connector_files'] == 1
+    assert report.connector_files == 1
+    assert list(folder.iterdir()) == []
+    with pg.app_context():
+        assert db.session.query(ConnectorFile).count() == 0
+        # A call still running for the deleted account: its result is refused
+        # and its file removed at once.
+        with pytest.raises(connector_files.OwnerGone):
+            connector_files.add_result(
+                user_id, 'late.pdf', lambda path: open(path, 'wb').write(b'%PDF-1.4\n'))
+    assert list(folder.iterdir()) == []
