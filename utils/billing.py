@@ -114,6 +114,27 @@ def create_portal_url(user, return_url):
     return session.customer_portal_url
 
 
+def revoke_subscription(subscription_id):
+    """End ``subscription_id`` at Polar now (not at the period's end).
+
+    ``subscriptions.revoke`` is ``DELETE /v1/subscriptions/{id}`` in the SDK
+    (polar/v2026_10/services/subscriptions.py, "Revoke a subscription, i.e
+    cancel immediately"). Returns ``'revoked'``, or ``'already'`` when Polar
+    answers that it is already revoked (its ``AlreadyCanceledSubscription``,
+    a 403): either way nothing will be charged again. Every other failure
+    (network, rate limit, 404, 409 locked, 5xx) is raised to the caller.
+    """
+    try:
+        with polar_client() as polar:
+            polar.subscriptions.revoke(subscription_id)
+    except Exception as exc:
+        from polar.v2026_10.errors import AlreadyCanceledSubscription
+        if isinstance(exc, AlreadyCanceledSubscription):
+            return 'already'
+        raise
+    return 'revoked'
+
+
 # --------------------------------------------------------------------------
 # Webhook signatures
 # --------------------------------------------------------------------------
@@ -297,6 +318,22 @@ def apply_event(event, fallback_time=None):
     elif status in RUNNING and plan == FREE_PLAN:
         user.plan = PAID_PLAN
     return 'applied'
+
+
+def is_ended(row, now=None):
+    """True when ``row`` is no subscription, or one that can't charge again.
+
+    ``canceled`` counts as ended only once its end date has passed: until
+    then Polar may still hold it as running to the end of the period.
+    """
+    if row is None or (not row.status and not row.polar_subscription_id):
+        return True
+    if row.status in ('revoked', 'incomplete_expired'):
+        return True
+    if row.status == 'canceled':
+        end = row.ends_at or row.current_period_end
+        return end is None or end <= (now or utcnow())
+    return False
 
 
 def subscription_for(user):

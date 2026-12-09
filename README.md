@@ -168,7 +168,7 @@ Call it with an API key from `/account`, sent as a bearer token. Sign up, verify
 Docist ships hardened for deployment (`DEPLOYMENT.md` describes how the live demo is run, and the gunicorn, nginx and systemd setup):
 
 - **Anonymous use, daily limits** — every tool works without an account, up to `DOCIST_LIMIT_ANON` operations a day per IP (default 10). A verified free account gets `DOCIST_LIMIT_FREE` (default 50); any paid plan is unlimited by default. One operation is one successful tool POST or API call; the count resets at midnight UTC and the nav shows what is left.
-- **Accounts** — email and password (scrypt hashes), email verification and password reset through a pluggable sender (`console`, SMTP or Resend), 30-day signed sessions (`HttpOnly`/`SameSite=Lax`, `Secure` behind HTTPS), "sign out everywhere", and throttled login/signup/reset forms. Unverified accounts stay on guest limits. One paid plan ($4 a month) is sold through Polar, in sandbox mode only so far (`/pricing`; see `DEPLOYMENT.md`); operators can also set plans with `flask --app app set-plan EMAIL PLAN`.
+- **Accounts** — email and password (scrypt hashes), email verification and password reset through a pluggable sender (`console`, SMTP or Resend), 30-day signed sessions (`HttpOnly`/`SameSite=Lax`, `Secure` behind HTTPS), "sign out everywhere", and throttled login/signup/reset forms. Unverified accounts stay on guest limits. Users can delete their own account from `/account` (a live subscription is cancelled at Polar first), and operators can do the same with `flask --app app delete-user EMAIL`. One paid plan ($4 a month) is sold through Polar, in sandbox mode only so far (`/pricing`; see `DEPLOYMENT.md`); operators can also set plans with `flask --app app set-plan EMAIL PLAN`.
 - **CSRF protection** — every browser POST carries a per-session token; `/api/v1` ignores the cookie and takes an API key instead.
 - **Safe, owner-bound downloads** — the shared `/download` endpoint refuses path traversal, serves only plain filenames inside `output/`, and answers 404 unless the result was made by the same browser session or signed-in user.
 - **Upload validation** — file content is sniffed (magic bytes) against the claimed extension before any converter runs.
@@ -216,7 +216,8 @@ docist/
 │                              #   billing state
 ├── routes/                    # Flask blueprints (auto-discovered)
 │   ├── auth.py                # Signup, login, logout, verify, forgot/reset
-│   ├── account.py             # Account page: password, API keys, sign-out-all
+│   ├── account.py             # Account page: password, API keys, sign-out-all,
+│   │                          #   delete my account (utils/account_deletion.py)
 │   ├── billing.py             # /pricing, Polar checkout and customer portal
 │   ├── billing_webhook.py     # Polar's signed subscription webhooks
 │   ├── merge.py               # Merge & convert endpoints + shared /download

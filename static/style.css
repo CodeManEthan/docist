@@ -1869,3 +1869,25 @@ body .login-form input[type="text"] {
         animation: none;
     }
 }
+
+/* Account page: the delete section stands apart from the everyday settings. */
+.account-section.danger-zone {
+    margin-top: 44px;
+    padding: 20px 22px;
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    border-radius: 12px;
+    background: rgba(239, 68, 68, 0.05);
+}
+
+.danger-zone h2 {
+    color: #dc2626;
+}
+
+.btn.btn-danger {
+    background: #dc2626;
+    color: #fff;
+}
+
+.btn.btn-danger:hover:not(:disabled) {
+    box-shadow: 0 5px 15px rgba(220, 38, 38, 0.35);
+}
