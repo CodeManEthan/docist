@@ -1,5 +1,6 @@
 {#- The head lines every page template shares. A page includes this file in
-    its <head>, after its title and icon and before /static/style.css. -#}
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+    its <head>, after its title and icon and before /static/style.css.
+    The fonts are served from /static/fonts; static/style.css holds their
+    @font-face rules. Preload the latin Inter file most pages paint with
+    first. crossorigin is required for a font preload, even same-origin. -#}
+    <link rel="preload" href="/static/fonts/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>

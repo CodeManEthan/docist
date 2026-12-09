@@ -15,12 +15,11 @@ from pypdf import PdfReader
 import app as flask_app_module
 from models import EmailToken, User, db
 
-# The three font lines every page loads, as _head.html renders them.
-FONT_LINES = (
-    '<link rel="preconnect" href="https://fonts.googleapis.com">\n'
-    '    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
-    '    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800'
-    '&family=JetBrains+Mono:wght@400;500&display=swap">\n'
+# The font preload every page carries, as _head.html renders it. The fonts
+# themselves are served from /static/fonts (static/style.css @font-face).
+FONT_PRELOAD = (
+    '<link rel="preload" href="/static/fonts/inter/inter-latin-wght-normal.woff2"'
+    ' as="font" type="font/woff2" crossorigin>\n'
 )
 
 NAV_RE = re.compile(r'<nav class="tool-nav"[^>]*>(.*?)</nav>', re.S)
@@ -135,16 +134,17 @@ def test_every_page_template_includes_the_shared_head():
         assert "fonts.gstatic.com" not in source, page.name
 
 
-def test_every_page_serves_the_font_lines_once_in_its_head(every_page):
+def test_every_page_serves_the_font_preload_once_in_its_head(every_page):
     for page, body in every_page.items():
         head, _, rest = body.partition("</head>")
         assert rest, page
-        assert head.count(FONT_LINES) == 1, page
-        # Nothing else on the page names the font hosts.
-        assert body.count("fonts.googleapis.com") == 2, page
-        assert body.count("fonts.gstatic.com") == 1, page
-        # The font lines come before the site stylesheet, as they always have.
-        assert head.index(FONT_LINES) < head.index('href="/static/style.css"'), page
+        assert head.count(FONT_PRELOAD) == 1, page
+        assert body.count('rel="preload"') == 1, page
+        # No page names a font host; the fonts come from the site itself.
+        assert "fonts.googleapis.com" not in body, page
+        assert "fonts.gstatic.com" not in body, page
+        # The preload comes before the site stylesheet, as the font lines did.
+        assert head.index(FONT_PRELOAD) < head.index('href="/static/style.css"'), page
 
 
 def test_index_has_the_intro_strip_and_sample_button(client):

@@ -127,10 +127,9 @@ def test_packet_page_serves_with_its_assets(client):
     assert '<meta name="csrf-token"' in body
     assert "/static/csrf.js" in body
     assert 'href="/login"' in body          # the account nav
-    # SortableJS is pinned with SRI, since it loads from a CDN.
-    assert "sortablejs@1.15.7/Sortable.min.js" in body
-    assert 'integrity="sha384-' in body
-    # It loads async, so a hung CDN never holds the deferred page scripts.
+    # SortableJS is served by Docist itself, not a CDN.
+    assert '<script src="/static/vendor/sortablejs/Sortable.min.js"' in body
+    # It loads async, so it never holds the deferred page scripts.
     sortable_tag = body[body.index("<script", body.index("sortablejs") - 200):body.index("</script>", body.index("sortablejs"))]
     assert " async" in sortable_tag and " defer" not in sortable_tag
     # Anonymous visitors have a daily limit, so the page knows what is left.
