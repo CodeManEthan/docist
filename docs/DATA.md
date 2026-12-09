@@ -43,9 +43,11 @@ operator CLI (`app.py` has `set-plan`, `verify-user` and `cleanup-data`,
 which never deletes a user). A user row, its active keys and live tokens stay
 until the operator deletes them in the database by hand; its old usage rows,
 spent tokens and revoked keys go earlier (see
-[Deleting old rows](#deleting-old-rows)). `/privacy` tells a user to email the contact address
-(`DOCIST_CONTACT_EMAIL`) to have their account, keys and usage removed. No
-env var controls how long a row is kept.
+[Deleting old rows](#deleting-old-rows)). `/privacy` tells a user to email
+the contact address (`DOCIST_CONTACT_EMAIL`) to have their account, keys and
+usage removed. `DOCIST_DATA_RETENTION_DAYS` controls how long usage rows,
+used or expired tokens and revoked keys are kept; no env var controls the
+rest (the user row, active keys and live tokens).
 
 ## Sessions
 
