@@ -141,7 +141,7 @@ class TestLoadIdentity:
             from flask import session
             session["owner"] = "stale"
             identity.login_user(user)
-            assert session["uid"] == user.id and session["epoch"] == 0
+            assert session["uid"] == user.id and session["epoch"] == user.session_epoch
             assert session.permanent and "owner" not in session
             assert identity.current_user() is user
             identity.logout_user()

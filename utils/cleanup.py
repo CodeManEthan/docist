@@ -34,6 +34,26 @@ def prune_old_files(folder, max_age, now=None):
     return removed
 
 
+def remove_owned_results(folder, owner):
+    """Delete every result in ``folder`` whose stored name starts with the
+    16-hex ``owner`` tag (utils/naming.py). Returns the number removed."""
+    from utils.naming import owner_of
+    removed = 0
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return 0
+    for name in entries:
+        if owner_of(name) != owner:
+            continue
+        try:
+            os.remove(os.path.join(folder, name))
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 class OutputJanitor:
     """Throttled wrapper: calls prune_old_files at most once per interval."""
 

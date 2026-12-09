@@ -560,6 +560,34 @@ class Store:
         shutil.rmtree(trash, ignore_errors=True)
         return True
 
+    def remove_owned(self, owner):
+        """Remove every entry ``owner`` staged, live or not (account deletion).
+
+        Unlike :meth:`remove_if_dead` this does not wait for the use lock: a
+        build reading the entry keeps its open files and the directory goes
+        with the rest. Returns the number of entries removed.
+        """
+        removed = 0
+        for stage_id in self._entry_names():
+            entry = self.entry_dir(stage_id)
+            with _locked(os.path.join(entry, META_LOCK), fcntl.LOCK_EX) as meta_fd:
+                if meta_fd is None:
+                    continue
+                meta = self.read_meta(stage_id)
+                if meta is None or not _owner_ok(meta, owner):
+                    continue
+                trash = os.path.join(self.trash_root, f'{stage_id}-{secrets.token_hex(4)}')
+                with self._ledger() as ledger:
+                    try:
+                        os.rename(entry, trash)
+                    except FileNotFoundError:
+                        continue
+                    _ledger_remove(ledger, meta.get('subject'), stage_id)
+                    ledger['dirty'] = True
+            shutil.rmtree(trash, ignore_errors=True)
+            removed += 1
+        return removed
+
     def sweep_subject(self, subject):
         """Remove ``subject``'s dead entries (before a cap refusal)."""
         with self._ledger() as ledger:

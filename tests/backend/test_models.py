@@ -72,12 +72,13 @@ class TestUser:
     def test_defaults_and_flags(self, ctx):
         user = _user()
         assert user.plan == "free" and not user.is_paid
-        assert not user.is_verified and user.session_epoch == 0
+        start = user.session_epoch
+        assert not user.is_verified and 0 <= start < 2 ** 30
         assert not user.disabled and user.created_at is not None
         user.plan = "lifetime"
         user.verified_at = utcnow()
         user.bump_epoch()
-        assert user.is_paid and user.is_verified and user.session_epoch == 1
+        assert user.is_paid and user.is_verified and user.session_epoch == start + 1
 
 
 class TestApiKey:
