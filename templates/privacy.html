@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docist &mdash; Privacy{% if legal_draft %} (draft){% endif %}</title>
+    {% if legal_draft %}<meta name="robots" content="noindex">{% endif %}
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    {% include "_head.html" %}
+    <link rel="stylesheet" href="/static/style.css">
+    {% include "_csrf_head.html" %}
+</head>
+<body class="legal-page">
+    {% include "_nav.html" %}
+    <div class="container">
+        {% include "_legal_status.html" %}
+        <h1><span class="h1-icon"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><defs><linearGradient id="h1-grad" gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22"><stop offset="0" stop-color="#ff8a3d"/><stop offset="0.5" stop-color="#ff4d5e"/><stop offset="1" stop-color="#ff5fa8"/></linearGradient></defs><g fill="none" stroke="url(#h1-grad)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></g></svg></span>Privacy</h1>
+        <p class="subtitle">What this Docist server keeps about you, where, and for how long. Every time on this page is this server's current setting.</p>
+
+        <section class="account-section legal-note" id="teachers">
+            <h2>A note for teachers and schools</h2>
+            <p>Docist has no FERPA agreement and no district data-privacy agreement with anyone. Keep student records out of it: don't upload grades, IEPs, rosters, report cards or anything else that identifies a student.</p>
+        </section>
+
+        <section class="account-section" id="files">
+            <h2>Your files</h2>
+            <ul>
+                <li><strong>Uploads</strong> are processed in a temporary folder that is deleted when your request finishes. They are not kept.</li>
+                <li><strong>Results</strong> from the browser tools are kept for <span data-retention="results">{{ kept_for(output_max_age_seconds) }}</span> so you can download them, then deleted. Only your browser session (or your account) can fetch them. A result's file name is based on the name of the file you uploaded.</li>
+                <li><strong>Packet Builder files</strong> are converted to PDF and kept while you work, with their original file names. Each is deleted <span data-retention="staging-ttl">{{ kept_for(staging_ttl_seconds) }}</span> after your last use or <span data-retention="staging-max">{{ kept_for(staging_max_seconds) }}</span> after you added it, whichever comes first.</li>
+                <li><strong>The API</strong> sends the result straight back and keeps nothing on disk.</li>
+            </ul>
+            <p>Cleanup runs on the next visit after a file is due, so on a quiet server a file can last a little longer than the time above.</p>
+        </section>
+
+        <section class="account-section" id="guests">
+            <h2>Using Docist without an account</h2>
+            <p>Guests get {{ limit_anon }} operations a day. To count them, Docist stores a one-way keyed hash of your IP address with a daily count. Your IP address itself is never written to the database. These daily counts are not deleted.</p>
+            <p>To slow down abuse, the server also holds recent IP addresses, and the email addresses typed into the sign-in and password-reset forms, in memory only, never on disk. Each is needed for between {{ rate_window }} seconds and an hour, but can stay in memory until the server restarts.</p>
+        </section>
+
+        <section class="account-section" id="accounts">
+            <h2>Accounts</h2>
+            <ul>
+                <li>Your <strong>email address</strong>, a <strong>hash of your password</strong> (never the password itself), your plan, and when you signed up and verified.</li>
+                <li>A daily count of your operations. Until you verify your email address, that count is kept against the hashed IP address, as for guests, not against your account.</li>
+                <li><strong>API keys</strong>: only a hash of each key, its first few characters, your label and when it was created, last used and revoked. The full key is shown once and never stored.</li>
+                <li><strong>Sign-in</strong> uses a signed cookie in your browser that lasts {{ session_days }} days. Changing your password or signing out everywhere ends every other session.</li>
+                <li>Verification links work for {{ verify_hours }} hours and reset links for {{ reset_hours }} hour{{ '' if reset_hours == 1 else 's' }}. Only a hash of each link's code is stored.</li>
+            </ul>
+            <p>Account data is kept until the account is deleted. There is no delete button yet: email {% include "_contact.html" %} to have your account, keys and usage removed.</p>
+        </section>
+
+        <section class="account-section" id="email">
+            <h2>Email</h2>
+            {% if email_backend == 'resend' %}
+            <p>Verification and password-reset emails are sent through Resend, an email delivery service, which receives your address and the message.</p>
+            {% elif email_backend == 'smtp' %}
+            <p>Verification and password-reset emails are sent through an outgoing mail server set up by the operator, which receives your address and the message.</p>
+            {% else %}
+            <p>This server doesn't send email yet. Verification and password-reset messages, including your address and the link, are written to the server's log instead.</p>
+            {% endif %}
+            <p>Docist sends no newsletters or marketing email.</p>
+        </section>
+
+        <section class="account-section" id="browser">
+            <h2>In your browser</h2>
+            <p>Besides the sign-in cookie, the pages save a few things in your browser's local storage: your paper size, whether you turned the walkthrough off, and Packet Builder drafts (file names and layout, cleared after <span data-retention="drafts">{{ kept_for(staging_max_seconds) }}</span>). Clearing your browser's site data removes them. While the walkthrough runs, its place is kept in the tab's session storage, which goes when you close the tab.</p>
+        </section>
+
+        <section class="account-section" id="logs">
+            <h2>Logs and third parties</h2>
+            <p>Docist has no analytics, ads or tracking. The server writes errors to its log, which can include a file name or the page that failed; the hosting provider keeps that log under its own terms. Fonts and scripts are served by Docist itself, so your browser does not contact any other site when a page loads.</p>
+        </section>
+
+        <section class="account-section" id="contact">
+            <h2>Contact</h2>
+            <p>Questions, or a request to see or delete your data: {% include "_contact.html" %}</p>
+            <p>See also the <a href="/terms">terms</a>.</p>
+        </section>
+    </div>
+    {% include "_footer.html" %}
+</body>
+</html>

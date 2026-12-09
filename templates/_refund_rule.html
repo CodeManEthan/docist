@@ -1,0 +1,6 @@
+{#- The refund rule, worded once: /refunds and /terms include it inside a <ul>,
+    and so does /pricing next to its subscribe button. refund_days is
+    routes/legal.py's REFUND_DAYS constant, not a setting. -#}
+<li>A full refund within <span data-refund-days>{{ refund_days }}</span> days of a charge, on request.</li>
+<li>Cancel anytime: access continues to the end of the period you have already paid for.</li>
+<li>No partial refunds after <span data-refund-days>{{ refund_days }}</span> days.</li>

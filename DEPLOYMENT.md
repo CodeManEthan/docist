@@ -72,6 +72,23 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_COMMIT` | *(unset)* | The deployed commit. `/healthz` reports its first 12 characters as `commit`; when it is unset, Railway's `RAILWAY_GIT_COMMIT_SHA` is used, and with neither `commit` is `null`. Set it where the platform doesn't, e.g. `DOCIST_COMMIT=$(git rev-parse HEAD)` when you start the server. |
 | `FLASK_DEBUG` | off | Dev server debugger/reloader. **Never set in production**: the Werkzeug debugger is remote code execution for anyone who can reach it. |
 
+Settings added for the launch are in [Launch settings](#launch-settings) below.
+
+### Launch settings
+
+Every setting added for the launch, in one place; `app.py`'s docstring lists
+the same ones. Each is read once at start: change it and restart. The
+defaults keep the site as it is: the legal pages marked as drafts.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DOCIST_CONTACT_EMAIL` | *(unset)* | The one contact address `/privacy`, `/terms` and `/refunds` give, for questions, refunds and account removal. Unset, each page shows `[contact address not set]` instead, and startup logs a warning naming this setting. |
+| `DOCIST_LEGAL_DRAFT` | on | While on, `/privacy`, `/terms` and `/refunds` open with "Draft, not yet in effect.", say "(draft)" in their titles, carry `<meta name="robots" content="noindex">` and are kept out of any sitemap. No page links to them. Set it to `0` to publish them: each then shows `DOCIST_LEGAL_EFFECTIVE_DATE` instead. |
+| `DOCIST_LEGAL_EFFECTIVE_DATE` | *(unset)* | The date the three pages show once `DOCIST_LEGAL_DRAFT` is off, printed as written (e.g. `1 January 2027`). Unset, the pages show `[effective date not set]`. |
+
+The refund window is not a setting: it is 14 days, a constant in
+`routes/legal.py`, so the published refund rule changes only with the code.
+
 ### The Word engine
 
 Paid accounts' Word files are rendered by LibreOffice Writer (installed in

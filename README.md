@@ -2,24 +2,31 @@
 
 [![tests](https://github.com/CodeManEthan/docist/actions/workflows/tests.yml/badge.svg)](https://github.com/CodeManEthan/docist/actions/workflows/tests.yml)
 
-A self-hosted document toolkit. Build one PDF packet from files of any kind in the Packet Builder, merge 16 file types into one PDF, convert files across 102 format pairs, edit and split pages, impose booklets, export to images or text with OCR, and stamp, watermark and password-protect documents. Seven browser tools and a REST API, open to anonymous visitors within a daily limit, with email accounts for more.
+Docist turns a pile of Word files, PDFs, phone photos and spreadsheets into one numbered, ready-to-print packet. Drop the files into the Packet Builder, drag pages into order, add a cover, section dividers and a linked contents page, and download a single PDF with page numbers and bookmarks; Print Prep then folds it into a saddle-stitch booklet. The one-file tools are also a REST API, and underneath sits a converter that covers 102 format pairs. Guests can use it within a daily limit; email accounts get more.
+
+The source is published so it can be read and evaluated. It is not open source: using, running or hosting Docist needs the author's written permission. See [LICENSE](LICENSE) for what is and isn't permitted.
+
+Docist was built with AI coding tools.
 
 ![The Packet Builder: three sample files added and expanded into pages, the note's page dragged between the report's two pages, a cover added, and a five-page packet built](docs/demo.gif)
 
-Live demo: [docist-production.up.railway.app](https://docist-production.up.railway.app). No account needed: guests get 30 operations a day. Accounts sign up with an emailed verification link. The API works with a key from `/account`, or keyless at the guest limit.
+Live demo: [docist-production.up.railway.app](https://docist-production.up.railway.app). No account needed: the demo gives guests 30 operations a day (`DOCIST_LIMIT_ANON`, whose default in the code is 10). Accounts sign up with an emailed verification link. The API works with a key from `/account`, or keyless at the guest limit.
 
 ## Highlights
 
-- **Seven tool pages plus a REST API.** Packet Builder, Merge & Convert, Convert Files, Page Tools, Print Prep, Export, Watermark & Security, and a versioned `/api/v1` with docs served at `/api`.
-- **Plugin architecture.** Converters (`anything → PDF`) and transforms (`anything → anything`) are modules the app finds at startup, with no registry file to edit. When no direct transform exists, the registry pivots through PDF, so `DOCX → PNG` works without anyone writing it.
-- **Page thumbnails throughout.** The Packet Builder can show every page of every file, every PDF added to the merge list shows its first page, and Page Tools renders a clickable grid of the whole document that fills the page-range box for you.
-- **More than 1,700 backend tests and 300 frontend tests.** pytest and `node:test`, run in CI on Python 3.11 and 3.12, covering every converter, transform, PDF operation, route and hardening rule.
+- **A packet from a pile of files.** The Packet Builder takes 16 file types (PDF, Word, Excel, CSV, Markdown, HTML, text, RTF, SVG, and photos and images in HEIC, JPG, PNG, WebP, TIFF, GIF and BMP) and builds one PDF. Every file can be expanded into its pages, and any page can be dragged anywhere, by mouse, keyboard or touch.
+- **Ready to print.** A cover, section dividers, a contents page whose lines link to their pages, page numbers, one bookmark per file, and sections that start on a right-hand page for double-sided printing. Print Prep imposes the result as a saddle-stitch booklet or 2- or 4-up sheets, on Letter or A4.
+- **A REST API for the one-file tools.** 16 `POST` endpoints and a `GET /api/v1/formats` discovery call under a versioned `/api/v1`. The finished file comes back in the response body, and `/api` serves the full reference with a `curl` example for each.
+- **A converter underneath.** 102 format pairs across images, documents and data. When no direct transform exists, the registry pivots through PDF, so `DOCX → PNG` works without anyone writing it. OCR reads scans and photos in 14 languages in the Docker image.
+- **The rest of the toolkit.** Merge & Convert, Page Tools (extract, remove, rotate, split, compress, make searchable), Export to images or text, and Watermark & Security (watermarks, headers and footers, Bates numbers, AES-256 passwords), with page thumbnails wherever you pick pages.
+- **Plugin architecture.** Converters (`anything → PDF`) and transforms (`anything → anything`) are modules the app finds at startup, with no registry file to edit.
+- **More than 1,800 backend tests and 400 frontend tests.** pytest and `node:test`, run in CI on Python 3.11 and 3.12, covering every converter, transform, PDF operation, route and hardening rule.
 - **Accounts and daily limits.** Anonymous use with a per-IP daily allowance, email and password accounts with a larger one, per-user API keys, and results only their owner can download.
 - **Hardened for deployment.** CSRF protection, per-IP rate limiting, magic-byte content sniffing on every upload, traversal-proof downloads, each tool's work in its own capped child process, and AES-256 PDF encryption.
 
-## Quick start
+## How the demo is run
 
-Needs Python 3.11+ on Linux (macOS should work; untested).
+This is how the author runs Docist, locally and for the live demo. It is here to be read: running Docist yourself needs the author's written permission, per [LICENSE](LICENSE). It needs Python 3.11+ on Linux (macOS should work; untested).
 
 ```bash
 git clone https://github.com/CodeManEthan/docist.git
@@ -29,16 +36,16 @@ python3 -m venv .venv
 ./run.sh
 ```
 
-Then open http://localhost:5010. `./run.sh prod` runs gunicorn (`--preload`, 2 workers) on `127.0.0.1:5010` instead of the dev server, and `DOCIST_PORT=8080 ./run.sh` picks another port.
+`./run.sh` serves the dev server at http://localhost:5010. `./run.sh prod` runs gunicorn (`--preload`, 2 workers) on `127.0.0.1:5010` instead of the dev server, and `DOCIST_PORT=8080 ./run.sh` picks another port.
 
-Or with Docker (the image listens on 5010 and includes Tesseract, its 14 OCR languages and LibreOffice):
+The live demo runs on Railway, which builds the `Dockerfile` (`railway.json`). The image listens on 5010 and includes Tesseract, its 14 OCR languages and LibreOffice; built and run locally, it is:
 
 ```bash
 docker build -t docist .
 docker run -p 5010:5010 docist
 ```
 
-Accounts live in SQLite under `instance/` unless `DATABASE_URL` points at Postgres. Emails are logged to the terminal until a sender is configured. OCR needs system packages (see [Requirements](#requirements)); without them the app runs and the OCR options are greyed out. See `DEPLOYMENT.md` for the production settings (`DOCIST_SECRET_KEY`, `DOCIST_COOKIE_SECURE`, `DOCIST_TRUSTED_PROXIES`, the email backends).
+Accounts live in SQLite under `instance/` unless `DATABASE_URL` points at Postgres. Emails are logged to the terminal until a sender is configured. OCR needs system packages (see [Requirements](#requirements)); without them the app runs and the OCR options are greyed out. `DEPLOYMENT.md` describes the production settings (`DOCIST_SECRET_KEY`, `DOCIST_COOKIE_SECURE`, `DOCIST_TRUSTED_PROXIES`, the email backends).
 
 ## Features
 
@@ -145,7 +152,7 @@ Every one-file tool, scriptable. The Packet Builder is browser-only. Send a mult
 | `GET` | `/api/v1/formats` | Discovery JSON: operations, merge inputs, the conversion matrix, paper sizes, OCR languages |
 
 ```bash
-curl -X POST http://localhost:5010/api/v1/merge \
+curl -X POST https://docist-production.up.railway.app/api/v1/merge \
   -H "Authorization: Bearer $DOCIST_API_KEY" \
   -F "files[]=@chapter1.pdf" \
   -F "files[]=@notes.md" \
@@ -160,9 +167,9 @@ Call it with an API key from `/account`, sent as a bearer token. Sign up, verify
 
 ## Security & Deployment
 
-Docist ships hardened for small self-hosted deployments (see `DEPLOYMENT.md` for the full recipe — gunicorn, nginx, systemd):
+Docist ships hardened for deployment (`DEPLOYMENT.md` describes how the live demo is run, and the gunicorn, nginx and systemd setup):
 
-- **Anonymous use, daily limits** — every tool works without an account, up to `DOCIST_LIMIT_ANON` operations a day per IP (default 10). A verified free account gets `DOCIST_LIMIT_FREE` (default 50); any paid plan is unlimited by default. One operation is one successful tool POST or API call; the count resets at midnight UTC and the nav shows what is left.
+- **Anonymous use, daily limits** — every tool works without an account, up to `DOCIST_LIMIT_ANON` operations a day per IP (default 10; the live demo sets 30). A verified free account gets `DOCIST_LIMIT_FREE` (default 50); any paid plan is unlimited by default. One operation is one successful tool POST or API call; the count resets at midnight UTC and the nav shows what is left.
 - **Accounts** — email and password (scrypt hashes), email verification and password reset through a pluggable sender (`console`, SMTP or Resend), 30-day signed sessions (`HttpOnly`/`SameSite=Lax`, `Secure` behind HTTPS), "sign out everywhere", and throttled login/signup/reset forms. Unverified accounts stay on guest limits. Plans are set with `flask --app app set-plan EMAIL PLAN`; there is no billing yet.
 - **CSRF protection** — every browser POST carries a per-session token; `/api/v1` ignores the cookie and takes an API key instead.
 - **Safe, owner-bound downloads** — the shared `/download` endpoint refuses path traversal, serves only plain filenames inside `output/`, and answers 404 unless the result was made by the same browser session or signed-in user.
@@ -234,6 +241,7 @@ docist/
 │   ├── watermark.py           # Text watermarking
 │   ├── stamp.py               # Header/footer, Bates numbering
 │   ├── preview.py             # Page thumbnail rendering (pypdfium2)
+│   ├── pdfium_lock.py         # One lock around every pypdfium2 call
 │   ├── security.py            # Protect (AES-256) / unlock
 │   ├── office.py              # Word engine: headless LibreOffice (paid plans)
 │   ├── jobs.py                # Each request's work in a forked, capped child
@@ -242,14 +250,15 @@ docist/
 ├── transforms/                # File-to-file transform plugins (auto-discovered,
 │                              #   with automatic pivot-through-PDF routing)
 ├── utils/                     # Web-layer helpers: identity, CSRF, metering,
-│                              #   mailer, owner-bound result names, upload
-│                              #   sniffing, packet staging, output pruning,
-│                              #   rate limiter
+│                              #   mailer, the public address (public_url.py),
+│                              #   owner-bound result names, upload sniffing,
+│                              #   render options, packet staging, output
+│                              #   pruning, rate limiter
 ├── templates/                 # Web interface (one page per tool area, the
 │                              #   auth and account pages, shared partials)
 │   └── api.html               # Rendered REST API reference served at /api
 ├── static/                    # Shared theme CSS + per-page JS
-│   ├── fonts/                 # Inter and JetBrains Mono, self-hosted woff2,
+│   ├── fonts/                 # Inter and JetBrains Mono woff2, served by Docist,
 │   │                          #   each family's OFL.txt beside its files
 │   ├── vendor/sortablejs/     # SortableJS 1.15.7 for the Packet Builder,
 │   │                          #   its MIT LICENSE beside it
@@ -264,9 +273,11 @@ docist/
 ├── .github/workflows/         # CI: pytest on 3.11 and 3.12, node --test,
 │                              #   the MCP engine's tests
 ├── Dockerfile, railway.json   # The production image and its Railway config
+├── run.sh                     # Dev server, or gunicorn with `prod`
 ├── instance/                  # SQLite database + persisted secret key (gitignored)
 ├── output/                    # Processed results (auto-pruned, gitignored)
 ├── staging/                   # Packet Builder's staged files (auto-swept, gitignored)
+├── LICENSE                    # Proprietary: read and evaluate only
 ├── QUICKSTART.md              # Install, run, first test
 ├── DEPLOYMENT.md              # Production setup: env vars, accounts, email,
 │                              #   staging, Railway, nginx, systemd
@@ -276,13 +287,15 @@ docist/
 
 ## Testing
 
+CI runs both suites:
+
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest tests        # more than 1,700 backend tests (and the page-serving tests)
-node --test tests/frontend/*.test.js    # more than 300 frontend pure-logic tests
+.venv/bin/python -m pytest tests        # more than 1,800 backend tests (and the page-serving tests)
+node --test tests/frontend/*.test.js    # more than 400 frontend pure-logic tests
 ```
 
-GitHub Actions runs both on every push and pull request (`.github/workflows/tests.yml`), and in a third job the MCP engine's tests, which [`integrations/README.md`](integrations/README.md) describes. Hand-test checklists for what only a person can judge are in `tests/manual/`.
+GitHub Actions runs them on every push and pull request (`.github/workflows/tests.yml`), and in a third job the MCP engine's tests, which [`integrations/README.md`](integrations/README.md) describes. Hand-test checklists for what only a person can judge are in `tests/manual/`.
 
 ## Requirements
 
