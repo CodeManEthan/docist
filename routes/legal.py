@@ -3,7 +3,7 @@
 
 Both describe what this instance actually does, so every figure that an env
 var can change is read from the app config when the page is rendered: how
-long results and staged files are kept, the daily limits, the upload cap, the
+long results, staged files and old account records are kept, the daily limits, the upload cap, the
 session lifetime and which email backend sends mail. docs/DATA.md is the full
 inventory these pages summarize.
 
@@ -49,6 +49,7 @@ def _facts():
         'session_days': config['PERMANENT_SESSION_LIFETIME'].days,
         'verify_hours': _hours(TOKEN_TTL['verify']),
         'reset_hours': _hours(TOKEN_TTL['reset']),
+        'retention_days': int(config['DATA_RETENTION_DAYS']),
         'limit_anon': config['LIMIT_ANON'],
         'limit_free': config['LIMIT_FREE'],
         'limit_paid': config['LIMIT_PAID'],

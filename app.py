@@ -44,6 +44,10 @@ local development):
     DOCIST_STAGING_MAX_HOURS       a staged packet file expires this long after
                                    it was staged, however often it is renewed
                                    (default 24)
+    DOCIST_DATA_RETENTION_DAYS     daily usage rows, used or expired email
+                                   tokens and revoked API keys are deleted
+                                   this many days on (default 90; 0 keeps
+                                   them forever; utils/retention.py)
     DOCIST_COOKIE_SECURE           set to 1 when serving over HTTPS
     DOCIST_CONTACT_EMAIL           the address /privacy and /terms give for
                                    questions and deletion requests (unset: the
@@ -75,6 +79,9 @@ Operator commands:
 
     flask --app app set-plan EMAIL PLAN    set a user's plan ('free' or paid)
     flask --app app verify-user EMAIL      mark a user's email verified
+    flask --app app cleanup-data [--dry-run]
+                                           delete (or count) the rows older
+                                           than DOCIST_DATA_RETENTION_DAYS
 """
 import fcntl
 import importlib
@@ -99,7 +106,8 @@ from models import User, database_url, db, utcnow
 from pdf_ops import jobs, office
 from pdf_ops.limits import LimitError
 from utils import csrf, identity, metering, uploads
-from utils.cleanup import OutputJanitor, StagingJanitor
+from utils.retention import purge_old_data
+from utils.cleanup import OutputJanitor, RetentionJanitor, StagingJanitor
 from utils.ratelimit import RateLimiter
 
 
@@ -108,6 +116,24 @@ def _env_int(name, default):
         return int(os.environ[name])
     except (KeyError, ValueError):
         return default
+
+
+def _env_days(name, default):
+    """A whole number of days, 0 or more. Unset, non-numeric or negative
+    falls back to ``default``, like the other numeric settings; a value that
+    is set but unusable also logs a warning."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = -1
+    if value < 0:
+        app.logger.warning('%s=%r is not a whole number of days (0 or more); '
+                           'using %d.', name, raw, default)
+        return default
+    return value
 
 
 def _env_flag(name, default=False):
@@ -219,6 +245,7 @@ app.config['RATE_LIMIT_ENABLED'] = True
 app.config['OUTPUT_MAX_AGE'] = _env_int('DOCIST_OUTPUT_MAX_AGE_MINUTES', 24 * 60) * 60
 app.config['STAGING_TTL_MINUTES'] = _env_int('DOCIST_STAGING_TTL_MINUTES', 120)
 app.config['STAGING_MAX_HOURS'] = _env_int('DOCIST_STAGING_MAX_HOURS', 24)
+app.config['DATA_RETENTION_DAYS'] = _env_days('DOCIST_DATA_RETENTION_DAYS', 90)
 app.config['CSRF_ENABLED'] = True
 app.config['METERING_ENABLED'] = True
 app.config['LIMIT_ANON'] = _env_int('DOCIST_LIMIT_ANON', 10)
@@ -340,6 +367,9 @@ app.limiter = RateLimiter(
 )
 _janitor = OutputJanitor(max_age=app.config['OUTPUT_MAX_AGE'], interval=300)
 _staging_janitor = StagingJanitor(interval=300)
+# Old usage rows, spent email tokens and revoked keys: hourly is plenty for a
+# limit counted in days.
+_retention_janitor = RetentionJanitor(interval=3600)
 
 
 def _rate_limit():
@@ -361,12 +391,15 @@ def _before_request():
     """The one before-request chain, in order. The cheapest refusal runs first,
     and nothing that costs a DB lookup or a body parse runs before the per-IP
     limiter."""
-    # 1. Prune stale results and sweep the packet staging store
-    #    opportunistically (each throttled inside its janitor). Skipped under
-    #    test so suites never touch the real output or staging folders.
+    # 1. Prune stale results, sweep the packet staging store and delete
+    #    database rows past the retention limit, opportunistically (each
+    #    throttled inside its janitor; the retention one never raises).
+    #    Skipped under test so suites never touch the real output or staging
+    #    folders.
     if not app.testing:
         _janitor.maybe_prune(app.config['OUTPUT_FOLDER'])
         _staging_janitor.maybe_sweep(app.config)
+        _retention_janitor.maybe_purge(app.config, app.logger)
 
     # 2. Per-IP POST rate limit, so 401s and CSRF 400s are limited too.
     if request.method == 'POST' and app.config['RATE_LIMIT_ENABLED']:
@@ -461,6 +494,25 @@ def verify_user(email):
         user.verified_at = utcnow()
         db.session.commit()
     click.echo(f'{user.email}: verified')
+
+
+@app.cli.command('cleanup-data')
+@click.option('--dry-run', is_flag=True,
+              help='Only count the rows that would be deleted.')
+def cleanup_data(dry_run):
+    """Delete usage rows, used or expired email tokens and revoked API keys
+    older than DOCIST_DATA_RETENTION_DAYS."""
+    days = app.config['DATA_RETENTION_DAYS']
+    if days <= 0:
+        click.echo('DOCIST_DATA_RETENTION_DAYS is 0: cleanup is off, nothing '
+                   'deleted.')
+        return
+    counts = purge_old_data(days, dry_run=dry_run)
+    verb = 'would delete' if dry_run else 'deleted'
+    click.echo(f'Older than {days} days, {verb}:')
+    click.echo(f"  usage rows:     {counts['usage']}")
+    click.echo(f"  email tokens:   {counts['email_tokens']}")
+    click.echo(f"  revoked keys:   {counts['api_keys']}")
 
 
 # Auto-register every blueprint in the routes package: any module there

@@ -69,6 +69,7 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_OUTPUT_MAX_AGE_MINUTES` | `1440` | Results in `output/` older than this are pruned automatically (check runs at most every 5 minutes, piggybacked on requests). |
 | `DOCIST_STAGING_TTL_MINUTES` | `120` | A file staged in the Packet Builder is deleted this long after its last use. An open Packet Builder tab keeps renewing the files it holds. |
 | `DOCIST_STAGING_MAX_HOURS` | `24` | A staged file is deleted this long after it was added, however often it is renewed. |
+| `DOCIST_DATA_RETENTION_DAYS` | `90` | Daily usage rows, used or expired email tokens and API keys revoked more than this many days ago are deleted (hourly, piggybacked on requests; or by hand with `flask --app app cleanup-data`). `0` keeps them forever. Active keys, live tokens and user rows are never touched. `/privacy` states the number. A negative or non-numeric value logs a warning and falls back to `90`. |
 | `DOCIST_CONTACT_EMAIL` | *(unset)* | The address `/privacy` and `/terms` give for questions and data-deletion requests. Unset, both pages show a visible placeholder instead. `docs/DATA.md` lists everything the pages summarize. |
 | `DOCIST_REFUND_DAYS` | `14` | The refund window `/refunds` and `/terms` state: a full refund within this many days of a charge, on request, and no partial refunds after it. A value under 1 falls back to 14. |
 | `DOCIST_LEGAL_DRAFT` | on | While on, `/terms` and `/refunds` open with "Draft, not yet in effect." Set it to `0` to publish them: the line is dropped and each page shows `DOCIST_LEGAL_EFFECTIVE_DATE` instead. |
@@ -148,6 +149,18 @@ workers fork.
   (`${{Postgres.DATABASE_URL}}`). **SQLite on Railway is ephemeral**: without a
   volume, every deploy starts with an empty database and nobody's account
   survives.
+
+**Old rows.** Usage rows, used or expired email tokens and revoked API keys
+older than `DOCIST_DATA_RETENTION_DAYS` (90 by default) are deleted at most
+once an hour per worker, on the back of incoming requests, the same way the
+`output/` and `staging/` janitors run. Several workers may run it close
+together; that is safe, and a failure is logged without affecting the
+request. To run it by hand, or to see what it would remove:
+
+```bash
+flask --app app cleanup-data --dry-run   # count only
+flask --app app cleanup-data             # delete, and print the counts
+```
 
 ### Railway checklist
 

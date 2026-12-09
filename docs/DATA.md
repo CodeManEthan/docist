@@ -14,9 +14,9 @@ read from the running app's config, so they follow the env vars below.
 |---|---|---|---|
 | Email address, password hash, account dates, plan | database, `users` table | until the operator deletes the row (no delete feature) | none |
 | Session cookie (user id, session epoch, CSRF token, anonymous owner id) | the visitor's browser, signed | 30 days after sign-in; browser session when signed out | none (fixed at 30 days in `app.py`) |
-| API key hash, prefix, label, dates | database, `api_keys` table | until the operator deletes the row; revoking keeps the row | none |
-| Email verify / reset token hashes | database, `email_tokens` table | usable 48 h / 1 h; the rows are never deleted | none (fixed in `models.py`) |
-| Daily usage counts per hashed IP or per user | database, `usage` table | the rows are never deleted | none |
+| API key hash, prefix, label, dates | database, `api_keys` table | active keys: until the operator deletes the row; revoked keys: `DOCIST_DATA_RETENTION_DAYS` after revoking (default 90) | `DOCIST_DATA_RETENTION_DAYS` (revoked keys only) |
+| Email verify / reset token hashes | database, `email_tokens` table | usable 48 h / 1 h; deleted `DOCIST_DATA_RETENTION_DAYS` after use or expiry (default 90) | lifetimes fixed in `models.py`; deletion by `DOCIST_DATA_RETENTION_DAYS` |
+| Daily usage counts per hashed IP or per user | database, `usage` table | `DOCIST_DATA_RETENTION_DAYS` after the day (default 90) | `DOCIST_DATA_RETENTION_DAYS` |
 | Raw client IPs and emails in throttles | worker memory | at least the throttle window; until restart at worst | `DOCIST_RATE_WINDOW` (POST limiter only) |
 | Uploaded files | per-request temp directory | until the request ends | none |
 | Results (with the uploaded file's name in the file name) | `output/` | `DOCIST_OUTPUT_MAX_AGE_MINUTES` (default 1440 = 24 h), then pruned | `DOCIST_OUTPUT_MAX_AGE_MINUTES` |
@@ -39,9 +39,11 @@ salt by default). The plain password is never stored or logged.
 `created_at` (`models.py:65-69`).
 
 **Retention.** There is no account-deletion feature, in the web app or the
-operator CLI (`app.py`, `set-plan` and `verify-user` only). A user row and
-everything tied to it stays until the operator deletes it in the database by
-hand. No env var controls it.
+operator CLI (`app.py`, `set-plan` and `verify-user` only). A user row stays
+until the operator deletes it in the database by hand, and so do its active
+API keys and its live tokens (old usage rows, revoked keys and spent tokens
+are deleted on their own; see "Deleting old rows"). No env var controls how
+long a user row is kept.
 
 ## Sessions
 
@@ -56,14 +58,14 @@ that holds it, and nothing about the session is stored on the server.
 
 **How long.** A sign-in makes the session permanent
 (`utils/identity.py:110`), and `PERMANENT_SESSION_LIFETIME` is 30 days
-(`app.py:203`). A guest session (CSRF token, owner id) lasts until the
+(`app.py:229`). A guest session (CSRF token, owner id) lasts until the
 browser closes. Changing the password, "sign out everywhere" and a password
 reset bump `session_epoch`, which invalidates every earlier session
 (`models.py:81-83`, `routes/account.py:59-87`). The 30 days are fixed in
 code; no env var.
 
 **Secret key.** `DOCIST_SECRET_KEY`, or a key persisted in
-`instance/secret_key` (`app.py:189-196`). Not personal data, but it keys the
+`instance/secret_key` (`app.py:215-222`). Not personal data, but it keys the
 IP hashes, owner tags and session signatures below; rotating it signs everyone
 out and unlinks every stored IP hash from the address it came from.
 
@@ -78,7 +80,10 @@ the request that created it (`routes/account.py:102-106`), and is never stored.
 (`models.py:136-138`).
 
 **How long.** Revoking a key sets `revoked_at` (`routes/account.py:111-120`,
-`models.py:141-148`); the row is kept. Rows are never deleted. No env var.
+`models.py:141-148`); the row is kept until `DOCIST_DATA_RETENTION_DAYS`
+(default 90) after that time, then deleted (see "Deleting old rows" below).
+An active key's row is never deleted, however old, until the operator
+deletes it by hand.
 
 ## Email verification and reset tokens
 
@@ -88,8 +93,10 @@ raw token only travels in the emailed link.
 
 **How long.** A verify token works for 48 hours, a reset token for 1 hour
 (`models.py:26-29`); a new reset token voids older unused ones
-(`models.py:211-217`). Used and expired rows are never deleted. The lifetimes
-are constants in code; no env var.
+(`models.py:211-217`, which marks them used). A used row is deleted
+`DOCIST_DATA_RETENTION_DAYS` (default 90) after `used_at`, an unused one that
+long after `expires_at` (see "Deleting old rows" below); a live token is
+never deleted. The lifetimes are constants in code; no env var.
 
 ## Metering by IP: daily usage
 
@@ -101,14 +108,30 @@ hex characters of an HMAC-SHA256 of the client IP, keyed by `SECRET_KEY`
 IPv6 client is grouped by its /64 network (`utils/identity.py:26-37`). For a
 verified account the subject is `u:<user id>` (`utils/metering.py:60`).
 
-**How long.** Rows are never deleted. Nothing prunes the `usage` table; no
-env var. (The daily limits themselves are `DOCIST_LIMIT_ANON`,
-`DOCIST_LIMIT_FREE` and `DOCIST_LIMIT_PAID`, `app.py:212-214`.)
+**How long.** A row is deleted once its `day` is more than
+`DOCIST_DATA_RETENTION_DAYS` (default 90) before today, UTC (see "Deleting
+old rows" below). Only today's row is ever read, by the daily limit and the
+usage line on `/account` and in the nav (`utils/metering.py`), so deleting
+older rows changes no limit or page. (The daily limits themselves are `DOCIST_LIMIT_ANON`,
+`DOCIST_LIMIT_FREE` and `DOCIST_LIMIT_PAID`, `app.py:239-241`.)
+
+## Deleting old rows
+
+`utils/retention.py` deletes, in one transaction: `usage` rows older than
+the limit, `email_tokens` rows used or expired more than the limit ago, and
+`api_keys` rows revoked more than the limit ago. It never deletes `users`
+rows, active keys or live tokens. The limit is `DOCIST_DATA_RETENTION_DAYS`
+(default 90; `0` turns it off, and the three tables then keep their rows
+forever). It runs at most once an hour per worker on the next request
+(`RetentionJanitor` in `utils/cleanup.py`, called beside the output and
+staging janitors in `app.py`), so on a quiet server a row can outlive the
+limit until the next request after it. `flask --app app cleanup-data`
+runs it by hand and prints the counts; `--dry-run` only counts.
 
 ## Raw IPs and email addresses in memory (throttles)
 
 **What.** The per-IP POST rate limiter keys on the raw client IP
-(`app.py:326-328`, `utils/ratelimit.py:17`). The sign-in, sign-up, resend and
+(`app.py:356-358`, `utils/ratelimit.py:17`). The sign-in, sign-up, resend and
 forgot-password throttles key on the raw IP and, for sign-in and
 forgot-password, on the normalized email address (`routes/auth.py:51-58`,
 used at `routes/auth.py:246`, `293`, `356`, `372`).
@@ -118,7 +141,7 @@ database.
 
 **How long.** A key's timestamps are dropped once they leave the window
 (`utils/ratelimit.py:19-23`): `DOCIST_RATE_WINDOW` seconds for the POST
-limiter (default 60, `app.py:205`), 15 minutes or 1 hour for the auth
+limiter (default 60, `app.py:231`), 15 minutes or 1 hour for the auth
 throttles (fixed in `routes/auth.py:53-58`). But a key whose window has
 passed is only removed from the dictionary once the limiter holds more than
 1024 keys (`utils/ratelimit.py:34-39`), so on a quiet instance an IP or email
@@ -139,7 +162,7 @@ temp directory for the length of one LibreOffice call
 `with` block exits. A worker killed mid-request can leave its directory behind
 in the system temp directory; Docist does not sweep that. No env var.
 
-`uploads/` (`app.py:181`, `184`) is created at start but no current route
+`uploads/` (`app.py:207`, `210`) is created at start but no current route
 writes to it.
 
 ## Results: `output/`
@@ -152,12 +175,12 @@ example `…_report-merged.pdf` (`utils/naming.py:22-34`, used e.g. at
 (`routes/merge.py:134-150`). API calls write nothing here: the file streams
 back from the request's temp directory (`routes/api.py:1-13`).
 
-**Where.** `OUTPUT_FOLDER` = `output/` (`app.py:182`).
+**Where.** `OUTPUT_FOLDER` = `output/` (`app.py:208`).
 
 **How long.** Files older than `DOCIST_OUTPUT_MAX_AGE_MINUTES` (default 1440,
-i.e. 24 hours; `app.py:207`) are deleted by the output janitor
-(`utils/cleanup.py:10-34`, `app.py:322`). The janitor runs at most every 5
-minutes and only when a request arrives (`app.py:348-350`), so a file can
+i.e. 24 hours; `app.py:233`) are deleted by the output janitor
+(`utils/cleanup.py:10-34`, `app.py:349`). The janitor runs at most every 5
+minutes and only when a request arrives (`app.py:380-383`), so a file can
 outlive the limit until the next request after it.
 
 ## Packet Builder staging: `staging/`
@@ -172,13 +195,13 @@ only the PDF made from it. `.ledger.json` repeats the owner, key, type and
 size per subject (`utils/staging.py:642-646`). Lane files are named by a hash
 of the subject (`utils/staging.py:203-204`, `603`).
 
-**Where.** `STAGING_FOLDER` = `staging/` (`app.py:183`).
+**Where.** `STAGING_FOLDER` = `staging/` (`app.py:209`).
 
 **How long.** An entry is dead `DOCIST_STAGING_TTL_MINUTES` after a tab last
 renewed it (default 120) or `DOCIST_STAGING_MAX_HOURS` after it was added
-(default 24), whichever comes first (`app.py:208-209`,
+(default 24), whichever comes first (`app.py:234-235`,
 `utils/staging.py:267-277`). The staging janitor deletes dead entries at most
-every 5 minutes, on the next request (`app.py:323`, `350`;
+every 5 minutes, on the next request (`app.py:350`, `382`;
 `utils/staging.py:572-595`). Lane files untouched for a day and temp
 directories older than an hour are removed by the same sweep
 (`utils/staging.py:79-80`).
