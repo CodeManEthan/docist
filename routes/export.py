@@ -19,6 +19,7 @@ from pdf_ops.ocr import is_available as ocr_is_available
 from pdf_ops.ocr_langs import language_choices
 from utils.render_opts import from_form, run_in_job
 from utils.naming import result_name
+from utils.seo import indexable
 from pypdf import PdfReader
 from routes.errors import server_error
 
@@ -68,6 +69,7 @@ def empty_pages_note(empty_pages, ocr_ready=True):
 
 
 @bp.route('/export')
+@indexable
 def export_index():
     return render_template('export.html', ocr_available=ocr_is_available(),
                            ocr_languages=language_choices(installed_languages()))

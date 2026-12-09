@@ -139,3 +139,20 @@ test('targetsHint points a PDF source to Export', () => {
         '3 format(s) available for PDF. For DPI choice or OCR, use Export.');
     assert.equal(targetsHint('.png', 4), '4 format(s) available for PNG.');
 });
+
+// --------------------------------------------------------------------------
+// presetChoice: a common-conversion page's target, when the file can reach it
+// --------------------------------------------------------------------------
+test('presetChoice picks the page target when the file can reach it', () => {
+    const { presetChoice } = require(path.join(__dirname, '..', '..', 'static', 'convert.js'));
+    assert.equal(presetChoice(['.jpg', '.png', '.pdf'], '.jpg'), '.jpg');
+    assert.equal(presetChoice(['.jpg', '.png'], '.JPG'), '.jpg');
+});
+
+test('presetChoice leaves the choice open otherwise', () => {
+    const { presetChoice } = require(path.join(__dirname, '..', '..', 'static', 'convert.js'));
+    assert.equal(presetChoice(['.csv', '.yaml'], '.jpg'), '');
+    assert.equal(presetChoice(['.jpg'], ''), '');
+    assert.equal(presetChoice(['.jpg'], undefined), '');
+    assert.equal(presetChoice(null, '.jpg'), '');
+});

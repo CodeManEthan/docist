@@ -25,6 +25,7 @@ from pdf_ops import ocr as ocr_ops
 from pdf_ops.ocr_langs import language_choices
 from utils.render_opts import from_form, run_in_job
 from utils.naming import result_name
+from utils.seo import indexable
 from pypdf import PdfReader
 from routes.errors import server_error
 
@@ -50,6 +51,7 @@ def _human_size(num_bytes):
 
 
 @bp.route('/pages')
+@indexable
 def pages_index():
     return render_template('pages.html', ocr_available=ocr_ops.is_available(),
                            ocr_languages=language_choices(ocr_ops.installed_languages()))

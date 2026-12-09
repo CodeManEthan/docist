@@ -90,6 +90,7 @@ File-to-file conversion: upload a file and pick a target format. The page lists 
 - **PDF bridge**: any supported format → PDF; PDF → PNG/JPG (zip when multi-page) or text
 - **Image → text (OCR)**: any raster image → `.txt` via Tesseract, in one or two of the installed languages
 - **Pivot routing**: when no direct path exists, conversions chain automatically through PDF (e.g. Markdown → PNG, SVG → JPG)
+- **Pages for common conversions**: `/convert/heic-to-jpg`, `/convert/word-to-pdf`, `/convert/csv-to-json` and about 30 more, each with its own title, description and explanation and the target chosen for you. They are listed in `utils/convert_pages.py`; a page is served only while the registry can do its conversion, and any other name is a 404
 
 ### Page Tools (`/pages`)
 
@@ -169,6 +170,7 @@ Docist ships hardened for small self-hosted deployments (see `DEPLOYMENT.md` for
 - **Upload validation** — file content is sniffed (magic bytes) against the claimed extension before any converter runs.
 - **Isolated, self-cleaning storage** — every request works in its own temp directory; results get unguessable names (an owner tag plus a random key only the requester receives) and are pruned from `output/` after 24h (configurable). Files staged in the Packet Builder live under `staging/` and are deleted after two hours without use or 24 hours in all.
 - **Rate limiting** — sliding-window per-IP limit on all POSTs, `/login` included.
+- **Search engines** — `/sitemap.xml` lists the tool pages and the common-conversion pages, and `/robots.txt` points at it and keeps crawlers off downloads, the file API and the account pages. Both, and each page's canonical and Open Graph URLs, use the host the request came in on.
 - **Sane defaults** — dev server binds `127.0.0.1`, debug is off unless `FLASK_DEBUG=1`, request size capped at 50 MB.
 
 ## Plugin Architecture
@@ -222,6 +224,7 @@ docist/
 │   ├── security.py            # Watermark & security endpoints
 │   ├── preview.py             # Page-thumbnail endpoint (base64, nothing stored)
 │   ├── errors.py              # The one answer for a server error
+│   ├── seo.py                 # /sitemap.xml and /robots.txt, from the routes
 │   └── api.py                 # Versioned REST API (/api/v1) + docs page (/api)
 ├── pdf_ops/                   # Pure PDF operations (no Flask)
 │   ├── merge.py               # Configurable merge pipeline + bookmarks + interleave

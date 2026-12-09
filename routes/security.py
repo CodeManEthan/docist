@@ -19,6 +19,7 @@ from pdf_ops.watermark import apply_text_watermark
 from pdf_ops.stamp import apply_header_footer, apply_bates_numbers, format_bates
 from utils.naming import result_name
 from utils.render_opts import run_in_job
+from utils.seo import indexable
 from utils.validation import UploadValidationError, validate_upload
 from routes.errors import server_error
 
@@ -28,6 +29,7 @@ _OPERATIONS = ('watermark', 'protect', 'unlock', 'headerfooter', 'bates')
 
 
 @bp.route('/security')
+@indexable
 def security():
     return render_template('security.html')
 

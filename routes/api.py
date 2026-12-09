@@ -73,6 +73,7 @@ from utils.render_opts import (
     run_in_job,
     take_notes,
 )
+from utils.seo import indexable
 from utils.uploads import (
     charge_uploads,
     convert_large_ok,
@@ -255,6 +256,7 @@ def _handle_api_error(exc):
 # Docs page
 # ---------------------------------------------------------------------------
 @bp.route('/api')
+@indexable
 def api_docs():
     """Human-readable documentation for the /api/v1 endpoints. The curl
     examples use the origin this page was requested at, and the first

@@ -9,6 +9,7 @@ from flask import Blueprint, current_app, render_template
 
 from utils.identity import current_user
 from utils.metering import tier
+from utils.seo import indexable
 from utils.uploads import free_limit_bytes, limit_mb, paid_limit_bytes
 
 bp = Blueprint('packet', __name__)
@@ -26,6 +27,7 @@ def _packet_limit_bytes(user):
 
 
 @bp.route('/packet')
+@indexable
 def index():
     config = current_app.config
     packet_limit = _packet_limit_bytes(current_user())
