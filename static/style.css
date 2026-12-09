@@ -1481,6 +1481,47 @@ body .login-form input[type="text"] {
     color: var(--ink);
 }
 
+/* ---- Privacy and terms pages ---- */
+.legal-page .container {
+    max-width: 720px;
+}
+
+.legal-page .account-section ul {
+    margin: 0 0 8px 20px;
+    color: var(--ink-soft);
+    font-size: 0.95em;
+}
+
+.legal-page .account-section li {
+    margin-bottom: 6px;
+}
+
+.legal-draft {
+    margin-bottom: 20px;
+    padding: 12px 14px;
+    background: var(--accent-wash);
+    border-left: 4px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.legal-note {
+    padding: 12px 14px;
+    background: var(--tint);
+    border-left: 4px solid var(--indigo);
+    border-radius: 0 8px 8px 0;
+}
+
+.legal-placeholder {
+    padding: 1px 6px;
+    border: 1px dashed var(--accent);
+    border-radius: 6px;
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 0.9em;
+}
+
 /* ---- API parameter tables: each scrolls inside its panel ---- */
 .api-table-wrap {
     max-width: 100%;

@@ -252,7 +252,8 @@ docist/
 │   └── samples/               # The sample files the first-visit intro offers
 ├── tests/                     # Backend (pytest), frontend (node:test) and
 │                              #   manual checklists
-├── docs/                      # README demo GIF and screenshots
+├── docs/                      # README demo GIF and screenshots, and DATA.md:
+│                              #   the personal data Docist keeps (/privacy)
 ├── units/docist.service       # Example systemd user unit
 ├── .github/workflows/         # CI: pytest on 3.11 and 3.12, node --test
 ├── Dockerfile, railway.json   # The production image and its Railway config

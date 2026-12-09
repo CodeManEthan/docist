@@ -45,6 +45,9 @@ local development):
                                    it was staged, however often it is renewed
                                    (default 24)
     DOCIST_COOKIE_SECURE           set to 1 when serving over HTTPS
+    DOCIST_CONTACT_EMAIL           the address /privacy and /terms give for
+                                   questions and deletion requests (unset: the
+                                   pages show a placeholder)
     DOCIST_COMMIT                  the deployed commit, shown (first 12
                                    characters) as "commit" in /healthz; when
                                    unset, Railway's RAILWAY_GIT_COMMIT_SHA is
@@ -210,6 +213,7 @@ app.config['LIMIT_ANON'] = _env_int('DOCIST_LIMIT_ANON', 10)
 app.config['LIMIT_FREE'] = _env_int('DOCIST_LIMIT_FREE', 50)
 app.config['LIMIT_PAID'] = _env_int('DOCIST_LIMIT_PAID', 0)
 app.config['API_ANONYMOUS'] = _env_flag('DOCIST_API_ANONYMOUS')
+app.config['CONTACT_EMAIL'] = os.environ.get('DOCIST_CONTACT_EMAIL', '').strip()
 
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for
