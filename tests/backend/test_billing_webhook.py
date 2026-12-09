@@ -390,6 +390,24 @@ class TestNoLiveAccount:
         assert fake_polar.timeouts == [billing.WEBHOOK_REVOKE_TIMEOUT]
         assert _pending() == {}
 
+    @pytest.mark.parametrize('external_id,said', [('424242', 'its external id matches none'),
+                                                  (None, 'no external id')])
+    def test_the_warning_never_shows_the_external_id(self, hook, fake_polar, caplog,
+                                                     external_id, said):
+        event = _event(sub='sub_gone', status='incomplete', external_id=external_id)
+        with caplog.at_level(logging.INFO):
+            _post(hook, event)
+        warnings = _messages(caplog, logging.WARNING)
+        assert any('sub_gone' in m and said in m for m in warnings)
+        assert not any('424242' in r.getMessage() for r in caplog.records)
+
+    def test_a_failed_revoke_logs_no_polar_text(self, hook, fake_polar, caplog):
+        fake_polar.script['revoke'] = [RuntimeError('payer@x.io https://x/v1/customers/42')]
+        with caplog.at_level(logging.INFO):
+            _post(hook, _event(sub='sub_x', external_id='424242'))
+        assert not any('payer@x.io' in r.getMessage() or '424242' in r.getMessage()
+                       for r in caplog.records)
+
     @pytest.mark.parametrize('status', ['paused', 'trial_ended'])
     def test_a_subscription_that_charges_nothing_is_not_revoked(self, hook, fake_polar,
                                                                 status):
@@ -586,7 +604,7 @@ class TestRetry:
             assert _retry() == {'revoked': 0, 'failed': 1}
         assert _pending() == {'sub_1': (2, 'RuntimeError')}
         errors = _messages(caplog, logging.ERROR)
-        assert errors == ['Polar revoke of subscription sub_1 failed: RuntimeError: Polar 500']
+        assert errors == ['Polar revoke of subscription sub_1 failed: RuntimeError']
 
     def test_each_row_is_tried(self, billing_on, fake_polar):
         _add_pending('sub_1')

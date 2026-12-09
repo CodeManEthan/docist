@@ -308,7 +308,8 @@ How it behaves:
   email typed into it, so it is never left to the email. If the lookup or the
   create fails (another Polar customer already has this email, say), the
   user sees "Billing isn't available right now", no checkout is made, and the
-  log names the user. The return only shows a "being confirmed" note; **only
+  log names the user and the error's type and HTTP status, never Polar's error
+  text (which can echo the email). The return only shows a "being confirmed" note; **only
   a signed webhook changes the plan.** A Polar customer is matched to a
   Docist account by that id alone, never by email.
 - `/account` shows "renews on", "ends on", "ended on" or "Payment failed:
@@ -350,7 +351,9 @@ again on its next event. Only `free` and `monthly` are ever changed.
 **A subscription with no account behind it.** An event for Docist's product
 whose external id names no live account (deleted, or none at all) changes nothing and is
 logged as a warning: `Polar subscription.<event> for subscription <id>
-(status <status>) names no live account`. If that subscription is still
+(status <status>) names no live account (no external id | its external id
+matches none)`; the external id itself, a deleted account's user id, is
+never logged. If that subscription is still
 charging (`active`, `trialing`, `past_due` or `unpaid`; for example a
 checkout that finished after its account was deleted), the webhook revokes
 it at Polar at once; a `paused` or `trial_ended` one charges nothing and is
@@ -361,7 +364,7 @@ subscription's id in `billing_pending_revokes`, and logs `Polar subscription
 Once an hour, on the back of a request, each pending revoke is tried again;
 the row is deleted when Polar confirms the revoke (or sends an event showing
 the subscription ended), and each failure logs `Polar revoke of subscription
-<id> failed: …`. **What to look for:** after 24 hours of failures for one
+<id> failed: <error type> (HTTP <status>)`. **What to look for:** after 24 hours of failures for one
 subscription, an error a day says `Polar subscription <id> has not been
 revoked for <n> hours and may still be charging with no account behind it`.
 When you see it, revoke that subscription in the Polar dashboard; the next
@@ -376,7 +379,9 @@ succeeds on exactly two answers from Polar: success, and 403
 (which a token for the wrong organization also gets, while the real
 subscription keeps charging), 409 `SubscriptionLocked`, 422, 429, a 5xx, a
 network error or a timeout. Every failed revoke is logged at error level as
-`Polar revoke of subscription <id> failed: …`. Search the log for that line to
+`Polar revoke of subscription <id> failed: <error type> (HTTP <status>)`; the
+status is there only for an answer from Polar, and Polar's error text is
+never logged. Search the log for that line to
 find a subscription that may still be charging, and revoke it in the Polar
 dashboard. The webhook and the hourly retry count a revoke as done on the
 same two answers.
@@ -384,8 +389,11 @@ same two answers.
 Deleting the Polar customer (`utils/billing.delete_customer`,
 `DELETE /v1/customers/external/{user id}`) succeeds on success and on 404 (no
 customer with that id: the person never reached checkout, or it is already
-deleted). Every other answer is logged at error level as `Polar delete of the
-customer for user <id> failed: …` and raised.
+deleted). Every other answer is logged at error level as `Polar delete of a
+deleted account's customer failed: <error type> (HTTP <status>)` and raised.
+The line names no account, since the account is being deleted: to find the
+customer left behind, look in Polar's customers for an external id that
+names no Docist account.
 
 ## What the hardening gives you
 

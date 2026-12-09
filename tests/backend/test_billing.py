@@ -246,6 +246,27 @@ class TestRealClient:
         assert _json.loads(create.content) == {'email': 'payer@x.io', 'external_id': '42'}
         assert (again.method, again.url.path) == ('GET', '/v1/customers/external/42')
 
+    def test_a_failed_checkout_logs_no_polar_error_text(self, billing_on, offline, make_user,
+                                                        login, caplog):
+        # Polar's 422 answer to the customer create echoes the email; the
+        # route's log line must carry neither it nor any traceback holding it.
+        user = make_user(email='payer@x.io')
+        offline.answers.extend([
+            (404, self._error('ResourceNotFound')),
+            (422, {'detail': [{'loc': ['body', 'email'], 'msg': 'payer@x.io is taken',
+                               'type': 'value_error', 'input': 'payer@x.io'}]}),
+            (404, self._error('ResourceNotFound')),
+        ])
+        login(billing_on, user)
+        with caplog.at_level(logging.INFO):
+            response = billing_on.post('/billing/checkout')
+        assert response.headers['Location'] == '/pricing'
+        errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+        assert [r.getMessage() for r in errors] == [
+            f'Polar checkout for user {user.id} failed: ResourceNotFound (HTTP 404)']
+        assert all(r.exc_info is None for r in caplog.records)
+        assert not any('payer@x.io' in r.getMessage() for r in caplog.records)
+
     def test_no_client_while_billing_is_off(self, billing_off):
         with flask_app_module.app.app_context():
             with pytest.raises(billing.BillingUnavailable):
@@ -662,6 +683,62 @@ def _errors(caplog):
             if r.name == 'utils.billing' and r.levelno == logging.ERROR]
 
 
+class Echoing(Exception):
+    """An answer from Polar whose text echoes the account's email."""
+    status_code = 422
+
+    def __init__(self):
+        super().__init__('Polar API returned an error: 422 - payer@x.io is taken')
+
+
+class TestLogsKeepPolarsTextOut:
+    def _records(self, caplog):
+        return [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+    def test_failure_names_the_type_and_status_only(self):
+        assert billing.failure(Echoing()) == 'Echoing (HTTP 422)'
+        assert billing.failure(TimeoutError('https://x/v1/customers/external/42')) == \
+            'TimeoutError'
+
+    def test_a_failed_checkout(self, billing_on, fake_polar, make_user, login, caplog):
+        fake_polar.fail = Echoing()
+        user = make_user(email='payer@x.io')
+        login(billing_on, user)
+        with caplog.at_level(logging.INFO):
+            billing_on.post('/billing/checkout')
+        records = self._records(caplog)
+        assert [r.getMessage() for r in records] == [
+            f'Polar checkout for user {user.id} failed: Echoing (HTTP 422)']
+        assert records[0].exc_info is None
+
+    def test_a_failed_portal_session(self, billing_on, fake_polar, make_user, login, caplog):
+        user = make_user(email='payer@x.io')
+        _add_row(user.id, polar_subscription_id='sub_1', status='active')
+        fake_polar.fail = Echoing()
+        login(billing_on, user)
+        with caplog.at_level(logging.INFO):
+            billing_on.post('/billing/portal')
+        records = self._records(caplog)
+        assert [r.getMessage() for r in records] == [
+            f'Polar portal session for user {user.id} failed: Echoing (HTTP 422)']
+        assert records[0].exc_info is None
+
+    def test_a_failed_revoke(self, billing_on, fake_polar, caplog):
+        fake_polar.fail = Echoing()
+        with flask_app_module.app.app_context():
+            with pytest.raises(Echoing):
+                billing.revoke_subscription('sub_9')
+        assert _errors(caplog) == ['Polar revoke of subscription sub_9 failed: Echoing (HTTP 422)']
+
+    def test_a_failed_customer_delete_names_no_user(self, billing_on, fake_polar, caplog):
+        fake_polar.fail = Echoing()
+        with flask_app_module.app.app_context():
+            with pytest.raises(Echoing):
+                billing.delete_customer(4242)
+        assert _errors(caplog) == [
+            "Polar delete of a deleted account's customer failed: Echoing (HTTP 422)"]
+
+
 class TestRevoke:
     def test_success_is_revoked(self, billing_on, fake_polar):
         with flask_app_module.app.app_context():
@@ -705,14 +782,16 @@ class TestDeleteCustomer:
         assert _errors(caplog) == []
 
     @pytest.mark.parametrize('failure', [RuntimeError('500'), TimeoutError('slow')])
-    def test_any_other_answer_raises_and_logs_the_user(self, billing_on, fake_polar, caplog,
+    def test_any_other_answer_raises_and_logs_without_the_user(self, billing_on, fake_polar,
+                                                               caplog,
                                                        failure):
         fake_polar.fail = failure
         with flask_app_module.app.app_context():
             with pytest.raises(type(failure)):
                 billing.delete_customer(42)
         logged = _errors(caplog)
-        assert len(logged) == 1 and 'user 42' in logged[0]
+        assert len(logged) == 1 and '42' not in logged[0]
+        assert logged[0].endswith(type(failure).__name__)
 
     def test_billing_off_raises(self, billing_off):
         with flask_app_module.app.app_context():

@@ -308,6 +308,14 @@ What can reach the log:
   (`utils/staging.py:808-809`).
 - A failed usage count: the metering subject, i.e. `u:<user id>` or a hashed
   IP (`utils/metering.py:138`).
+- A failed Polar call (billing): for a checkout or a Manage billing
+  session, the account's user id; for a revoke, the Polar subscription id;
+  in each case only the error's type and HTTP status, never Polar's error
+  text, which can echo the email (`utils/billing.py`, `failure`). A failed
+  delete of a deleted account's Polar customer names no account, and an
+  event for a subscription with no live account behind it logs the
+  subscription id and status, never its external id (a deleted account's
+  user id).
 - Console-backend emails, above.
 
 ## What Docist does not do

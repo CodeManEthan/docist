@@ -231,6 +231,16 @@ def create_portal_url(user, return_url):
     return session.customer_portal_url
 
 
+def failure(exc):
+    """What the log may say about a failed Polar call: the exception's type
+    and, for an answer from Polar, its HTTP status. Never the exception's
+    text: Polar's error body can echo the account's email, and a network
+    error's text can carry a URL holding the account's id."""
+    status = getattr(exc, 'status_code', None)
+    name = type(exc).__name__
+    return f'{name} (HTTP {status})' if isinstance(status, int) else name
+
+
 def revoke_subscription(subscription_id, timeout=None):
     """End ``subscription_id`` at Polar now, not at the period's end.
 
@@ -243,8 +253,9 @@ def revoke_subscription(subscription_id, timeout=None):
     Every other outcome is a failure and is raised: billing off, 404 (a token
     for another organisation gets it too, while the real subscription keeps
     charging), 409 ``SubscriptionLocked``, 422, 429, 5xx, a network error or a
-    timeout. Each failure is logged as an error naming the subscription, so
-    the log shows every revoke that did not happen.
+    timeout. Each failure is logged as an error naming the subscription and
+    :func:`failure`'s type and status, so the log shows every revoke that did
+    not happen.
     """
     try:
         with polar_client(timeout=timeout) as polar:
@@ -256,8 +267,8 @@ def revoke_subscription(subscription_id, timeout=None):
                     return 'already'
             except ImportError:
                 pass
-        log.error('Polar revoke of subscription %s failed: %s: %s',
-                  subscription_id, type(exc).__name__, exc)
+        log.error('Polar revoke of subscription %s failed: %s',
+                  subscription_id, failure(exc))
         raise
     return 'revoked'
 
@@ -270,8 +281,10 @@ def delete_customer(user_id, anonymize=False):
     with that external id (404 ``ResourceNotFound``: someone who never
     reached checkout, or a customer already deleted). Both mean nothing at
     Polar carries the id any more. Every other outcome (billing off, 422,
-    429, 5xx, network, timeout) is logged as an error naming the user id and
-    raised. ``anonymize`` asks Polar to also hash the customer's email and
+    429, 5xx, network, timeout) is logged as an error and raised. The log
+    names neither the user id (the account is being deleted) nor Polar's
+    error text, only :func:`failure`'s type and status; the caller knows
+    whose customer it was. ``anonymize`` asks Polar to also hash the customer's email and
     name.
     """
     external_id = str(user_id)
@@ -285,8 +298,8 @@ def delete_customer(user_id, anonymize=False):
                     return 'none'
             except ImportError:
                 pass
-        log.error('Polar delete of the customer for user %s failed: %s: %s',
-                  external_id, type(exc).__name__, exc)
+        log.error('Polar delete of a deleted account\'s customer failed: %s',
+                  failure(exc))
         raise
     return 'deleted'
 
@@ -535,9 +548,10 @@ def _no_live_user(event_type, data, external_id):
     """
     subscription_id = str(data.get('id') or '') or None
     status = str(data.get('status') or '') or None
+    # The external id is a deleted account's user id: not logged.
     log.warning('Polar %s for subscription %s (status %s) names no live account '
-                '(external id %s); ignored', event_type, subscription_id, status,
-                external_id)
+                '(%s); ignored', event_type, subscription_id, status,
+                'no external id' if external_id is None else 'its external id matches none')
     if subscription_id is None:
         return
     pending = db.session.get(BillingPendingRevoke, subscription_id)

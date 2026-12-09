@@ -56,8 +56,9 @@ def checkout():
     try:
         url = billing.create_checkout_url(
             user, billing.absolute_url('/account?checkout_id={CHECKOUT_ID}'))
-    except Exception:   # any SDK, network or API failure
-        current_app.logger.exception('Polar checkout for user %s failed', user.id)
+    except Exception as exc:   # any SDK, network or API failure
+        current_app.logger.error('Polar checkout for user %s failed: %s', user.id,
+                                 billing.failure(exc))
         flash(UNAVAILABLE, 'error')
         return redirect('/pricing')
     return redirect(url, code=303)
@@ -72,8 +73,9 @@ def portal():
         return redirect('/account')
     try:
         url = billing.create_portal_url(user, billing.absolute_url('/account'))
-    except Exception:   # any SDK, network or API failure
-        current_app.logger.exception('Polar portal session for user %s failed', user.id)
+    except Exception as exc:   # any SDK, network or API failure
+        current_app.logger.error('Polar portal session for user %s failed: %s', user.id,
+                                 billing.failure(exc))
         flash(UNAVAILABLE, 'error')
         return redirect('/account')
     return redirect(url, code=303)
