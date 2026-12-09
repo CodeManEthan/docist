@@ -1,0 +1,3 @@
+{#- The instance's contact address, from DOCIST_CONTACT_EMAIL (routes/legal.py).
+    Unset, it renders as a visible placeholder rather than an address. -#}
+{% if contact_email %}<a href="mailto:{{ contact_email }}" class="legal-contact">{{ contact_email }}</a>{% else %}<span class="legal-placeholder" data-placeholder="contact">{{ contact_placeholder }}</span>{% endif %}
