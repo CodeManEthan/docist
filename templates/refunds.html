@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docist &mdash; Refunds{% if legal_draft %} (draft){% endif %}</title>
+    {% if legal_draft %}<meta name="robots" content="noindex">{% endif %}
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    {% include "_head.html" %}
+    <link rel="stylesheet" href="/static/style.css">
+    {% include "_csrf_head.html" %}
+</head>
+<body class="legal-page">
+    {% include "_nav.html" %}
+    <div class="container">
+        {% include "_legal_status.html" %}
+        <h1><span class="h1-icon"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><defs><linearGradient id="h1-grad" gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22"><stop offset="0" stop-color="#ff8a3d"/><stop offset="0.5" stop-color="#ff4d5e"/><stop offset="1" stop-color="#ff5fa8"/></linearGradient></defs><g fill="none" stroke="url(#h1-grad)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></g></svg></span>Refunds</h1>
+        <p class="subtitle">How refunds and cancelling work for Docist's paid plan.</p>
+
+        <section class="account-section" id="rule">
+            <h2>The rule</h2>
+            <ul>
+                {% include "_refund_rule.html" %}
+            </ul>
+        </section>
+
+        <section class="account-section" id="ask">
+            <h2>Asking for a refund</h2>
+            <p>Email {% include "_contact.html" %} from the address on your Docist account, and say which charge you want refunded.</p>
+            <p>Refunds go back to the original payment method, through Polar, the payment processor that took the payment and the merchant of record for it. Polar sets how long a refund takes to arrive.</p>
+            <p id="refundAfterDelete">If you delete your account within <span data-refund-days>{{ refund_days }}</span> days of a charge, you can still ask for that refund: email {% include "_contact.html" %} from the address the account used, and say which charge.</p>
+        </section>
+
+        <section class="account-section" id="cancel">
+            <h2>Cancelling</h2>
+            <p>Go to your <a href="/account">Account</a> page, then choose <strong>Manage billing</strong>. You can cancel anytime, and access continues to the end of the period you have already paid for.</p>
+        </section>
+
+        <section class="account-section" id="free">
+            <h2>Trying Docist first</h2>
+            <p>There is a free plan, so you don't need to pay anything to try the tools.</p>
+        </section>
+
+        <section class="account-section" id="contact">
+            <h2>Contact</h2>
+            <p>Questions about refunds: {% include "_contact.html" %}</p>
+            <p>See also the <a href="/terms">terms</a> and the <a href="/privacy">privacy page</a>.</p>
+        </section>
+    </div>
+    {% include "_footer.html" %}
+</body>
+</html>
