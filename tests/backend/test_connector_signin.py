@@ -486,10 +486,10 @@ def test_the_janitor_sweeps_at_most_once_per_interval(connector):
 
     janitor, log = ConnectorJanitor(interval=600), Log()
     _add_client(utcnow() - timedelta(days=2))
-    assert _db(lambda: janitor.maybe_sweep(log, now=1000.0)) == 1
+    assert _db(lambda: janitor.maybe_sweep(app.config, log, now=1000.0)) == 1
     _add_client(utcnow() - timedelta(days=2))
-    assert _db(lambda: janitor.maybe_sweep(log, now=1500.0)) is None
-    assert _db(lambda: janitor.maybe_sweep(log, now=1600.0)) == 1
+    assert _db(lambda: janitor.maybe_sweep(app.config, log, now=1500.0)) is None
+    assert _db(lambda: janitor.maybe_sweep(app.config, log, now=1600.0)) == 1
 
 
 # --- protection is bounded -----------------------------------------------------------

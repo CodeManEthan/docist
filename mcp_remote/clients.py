@@ -214,7 +214,7 @@ def _unprotected(now):
                OAuthClient.last_authorize_at < now - PROTECTED_FOR)
 
 
-def _delete_expired(now):
+def delete_expired(now):
     """Delete unapproved registrations past OAUTH_UNAPPROVED_TTL."""
     return db.session.execute(
         delete(OAuthClient)
@@ -266,7 +266,7 @@ def register(meta, now=None):
     now = now or utcnow()
     try:
         _serialize()
-        _delete_expired(now)
+        delete_expired(now)
         _make_room(now)
         secret = None
         client = OAuthClient(
@@ -346,7 +346,7 @@ def sweep(now=None):
     the number deleted."""
     now = now or utcnow()
     try:
-        count = _delete_expired(now)
+        count = delete_expired(now)
         db.session.commit()
     except Exception:
         db.session.rollback()

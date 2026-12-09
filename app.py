@@ -422,8 +422,8 @@ _retention_janitor = RetentionJanitor(interval=3600)
 # Polar subscriptions a webhook could not revoke (utils/billing.py), retried
 # hourly until Polar confirms them.
 _revoke_janitor = PendingRevokeJanitor(interval=3600)
-# The connector's expired sign-in rows (mcp_remote/), on or off: with the
-# switch off its tables are empty.
+# The connector's expired and idle sign-in rows (mcp_remote/oauth.sweep), on
+# or off: with the switch off its tables are empty.
 _connector_janitor = ConnectorJanitor(interval=600)
 
 
@@ -463,7 +463,7 @@ def _before_request():
         _staging_janitor.maybe_sweep(app.config)
         _retention_janitor.maybe_purge(app.config, app.logger)
         _revoke_janitor.maybe_retry(app.logger)
-        _connector_janitor.maybe_sweep(app.logger)
+        _connector_janitor.maybe_sweep(app.config, app.logger)
 
     # 2. Per-IP POST rate limit, so 401s and CSRF 400s are limited too. The
     #    connector's sign-in endpoints have their own limits here

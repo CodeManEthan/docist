@@ -26,6 +26,8 @@ _EXEMPT_ENDPOINTS = {
     'healthz',                  # a status probe that changes nothing
     'billing_webhook.webhook',  # Polar signs each delivery; no session is read
     'oauth.register',           # an app's server registers itself; no session is read
+    'oauth.token',              # an app's server trades a code or refresh token; no session
+    'oauth.revoke',             # an app's server ends its own token; no session is read
 }
 _MESSAGE = 'Session expired — reload the page and try again.'
 
