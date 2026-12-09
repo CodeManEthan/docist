@@ -2652,7 +2652,7 @@ function initPacket() {
     }
 
     // ---- Start ----
-    // SortableJS loads async, so a slow or hung CDN never holds this script.
+    // SortableJS loads async, so it never holds this script.
     // If it arrives after the first render, bind then.
     const sortableTag = $('#pkSortable');
     if (!window.Sortable && sortableTag) sortableTag.addEventListener('load', () => bindSortables());
