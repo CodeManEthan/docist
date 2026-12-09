@@ -18,7 +18,9 @@ Order matters, so a user can never end up deleted but still being charged:
 2. One transaction deletes every row that references the user, children
    first: the tables of ``utils.retention.DELETE_ORDER`` in that order (the
    90-day cleanup deletes from them in the same order, so the two never take
-   row locks in opposite orders), then ``billing_subscriptions``, then
+   row locks in opposite orders), then the remote connector's tokens, codes
+   and grants (``utils.connector_data.remove_user_connector_data``, in
+   ``CONNECTOR_DELETE_ORDER``), then ``billing_subscriptions``, then
    ``users``. Any failure rolls back the lot and raises
    :class:`DeletionFailed`. A table added later with a foreign key to
    ``users.id`` adds its rows here; tests/backend/test_account_delete.py
@@ -40,6 +42,7 @@ from sqlalchemy import delete
 from models import ApiKey, BillingSubscription, EmailToken, Usage, User, db
 from utils import billing, mailer
 from utils.cleanup import remove_owned_results
+from utils.connector_data import remove_user_connector_data
 from utils.identity import user_owner_tag
 from utils.retention import DELETE_ORDER
 from utils.staging import Store
@@ -101,21 +104,24 @@ class Report:
     staged_entries: int = 0
 
 
-# The rows step 2 deletes, children first. The first three are the cleanup's
-# tables in its DELETE_ORDER.
+# The rows step 2 deletes, children first: the cleanup's tables in its
+# DELETE_ORDER, then (after the connector's rows, see _delete_rows) the rest.
 def _row_deletes(user_id):
+    """``(cleanup, rest)``: two lists of ``(table, statement)``."""
     by_table = {
         'api_keys': delete(ApiKey).where(ApiKey.user_id == user_id),
         'email_tokens': delete(EmailToken).where(EmailToken.user_id == user_id),
         'usage': delete(Usage).where(Usage.subject == f'u:{user_id}'),
     }
-    statements = [(name, by_table.pop(name)) for name in DELETE_ORDER]
+    cleanup = [(name, by_table.pop(name)) for name in DELETE_ORDER]
     if by_table:   # DELETE_ORDER lost a table: never delete in a second order
         raise RuntimeError(f'DELETE_ORDER does not name {sorted(by_table)}')
-    statements.append(('billing_subscriptions',
-                       delete(BillingSubscription).where(BillingSubscription.user_id == user_id)))
-    statements.append(('users', delete(User).where(User.id == user_id)))
-    return statements
+    rest = [
+        ('billing_subscriptions',
+         delete(BillingSubscription).where(BillingSubscription.user_id == user_id)),
+        ('users', delete(User).where(User.id == user_id)),
+    ]
+    return cleanup, rest
 
 
 def _cancel_billing(user, skip_billing):
@@ -154,9 +160,19 @@ def _delete_rows(user_id):
     """Step 2's deletes, in the session's transaction (the caller commits).
     Returns the number of rows per table, in the order they ran."""
     counts = {}
-    for name, statement in _row_deletes(user_id):
-        counts[name] = db.session.execute(
-            statement.execution_options(synchronize_session=False)).rowcount
+    cleanup, rest = _row_deletes(user_id)
+
+    def _run(statements):
+        for name, statement in statements:
+            counts[name] = db.session.execute(
+                statement.execution_options(synchronize_session=False)).rowcount
+
+    _run(cleanup)
+    user = db.session.get(User, user_id)   # the row step 0 locked
+    files = remove_user_connector_data(user, counts)
+    if files:   # files are removed only after the commit; nothing here does that
+        raise RuntimeError('connector files have no after-commit removal step')
+    _run(rest)
     return counts
 
 

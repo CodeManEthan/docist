@@ -83,6 +83,10 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
                                    this is off (default off)
     DOCIST_MAKER                   the name in the landing page's "made by"
                                    clause (unset: the clause is left out)
+    DOCIST_MCP_REMOTE              the remote connector for AI assistants
+                                   (default off). For now it only shows
+                                   /privacy's Connected apps section; its
+                                   sign-in tables stay empty. Leave it off
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
 read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
@@ -283,6 +287,8 @@ app.config['DATA_RETENTION_DAYS'] = _env_days('DOCIST_DATA_RETENTION_DAYS', 90)
 # The landing page at / (routes/landing.py) and its "made by" name.
 app.config['LANDING_PAGE'] = _env_flag('DOCIST_LANDING')
 app.config['MAKER'] = os.environ.get('DOCIST_MAKER', '').strip()
+# The remote connector's switch, off by default (models.py's OAuth tables).
+app.config['MCP_REMOTE'] = _env_flag('DOCIST_MCP_REMOTE')
 
 # Polar billing (utils/billing.py): the DOCIST_POLAR_* settings and the price.
 billing.init_app(app)

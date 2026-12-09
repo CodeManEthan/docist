@@ -26,10 +26,12 @@ import types
 import pytest
 from flask import Flask
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 import app as flask_app_module
 from billing_helpers import AlreadyCanceled, FakePolar, Invalid, NotFound, PRODUCT, SECRET
-from models import BillingPendingRevoke, BillingSubscription, ProcessedWebhook, User, db, utcnow
+from models import (BillingPendingRevoke, BillingSubscription, OAuthClient, OAuthCode,
+                    OAuthGrant, OAuthToken, ProcessedWebhook, User, db, utcnow)
 from utils import account_deletion, billing
 
 app = flask_app_module.app
@@ -251,3 +253,49 @@ def test_a_webhook_during_a_deletion_waits_then_finds_no_user(pg_app, held_polar
         assert db.session.query(BillingSubscription).count() == 0
         assert db.session.get(ProcessedWebhook, 'msg_pg_1') is not None
         assert db.session.query(BillingPendingRevoke).count() == 0
+
+
+def _connected_user(pg):
+    """A user with one connected app: a grant with a code and two tokens."""
+    with pg.app_context():
+        user = User(email='apps@x.io', verified_at=utcnow())
+        user.set_password('pw-12345678')
+        client = OAuthClient(client_id='client-pg', name='App', redirect_uris='[]',
+                             approved_at=utcnow())
+        db.session.add_all([user, client])
+        db.session.flush()
+        grant = OAuthGrant(user_id=user.id, client_pk=client.id, redirect_uri='https://a/cb',
+                           scope='docist', resource='https://mcp.docist.example/mcp')
+        db.session.add(grant)
+        db.session.flush()
+        db.session.add(OAuthCode(code_hash='c' * 64, grant_id=grant.id, redirect_uri='x',
+                                 code_challenge='c' * 43, expires_at=utcnow()))
+        for kind in ('access', 'refresh'):
+            db.session.add(OAuthToken(token_hash=kind[0] * 64, kind=kind, grant_id=grant.id,
+                                      resource='r', scope='docist', expires_at=utcnow()))
+        db.session.commit()
+        return user.id, grant.id
+
+
+def test_a_connected_app_is_deleted_under_postgres_foreign_keys(pg_app):
+    pg = pg_app
+    user_id, grant_id = _connected_user(pg)
+    with pg.app_context():
+        # The keys are enforced: a grant can't go before its tokens.
+        with pytest.raises(IntegrityError):
+            db.session.execute(text('DELETE FROM oauth_grants WHERE id = :g'),
+                               {'g': grant_id})
+            db.session.flush()
+        db.session.rollback()
+
+        report = account_deletion.delete_account(db.session.get(User, user_id),
+                                                 skip_billing=True)
+    assert report.rows['oauth_tokens'] == 2
+    assert report.rows['oauth_codes'] == 1
+    assert report.rows['oauth_grants'] == 1
+    with pg.app_context():
+        assert db.session.get(User, user_id) is None
+        for model in (OAuthGrant, OAuthCode, OAuthToken):
+            assert db.session.query(model).count() == 0, model
+        client = db.session.query(OAuthClient).one()   # the app's registration stays
+        assert client.last_grant_at is not None
