@@ -64,6 +64,7 @@ class ApiResult:
     remaining: int | None = None
     limit: int | None = None
     notes: list[str] = field(default_factory=list)
+    pages: int | None = None
 
 
 class DocistClient:
@@ -107,16 +108,19 @@ class DocistClient:
                 'Check DOCIST_BASE_URL.') from None
 
     # -- operations ---------------------------------------------------------------
-    def post(self, endpoint: str, files: list[tuple[str, str]], data: dict) -> ApiResult:
-        """POST ``files`` (form field, local path) and ``data`` to ``endpoint``."""
+    def post(self, endpoint: str, files: list[tuple], data: dict) -> ApiResult:
+        """POST ``files`` and ``data`` to ``endpoint``. Each file is ``(form
+        field, local path)``, or ``(form field, local path, upload name)`` to
+        send it under another name than its own."""
         form = {k: _form_value(v) for k, v in data.items() if v is not None}
         handles = []
         try:
             parts = []
-            for field_name, path in files:
+            for field_name, path, *name in files:
                 handle = open(path, 'rb')
                 handles.append(handle)
-                parts.append((field_name, (os.path.basename(path), handle,
+                upload_name = name[0] if name else os.path.basename(path)
+                parts.append((field_name, (upload_name, handle,
                                            'application/octet-stream')))
             with self._client() as client:
                 response = client.post(endpoint, data=form, files=parts)
@@ -136,6 +140,7 @@ class DocistClient:
             remaining=_int_or_none(response.headers.get('x-docist-usage-remaining')),
             limit=_int_or_none(response.headers.get('x-docist-usage-limit')),
             notes=_notes(response.headers),
+            pages=_int_or_none(response.headers.get('x-docist-pages')),
         )
 
     # -- error messages ---------------------------------------------------------------
@@ -194,7 +199,8 @@ class DocistClient:
                                'merging in smaller batches or compressing the PDFs first.')
 
         if status == 400:
-            return DocistError(api_message or 'Docist refused the request (400).')
+            return DocistError((api_message or 'Docist refused the request (400).')
+                               + _refusal_detail(body))
 
         if status >= 500:
             return DocistError(
@@ -214,6 +220,22 @@ class DocistClient:
                 'DOCIST_BASE_URL: it should be the site address, without /api.')
 
         return DocistError(api_message or f'Docist answered HTTP {status}.')
+
+
+def _refusal_detail(body: dict) -> str:
+    """What a packet refusal names besides its message: the upload it is
+    about, or each item it refused with that item's code."""
+    parts = []
+    if isinstance(body.get('file'), str):
+        parts.append(f"file: {body['file']}")
+    items = body.get('items')
+    if isinstance(items, list) and items:
+        named = [f"{i.get('id')} ({i.get('code')})" for i in items if isinstance(i, dict)]
+        parts.append('items: ' + ', '.join(named))
+    code = body.get('code')
+    if parts and isinstance(code, str):
+        parts.insert(0, f'code: {code}')
+    return f" [{'; '.join(parts)}]" if parts else ''
 
 
 def _form_value(value) -> str:

@@ -19,6 +19,7 @@ script would (see `/api` on your Docist site).
 | Tool | Docist endpoint | Accepts |
 |---|---|---|
 | `docist_merge` | `POST /api/v1/merge` | PDF, Word (.docx), Markdown, HTML, TXT, RTF, CSV, XLSX, PNG, JPG, GIF, BMP, WebP, TIFF, HEIC/HEIF, SVG |
+| `docist_packet` | `POST /api/v1/packet` | The same types as merge, arranged into sections with a cover, dividers and a contents page |
 | `docist_convert` | `POST /api/v1/convert` | One file of any type in the conversion matrix (`GET /api/v1/formats`) |
 | `docist_extract_pages` | `POST /api/v1/pages/extract` | PDF |
 | `docist_extract_text` | `POST /api/v1/export` (`operation=text`) | PDF |

@@ -1,6 +1,6 @@
 ---
 name: docist
-description: Use when the person asks to merge or combine files into one PDF or "packet", convert a document or image to another format, pull pages out of a PDF, split a PDF, get the text out of a PDF, make a scanned PDF searchable (OCR), lay out a PDF as a printable booklet, or watermark a PDF, and the Docist MCP tools (docist_*) are available. Covers which tool to pick, how to order files for a packet, and what to say when Docist's daily limit is hit.
+description: Use when the person asks to merge or combine files into one PDF or "packet" (with or without a cover page, sections, dividers or a table of contents), convert a document or image to another format, pull pages out of a PDF, split a PDF, get the text out of a PDF, make a scanned PDF searchable (OCR), lay out a PDF as a printable booklet, or watermark a PDF, and the Docist MCP tools (docist_*) are available. Covers which tool to pick, how to order files for a packet, and what to say when Docist's daily limit is hit.
 ---
 
 # Docist document tools
@@ -16,6 +16,7 @@ one operation from the person's daily Docist allowance, so don't make calls
 | The person wants to... | Tool | Notes |
 |---|---|---|
 | Combine several files into one PDF, a "packet", "bundle", "binder" | `docist_merge` | Any mix of PDF, Word (.docx), Markdown, HTML, text, RTF, CSV, XLSX, images, SVG |
+| A packet with a cover page, sections, divider pages or a table of contents, or pages picked and reordered from inside files | `docist_packet` | Same file types as merge. `sections` of `items`; each item a `path` (optional `pages` like `"3,1-2"`, `rotate`, `label`) or `{"blank": true}` |
 | Turn one file into another format | `docist_convert` | `target` is an extension: `.pdf`, `.png`, `.md`, `.csv`... |
 | Keep only some pages of a PDF | `docist_extract_pages` | `ranges` like `1-3,5` (1-based) |
 | Cut a PDF into several PDFs | `docist_split` | `every_n` with `value: "2"`, or `ranges` with `value: "1-3;4-6"`; returns one .zip |
@@ -61,6 +62,16 @@ pretending.
    order (`2` before `10`).
 4. If the order is still a guess, say the order you'll use in one line and ask,
    or merge and state the order clearly so it's easy to redo.
+
+When the person asks for a cover, a title page, sections or tabs, divider
+pages, or a contents page, use `docist_packet` instead of `docist_merge`, with
+the same ordering rules. Put each group of files in its own section with a
+short `title`; set `divider: true` when they want a page between sections
+(tabs in a binder); set `contents: true` for a table of contents. Give
+`cover_title` (and `cover_subtitle`, `cover_date` when known) for a cover. A
+packet of files with no headings is one section with no title. One build is
+one operation, however many files it has. A refusal names the item it is
+about as "section N item M (file)": fix that item, don't retry unchanged.
 
 Set `output_name` to something meaningful ("rental-application-packet.pdf")
 when the person called it a packet or gave it a name. Defaults are fine
@@ -110,6 +121,13 @@ don't retry automatically except where noted.
 one packet" → `docist_merge` with
 `paths: ["/Users/sam/Documents/job/cover.pdf", "/Users/sam/Documents/job/resume.docx", "/Users/sam/Documents/job/references.md"]`,
 `output_name: "job-application-packet.pdf"`.
+
+"Make an application packet with a cover, a contents page, my cover letter,
+then a Records section with resume.pdf and pages 1 and 3 of transcript.pdf" →
+`docist_packet` with `cover_title: "Application"`, `contents: true`,
+`sections: [{"title": "Letter", "items": [{"path": ".../cover-letter.docx"}]},
+{"title": "Records", "divider": true, "items": [{"path": ".../resume.pdf"},
+{"path": ".../transcript.pdf", "pages": "1,3"}]}]`.
 
 "Pages 3 to 7 of contract.pdf as their own file" → `docist_extract_pages` with
 `ranges: "3-7"`.

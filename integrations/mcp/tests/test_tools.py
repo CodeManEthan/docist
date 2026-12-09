@@ -10,7 +10,7 @@ from pypdf import PdfReader
 from helpers import call, error_text
 
 TOOL_NAMES = {
-    'docist_merge', 'docist_convert', 'docist_extract_pages', 'docist_extract_text',
+    'docist_merge', 'docist_packet', 'docist_convert', 'docist_extract_pages', 'docist_extract_text',
     'docist_split', 'docist_ocr', 'docist_booklet', 'docist_watermark',
 }
 
@@ -82,6 +82,60 @@ def test_merge_interleave(make_server, samples, tmp_path):
     out, _ = ok(call(make_server(), 'docist_merge',
                      {'paths': [str(fronts), str(backs)], 'interleave': True}))
     assert pages(out) == 2 * pages(fronts)
+
+
+def test_packet_with_cover_dividers_and_contents(make_server, samples, tmp_path):
+    report, note, chart = (samples[n] for n in
+                           ('sample-report.pdf', 'sample-note.md', 'sample-chart.png'))
+    other = tmp_path / 'other'
+    other.mkdir()
+    twin = other / 'sample-report.pdf'      # same name, another folder
+    shutil.copy(report, twin)
+    result = call(make_server(), 'docist_packet', {
+        'cover_title': 'Field Report', 'cover_subtitle': 'MCP test', 'contents': True,
+        'sections': [
+            {'title': 'Notes', 'divider': True, 'items': [{'path': str(note), 'label': 'The note'}]},
+            {'title': 'Evidence', 'divider': True, 'items': [
+                {'path': str(report), 'pages': '2,1', 'rotate': 90},
+                {'blank': True},
+                {'path': str(chart)},
+                {'path': str(twin), 'pages': '1'},
+            ]},
+        ],
+    })
+    out, summary = ok(result)
+    assert out.parent == note.parent
+    assert out.name == 'Field_Report.pdf'
+    # cover, contents, divider, note, divider, 2 report pages, blank, chart, twin page
+    assert pages(out) == 10
+    assert 'Built a packet of 4 files' in summary and '10 pages' in summary
+    reader = PdfReader(str(out))
+    assert 'Field Report' in reader.pages[0].extract_text()
+    contents = reader.pages[1].extract_text()
+    for line in ('Notes', 'Evidence', 'The note', 'sample-report.pdf', 'sample-chart.png'):
+        assert line in contents
+    assert reader.pages[5].rotation == 90
+    assert [o.title for o in reader.outline if not isinstance(o, list)] == ['Notes', 'Evidence']
+
+
+def test_packet_refusal_names_the_item(make_server, samples):
+    message = error_text(call(make_server(), 'docist_packet', {
+        'sections': [{'items': [{'path': str(samples['sample-report.pdf']), 'pages': '9'}]}]}))
+    assert 'out_of_range' in message and 'section 1 item 1 (sample-report.pdf)' in message
+
+
+@pytest.mark.parametrize('item,needle', [
+    ({'blank': True}, 'at least one file'),
+    ({}, 'either a file'),
+    ({'path': 'X', 'pages': 'one'}, 'Bad page list'),
+    ({'path': 'X', 'rotate': 90}, 'say which pages'),
+])
+def test_packet_refuses_before_uploading(make_server, samples, item, needle):
+    item = {k: (str(samples['sample-report.pdf']) if v == 'X' else v) for k, v in item.items()}
+    # The limited key would have answered 429: the refusal came first.
+    message = error_text(call(make_server('limited'), 'docist_packet',
+                              {'sections': [{'items': [item]}]}))
+    assert needle in message
 
 
 def test_convert_markdown_to_pdf(make_server, samples):

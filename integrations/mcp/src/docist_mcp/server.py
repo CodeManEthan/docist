@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import functools
 import io
+import json
 import logging
 import os
 import zipfile
@@ -67,6 +68,70 @@ Paper = Annotated[Literal['letter', 'a4'],
                   Field(description='Paper size for pages Docist lays out.')]
 
 
+class PacketItem(BaseModel):
+    path: str | None = Field(default=None, description=(
+        'Absolute path to a local file. Leave out for a blank page.'))
+    blank: bool = Field(default=False, description='True for one blank page instead of a file.')
+    label: str | None = Field(default=None, description=(
+        "The file's line in the contents and its bookmark (default: its file name)."))
+    pages: str | None = Field(default=None, description=(
+        'Only these pages of the file, in this order: 1-based pages and inclusive '
+        'ranges, comma-separated, e.g. "1-3,5" or "4,1". Leave out for every page.'))
+    rotate: Literal[0, 90, 180, 270] = Field(default=0, description=(
+        "Turn this item's pages clockwise by this many degrees."))
+
+
+class PacketSection(BaseModel):
+    title: str = Field(default='', description='Section heading (contents, bookmark, divider).')
+    divider: bool = Field(default=False, description=(
+        'Open the section with a divider page carrying its title.'))
+    items: list[PacketItem] = Field(min_length=1, description='The section\'s files and blank pages, in order.')
+
+
+def _upload_names(paths: list[str]) -> dict[str, str]:
+    """A distinct upload name for each path: its own name, or
+    ``name-2.ext`` and so on when two files in different folders share it."""
+    names, used = {}, set()
+    for path in paths:
+        base = os.path.basename(path)
+        stem, ext = os.path.splitext(base)
+        name, n = base, 1
+        while name in used:
+            n += 1
+            name = f'{stem}-{n}{ext}'
+        used.add(name)
+        names[path] = name
+    return names
+
+
+def _page_refs(spec: str | None, rotate: int):
+    """The packet's page refs for a 1-based ``spec`` like "1-3,5", or None
+    for every page (turned when ``rotate`` is set: then the server's page
+    count isn't known here, so every page needs ``spec``)."""
+    if spec is None or not spec.strip():
+        if rotate:
+            raise DocistError('To turn pages, also say which pages, e.g. pages "1-4".')
+        return None
+    refs = []
+    for part in spec.replace(' ', '').split(','):
+        if not part:
+            continue
+        first, sep, last = part.partition('-')
+        try:
+            start = int(first)
+            end = int(last) if sep else start
+        except ValueError:
+            raise DocistError(f'Bad page list "{spec}": use 1-based pages and ranges '
+                              'like "1-3,5".') from None
+        if start < 1 or end < 1:
+            raise DocistError(f'Bad page list "{spec}": pages start at 1.')
+        step = 1 if end >= start else -1
+        refs.extend({'src': n - 1, 'rot': rotate} for n in range(start, end + step, step))
+    if not refs:
+        raise DocistError(f'Bad page list "{spec}": name at least one page.')
+    return refs
+
+
 def _human_size(size: int) -> str:
     for unit in ('bytes', 'KB', 'MB'):
         if size < 1024 or unit == 'MB':
@@ -99,12 +164,14 @@ def build_server(settings: Settings | None = None, transport=None) -> MCPServer:
 
     def run(action: str, endpoint: str, inputs: list[str], data: dict,
             field: str = 'file', fallback: str = 'result.pdf',
-            output_name: str | None = None) -> ToolResult:
-        files = [(field, path) for path in inputs]
+            output_name: str | None = None, uploads: list[tuple] | None = None) -> ToolResult:
+        files = uploads if uploads is not None else [(field, path) for path in inputs]
         result = client.post(endpoint, files, data)
         name = _output_name(output_name, result.filename or fallback)
         out = write_beside(inputs[0], name, fallback, result.content)
         detail = _human_size(len(result.content))
+        if result.pages is not None:
+            detail = f"{result.pages} page{'' if result.pages == 1 else 's'}, {detail}"
         if out.endswith('.zip'):
             try:
                 with zipfile.ZipFile(io.BytesIO(result.content)) as zf:
@@ -188,6 +255,97 @@ def build_server(settings: Settings | None = None, transport=None) -> MCPServer:
         noun = 'file' if len(inputs) == 1 else 'files'
         return run(f'Merged {len(inputs)} {noun}', '/api/v1/merge', inputs, data,
                    field='files[]', fallback='merged.pdf', output_name=output_name)
+
+    # -- packet -------------------------------------------------------------------
+    @tool('docist_packet', 'Build a packet with a cover, dividers and contents',
+          'Build one PDF "packet" the way Docist\'s Packet Builder does: files grouped '
+          'into sections, with an optional cover page (title, subtitle, date, note), a '
+          'divider page opening any section, an optional contents page whose lines link '
+          'to their pages, page numbers and bookmarks. Each item is a file (all its pages, '
+          'or only some, optionally turned) or a blank page. Files may be any of: '
+          f'{MERGE_TYPES}; one file may appear in several items. Use this instead of '
+          'docist_merge when the person wants a cover, sections, dividers, a table of '
+          'contents, or pages picked or reordered from inside files. The result is '
+          'written next to the first file, named after the cover title unless '
+          'output_name is given. Up to 50 MB of files in all per call.')
+    def docist_packet(
+        sections: Annotated[list[PacketSection], Field(min_length=1, description=(
+            'The sections, in order. A packet with no headings is one section with '
+            'no title.'))],
+        cover_title: Annotated[str | None, Field(description=(
+            'Title on a cover page. Give any cover_ field to get a cover.'))] = None,
+        cover_subtitle: Annotated[str | None, Field(description='Cover subtitle, e.g. a name.')] = None,
+        cover_date: Annotated[str | None, Field(description='Cover date line, as text.')] = None,
+        cover_note: Annotated[str | None, Field(description='A short line at the foot of the cover.')] = None,
+        contents: Annotated[bool, Field(description=(
+            'Add a contents page after the cover listing each section and file with '
+            'its page number.'))] = False,
+        output_name: Annotated[str | None, Field(description=(
+            'Optional file name for the result, e.g. "application-packet.pdf". '
+            'A plain name, not a path; it is written beside the first file.'))] = None,
+        page_numbers: Annotated[bool, Field(description=(
+            'Number the pages, from the first section\'s first page.'))] = True,
+        number_position: Annotated[Literal['bottom-right', 'bottom-center', 'bottom-left'],
+                                   Field(description='Where page numbers go.')] = 'bottom-right',
+        start_number: Annotated[int, Field(ge=1, description='Number printed on the first numbered page.')] = 1,
+        bookmarks: Annotated[bool, Field(description='Add bookmarks: one per section, with its files under it.')] = True,
+        recto_starts: Annotated[bool, Field(description=(
+            'Start every section on a right-hand page for double-sided printing, '
+            'adding a blank page where needed.'))] = False,
+        paper: Paper = 'letter',
+    ) -> ToolResult:
+        # One upload per distinct file, under a name no other upload has.
+        paths = []
+        for section in sections:
+            for item in section.items:
+                if (item.path is None) == (not item.blank):
+                    raise DocistError('Each packet item is either a file (path) or a blank '
+                                      'page (blank: true), not both or neither.')
+                if item.path is not None:
+                    paths.append(item.path)
+        if not paths:
+            raise DocistError('A packet needs at least one file.')
+        raw_paths = list(dict.fromkeys(paths))
+        resolved = resolve_inputs(raw_paths, max_bytes=None)
+        inputs = list(dict.fromkeys(resolved))     # two spellings of one file: one upload
+        resolve_inputs(inputs, max_bytes=limit)
+        allowed = set(formats().get('merge_extensions') or [])
+        for path in inputs:
+            check_type(path, allowed, 'a packet')
+        names = _upload_names(inputs)
+        by_raw = {raw: names[path] for raw, path in zip(raw_paths, resolved)}
+
+        packet_sections = []
+        for s_index, section in enumerate(sections, 1):
+            items = []
+            for i_index, item in enumerate(section.items, 1):
+                if item.blank:
+                    items.append({'id': f'section {s_index} item {i_index} (blank)',
+                                  'kind': 'blank'})
+                    continue
+                name = by_raw[item.path]
+                entry = {'id': f'section {s_index} item {i_index} ({name})', 'file': name,
+                         'label': (item.label or '').strip() or os.path.basename(item.path)}
+                refs = _page_refs(item.pages, item.rotate)
+                if refs is not None:
+                    entry['pages'] = refs
+                items.append(entry)
+            packet_sections.append({'title': section.title or '', 'divider': section.divider,
+                                    'items': items})
+        cover = {k: v for k, v in (('title', cover_title), ('subtitle', cover_subtitle),
+                                   ('date', cover_date), ('note', cover_note)) if v}
+        description = {
+            'cover': cover or None,
+            'options': {'paper': paper, 'contents': contents, 'page_numbers': page_numbers,
+                        'number_position': number_position, 'start_number': start_number,
+                        'bookmarks': bookmarks, 'recto_starts': recto_starts},
+            'sections': packet_sections,
+        }
+        noun = 'file' if len(inputs) == 1 else 'files'
+        return run(f'Built a packet of {len(inputs)} {noun}', '/api/v1/packet', inputs,
+                   {'packet': json.dumps(description)},
+                   uploads=[('files[]', path, names[path]) for path in inputs],
+                   fallback='packet.pdf', output_name=output_name)
 
     # -- convert -------------------------------------------------------------------
     @tool('docist_convert', 'Convert a file to another format',
