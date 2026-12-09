@@ -81,6 +81,14 @@ function targetOptions(target, paperTargets, ocrTargets) {
     return { paper: !!target && has(paperTargets), ocr: !!target && has(ocrTargets) };
 }
 
+// The target to choose for the visitor once a file's targets are loaded: a
+// common-conversion page (/convert/heic-to-jpg) names one, used when the
+// chosen file can reach it. '' leaves the choice to the visitor.
+function presetChoice(targets, preset) {
+    const wanted = String(preset || '').toLowerCase();
+    return wanted && Array.isArray(targets) && targets.includes(wanted) ? wanted : '';
+}
+
 // ============================== DOM wiring =================================
 
 function initConvertApp() {
@@ -97,6 +105,7 @@ function initConvertApp() {
     const matrixList = document.getElementById('matrixList');
     const paperRow = document.getElementById('paperRow');
     const ocrRow = document.getElementById('ocrRow');
+    const presetTarget = targetSelect.dataset.presetTarget || '';
 
     let selectedFile = null;
     // Bumped whenever the result goes stale, so a run still in flight
@@ -172,8 +181,10 @@ function initConvertApp() {
                 targetSelect.appendChild(opt);
             });
             targetSelect.disabled = false;
+            targetSelect.value = presetChoice(currentTargets, presetTarget);
             targetHint.textContent = targetsHint(ext, currentTargets.length);
             updateRunBtn();
+            updateExtras();
         } catch (err) {
             resetTargets('Error');
             targetHint.textContent = 'Failed to load conversion options.';
@@ -355,6 +366,7 @@ if (typeof module !== 'undefined' && module.exports) {
         formatMatrix,
         validateConvertState,
         targetOptions,
+        presetChoice,
         escapeHtml,
     };
 }

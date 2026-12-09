@@ -1,9 +1,11 @@
 """The site's one public origin, ``DOCIST_BASE_URL``.
 
-Everything that needs the public address (email links today) reads it
+Everything that needs the public address (email links, billing's return
+links, and the page tags, sitemap and robots.txt of utils/seo.py) reads it
 through :func:`base_url` and nowhere else, so the setting has one meaning and
 one check. Links are never built from a request's Host header here: a
-poisoned Host would otherwise land in an email or a redirect.
+poisoned Host would otherwise land in an email or a redirect. Only the page
+tags fall back to the request's host, in utils/seo.py, when this is None.
 
 The value must be an origin: ``scheme://host`` with an optional port and no
 path, query, fragment or user info. The scheme is https, or http only for
