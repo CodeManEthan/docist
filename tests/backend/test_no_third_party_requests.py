@@ -35,13 +35,15 @@ SITE_HOSTS = {"localhost", "localhost:80"}
 NAMESPACE_PREFIXES = ("http://www.w3.org/",)
 
 # Pages that answer a plain GET for a guest; the message page is reached
-# through a dead reset link. With /reset and /verify on live links and
+# through a dead reset link, and the landing hero preview, which shows every
+# hero option, answers because the tests run in testing mode. With /reset and /verify on live links and
 # /account signed in (_rendered_pages), every page template renders. A new
 # page template fails test_every_page_template_renders until its path is
 # added.
 GUEST_PAGES = ("/", "/packet", "/convert", "/pages", "/print", "/export",
                "/security", "/api", "/login", "/signup", "/forgot",
-               "/reset/not-a-token", "/privacy", "/terms", "/refunds", "/pricing")
+               "/reset/not-a-token", "/privacy", "/terms", "/refunds", "/pricing",
+               "/landing/hero-preview")
 
 # Pages a template already in GUEST_PAGES also renders, with more in them: a
 # common-conversion page is convert.html with its own words, meta tags and
@@ -155,6 +157,9 @@ def test_every_page_template_renders(client, sign_in):
     assert len(pages) == len(_page_templates()) + len(SHARED_TEMPLATE_PAGES)
     assert all(pages[path].count("<title>") == 1 for path in SHARED_TEMPLATE_PAGES)
     assert 'href="/static/landing.css"' in pages[LANDING_KEY]
+    # The preview draws the stills and the clip, so their markup is checked.
+    preview = pages["/landing/hero-preview"]
+    assert "<video" in preview and "<picture>" in preview
     resets = [html for path, html in pages.items() if path.startswith("/reset/")]
     assert sum("Choose a new password</h1>" in html for html in resets) == 1
     assert "Link expired</h1>" in pages["/reset/not-a-token"]

@@ -111,6 +111,7 @@ LEGAL_ENDPOINTS = ('legal.privacy', 'legal.terms', 'legal.refunds')
 NOT_PAGES = {
     'static': 'stylesheets, scripts, fonts and images',
     'healthz': "the host's health check",
+    'landing.hero_preview': 'the hero options, debug and testing mode only',
     'seo.sitemap': 'the sitemap itself',
     'seo.robots': 'robots.txt itself',
     'merge.formats': 'JSON for the tool pages',
