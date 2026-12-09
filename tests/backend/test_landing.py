@@ -226,17 +226,17 @@ def test_keyless_api_sentence_follows_config(landing_on, monkeypatch):
 # ---- Maker and contact ----
 
 def test_maker_and_contact_placeholders_when_unset(landing_on, monkeypatch):
-    monkeypatch.delenv('DOCIST_MAKER', raising=False)
-    monkeypatch.delenv('DOCIST_CONTACT_EMAIL', raising=False)
+    monkeypatch.setitem(flask_app_module.app.config, 'MAKER', '')
+    monkeypatch.setitem(flask_app_module.app.config, 'CONTACT_EMAIL', '')
     body = _body(landing_on, '/')
     assert '<span class="landing-blank">[maker name]</span>' in body
     assert body.count('<span class="landing-blank">[contact address]</span>') == 2
     assert 'mailto:' not in body
 
 
-def test_maker_and_contact_from_env(landing_on, monkeypatch):
-    monkeypatch.setenv('DOCIST_MAKER', 'Sam Example')
-    monkeypatch.setenv('DOCIST_CONTACT_EMAIL', 'help@example.org')
+def test_maker_and_contact_from_config(landing_on, monkeypatch):
+    monkeypatch.setitem(flask_app_module.app.config, 'MAKER', 'Sam Example')
+    monkeypatch.setitem(flask_app_module.app.config, 'CONTACT_EMAIL', 'help@example.org')
     body = _body(landing_on, '/')
     assert 'Docist is made by Sam Example.' in body
     assert body.count('<a href="mailto:help@example.org">help@example.org</a>') == 2
@@ -244,7 +244,15 @@ def test_maker_and_contact_from_env(landing_on, monkeypatch):
 
 
 def test_maker_is_escaped(landing_on, monkeypatch):
-    monkeypatch.setenv('DOCIST_MAKER', '<script>x</script>')
+    monkeypatch.setitem(flask_app_module.app.config, 'MAKER', '<script>x</script>')
     body = _body(landing_on, '/')
     assert '<script>x</script>' not in body
     assert '&lt;script&gt;x&lt;/script&gt;' in body
+
+
+def test_landing_footer_links_the_legal_pages(landing_on):
+    body = _body(landing_on, '/')
+    footer = body[body.index('<footer'):body.index('</footer>')]
+    for path in ('/privacy', '/terms', '/refunds'):
+        assert f'<a href="{path}">' in footer, path
+        assert landing_on.get(path).status_code == 200, path

@@ -210,6 +210,6 @@
             <p class="landing-contact">Docist is made by {{ blank(maker, 'maker name') }}. If a file converts badly or something breaks, write to {% if contact %}<a href="mailto:{{ contact }}">{{ contact }}</a>{% else %}{{ blank('', 'contact address') }}{% endif %}. I read every report.</p>
         </section>
     </main>
-    <footer class="site-footer landing-footer">Docist · <a href="{{ merge_home }}">Merge &amp; Convert</a> · <a href="/packet">Packet Builder</a> · <a href="/convert">Convert Files</a> · <a href="/api">API docs</a> · <a href="{{ merge_home }}?walkthrough=start">Walkthrough</a> · {% if contact %}<a href="mailto:{{ contact }}">{{ contact }}</a>{% else %}{{ blank('', 'contact address') }}{% endif %}</footer>
+    <footer class="site-footer landing-footer">Docist · <a href="{{ merge_home }}">Merge &amp; Convert</a> · <a href="/packet">Packet Builder</a> · <a href="/convert">Convert Files</a> · <a href="/api">API docs</a> · <a href="{{ merge_home }}?walkthrough=start">Walkthrough</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/refunds">Refunds</a> · {% if contact %}<a href="mailto:{{ contact }}">{{ contact }}</a>{% else %}{{ blank('', 'contact address') }}{% endif %}</footer>
 </body>
 </html>

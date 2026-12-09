@@ -6,7 +6,6 @@ blueprint here holds only the hero preview page, for debug and testing. Every fi
 config and the converter and transform registries, never written into the
 template.
 """
-import os
 
 from flask import Blueprint, abort, current_app, render_template, request
 
@@ -72,10 +71,9 @@ HERO_CLIP_TEXT = (
 )
 HERO_OPTIONS = tuple(HERO_STILLS) + ('clip', 'none')
 
-# Env vars for the people behind the site. Unset, the page shows a
-# visible placeholder in their place.
-MAKER_ENV = 'DOCIST_MAKER'
-CONTACT_ENV = 'DOCIST_CONTACT_EMAIL'
+# The people behind the site: DOCIST_MAKER and DOCIST_CONTACT_EMAIL, read
+# once at start into app.config (app.py), the same contact address the legal
+# pages use. Unset, the page shows a visible placeholder in their place.
 
 
 def _canonical(ext):
@@ -114,10 +112,6 @@ def api_endpoints():
             found.append((method, rule.rule))
     # GETs (discovery) last, as on the /api page.
     return sorted(found, key=lambda item: (item[0] == 'GET', item[1]))
-
-
-def _env_text(name):
-    return (os.environ.get(name) or '').strip()
 
 
 def hero_choice(value=None):
@@ -182,8 +176,8 @@ def facts():
         'api_anonymous': bool(config.get('API_ANONYMOUS')),
         'staging_ttl_minutes': config['STAGING_TTL_MINUTES'],
         'staging_max_hours': config['STAGING_MAX_HOURS'],
-        'maker': _env_text(MAKER_ENV),
-        'contact': _env_text(CONTACT_ENV),
+        'maker': (config.get('MAKER') or '').strip(),
+        'contact': (config.get('CONTACT_EMAIL') or '').strip(),
         'origin': request.host_url.rstrip('/'),
         'hero': hero_media(hero_choice()),
     }

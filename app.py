@@ -282,6 +282,7 @@ app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)
 app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE', '').strip()
 billing.init_app(app)
 app.config['LANDING_PAGE'] = _env_flag('DOCIST_LANDING')
+app.config['MAKER'] = os.environ.get('DOCIST_MAKER', '').strip()
 app.config['LANDING_HERO'] = os.environ.get('DOCIST_LANDING_HERO', '')
 
 # Schema: create missing tables (existing ones are never altered). Then drop
