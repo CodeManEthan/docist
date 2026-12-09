@@ -1,0 +1,14 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "docist": {
+      "type": "local",
+      "command": ["uvx", "--from", "/path/to/docist/integrations/mcp", "docist-mcp"],
+      "enabled": true,
+      "environment": {
+        "DOCIST_API_KEY": "your-key-here",
+        "DOCIST_BASE_URL": "https://docist-production.up.railway.app"
+      }
+    }
+  }
+}

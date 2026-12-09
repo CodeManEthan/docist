@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "mcpServers": {
+    "docist": {
+      "command": "uvx",
+      "args": ["--from", "/path/to/docist/integrations/mcp", "docist-mcp"],
+      "env": {
+        "DOCIST_API_KEY": "your-key-here",
+        "DOCIST_BASE_URL": "https://docist-production.up.railway.app"
+      }
+    }
+  }
+}

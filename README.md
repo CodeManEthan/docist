@@ -160,7 +160,7 @@ Call it with an API key from `/account`, sent as a bearer token. Sign up, verify
 
 ## Use Docist from Claude
 
-[`integrations/`](integrations/README.md) holds a local MCP server and a Claude Code skill that put the API's merge, convert, extract, split, OCR, booklet and watermark tools inside Claude Code and Claude Desktop, called with your own API key. Say "merge these three files into a packet" and the result is written next to your files. The README there covers install (`claude mcp add` or Claude Desktop's config file), getting a key from `/account`, a worked example and troubleshooting.
+[`integrations/`](integrations/README.md) holds a local MCP server and a skill that put the API's merge, convert, extract, split, OCR, booklet and watermark tools inside Claude Code, Claude Desktop, OpenAI Codex CLI, Grok Build, Muse Code, OpenCode and GitHub Copilot CLI, called with your own API key. Say "merge these three files into a packet" and the result is written next to your files. The README there covers install for each agent, getting a key from `/account`, a worked example and troubleshooting.
 
 ## Security & Deployment
 
