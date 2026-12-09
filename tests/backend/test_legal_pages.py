@@ -328,13 +328,25 @@ def test_terms_limits_and_retention_follow_config(client, config):
 
 
 @pytest.mark.parametrize("backend, phrase", [
-    ("console", "including your address and the link, are written to the server"),
+    ("console", "account-deletion messages, including your address and any link, "
+                "are written to the server"),
     ("smtp", "outgoing mail server set up by the operator"),
     ("resend", "sent through Resend"),
 ])
 def test_privacy_names_the_configured_email_backend(client, monkeypatch, backend, phrase):
     monkeypatch.setenv("DOCIST_EMAIL_BACKEND", backend)
     assert phrase in _body(client, "/privacy")
+
+
+@pytest.mark.parametrize("backend", ["console", "smtp", "resend"])
+def test_privacy_says_the_deletion_is_logged_by_number(client, monkeypatch, backend):
+    # Only the console backend logs the deletion email; a failed send on the
+    # others logs no address (test_mailer.py, TestFailureLogs).
+    monkeypatch.setenv("DOCIST_EMAIL_BACKEND", backend)
+    text = _text(_body(client, "/privacy"))
+    assert "The deletion is logged by account number only" in text
+    carve_out = "so the deletion email there carries your address"
+    assert (carve_out in text) == (backend == "console")
 
 
 def test_privacy_says_what_the_browser_keeps_and_for_how_long(client):

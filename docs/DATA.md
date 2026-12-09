@@ -302,16 +302,16 @@ for a subscription still charging revokes it (Billing, above).
 reset email. Each carries the recipient's address and a link with a live,
 single-use token (`routes/auth.py:181-216`).
 
-**Where it goes**, by `DOCIST_EMAIL_BACKEND` (`utils/mailer.py:44-45`):
+**Where it goes**, by `DOCIST_EMAIL_BACKEND` (`utils/mailer.py:54-55`):
 
 - `console` (the default): the recipient, subject and full body, link
   included, are written to the server log at WARNING
-  (`utils/mailer.py:73-74`). Anyone who can read the log can use the link
+  (`utils/mailer.py:83-86`). Anyone who can read the log can use the link
   until it expires or is used.
 - `smtp`: handed to the SMTP server in `DOCIST_SMTP_HOST`
-  (`utils/mailer.py:78-108`).
+  (`utils/mailer.py:89-117`).
 - `resend`: sent to Resend's API, `https://api.resend.com/emails`
-  (`utils/mailer.py:36`, `111-135`). Resend then holds the address and the
+  (`utils/mailer.py:42`, `120-142`). Resend then holds the address and the
   message under its own retention.
 
 Deleting an account sends one last email to its address, saying what was
@@ -322,8 +322,12 @@ Every email ends with one footer line saying how to stop all email from
 Docist (delete the account) and the contact address (`utils/mailer.py`,
 `footer`).
 
-**Also logged.** A failed send logs the recipient address
-(`utils/mailer.py`, `send`).
+**Also logged.** A failed send logs one line naming the message kind
+(`verify`, `reset`, `goodbye`), the backend and the error's type (with the
+HTTP status for a Resend error), never the recipient's address and never the
+error's own text, which can echo the address (`utils/mailer.py`, `send`).
+With the `console` backend the deletion email, address included, is written
+to the log like every other email.
 
 **How long.** Outside Docist: the log host's retention for `console`, the
 mail server's or Resend's for the others.
@@ -353,6 +357,8 @@ What can reach the log:
   user id).
 - Deleting an account: its user id, once when it is deleted, or when Polar
   or the database refused and it was not (`utils/account_deletion.py`).
+- A failed email: its kind, backend and error type, never the address
+  (Email sends, above).
 - Console-backend emails, above.
 
 ## What Docist does not do

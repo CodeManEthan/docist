@@ -256,4 +256,5 @@ def send_goodbye(report):
     text = GOODBYE_EMAIL.format(email=report.email,
                                 billing=_BILLING_LINES.get(report.subscription, ''),
                                 contact=_contact_clause())
-    return mailer.send(report.email, 'Your Docist account has been deleted', text)
+    return mailer.send(report.email, 'Your Docist account has been deleted', text,
+                       kind='goodbye')

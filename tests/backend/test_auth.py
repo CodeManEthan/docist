@@ -26,13 +26,21 @@ def _console_mail(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+class Outbox(list):
+    def __init__(self):
+        super().__init__()
+        self.kinds = []
+
+
 @pytest.fixture
 def outbox(monkeypatch):
-    """Capture every email the routes send as (to, subject, text)."""
-    sent = []
+    """Capture every email the routes send as (to, subject, text); the
+    message kind each send names is in ``kinds``."""
+    sent = Outbox()
 
-    def fake_send(to, subject, text):
+    def fake_send(to, subject, text, kind=None):
         sent.append((to, subject, text))
+        sent.kinds.append(kind)
         return True
 
     monkeypatch.setattr(auth_routes.mailer, "send", fake_send)
@@ -110,6 +118,7 @@ class TestSignup:
         assert _signed_in_as(client) == user.id
         assert outbox and outbox[0][0] == "new@x.io"
         assert "/verify/" in outbox[0][2]
+        assert outbox.kinds == ["verify"]  # names the message in a failure's log line
 
     def test_console_backend_flash_says_guest_limits(self, client, outbox):
         _signup(client)
@@ -138,7 +147,7 @@ class TestSignup:
         assert _signup(client, email="not-an-email").status_code == 400
 
     def test_send_failure_does_not_fail_signup(self, client, monkeypatch):
-        monkeypatch.setattr(auth_routes.mailer, "send", lambda *a: False)
+        monkeypatch.setattr(auth_routes.mailer, "send", lambda *a, **k: False)
         assert _signup(client).status_code == 302
         assert _user("new@x.io") is not None
 
@@ -348,6 +357,11 @@ class TestVerify:
 # Forgotten password and reset
 # --------------------------------------------------------------------------
 class TestForgotAndReset:
+    def test_forgot_names_the_reset_kind(self, client, make_user, outbox):
+        make_user()
+        client.post("/forgot", data={"email": "a@x.io"})
+        assert outbox.kinds == ["reset"]
+
     def test_forgot_same_answer_for_known_and_unknown(self, client, make_user, outbox):
         make_user()
         known = client.post("/forgot", data={"email": "a@x.io"})
@@ -464,7 +478,7 @@ class TestForgotTiming:
         sent = []
         release = threading.Event()
 
-        def slow_send(to, subject, text):
+        def slow_send(to, subject, text, kind=None):
             release.wait(5)  # a mail server that hangs until the test lets go
             sent.append(to)
             return True

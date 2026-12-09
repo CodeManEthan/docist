@@ -74,7 +74,7 @@
                 <li>Daily counts kept under a hash of your IP address, from before you verified your email or from using Docist signed out. They carry no account or email and are shared by everyone on that address; {% if retention_days %}they are deleted {{ retention_days }} day{{ '' if retention_days == 1 else 's' }} after their day, like every guest count{% else %}they are kept, since this server has turned that cleanup off{% endif %}.</li>
                 <li>Results and Packet Builder files made while signed out. They belong to that browser session and are deleted on the schedule above.</li>
                 <li>Your email address in the sign-in throttle's memory, until its window passes or the server restarts.</li>
-                <li>Emails already sent to you, and the server log, under the email provider's and the host's own retention. The deletion is logged by account number only.</li>
+                <li>Emails already sent to you, and the server log, under the email provider's and the host's own retention. The deletion is logged by account number only{% if email_backend == 'console' %}, except that this server writes its emails to the log instead of sending them (see Email below), so the deletion email there carries your address{% endif %}.</li>
                 <li>Your orders and payment history at Polar, which as merchant of record keeps them under its own terms and the law (for example for tax).</li>
                 <li>What your browser stores (Packet Builder drafts, paper size, walkthrough). Clear this site's data in your browser to remove them.</li>
             </ul>
@@ -95,7 +95,7 @@
             {% elif email_backend == 'smtp' %}
             <p>Verification and password-reset emails are sent through an outgoing mail server set up by the operator, which receives your address and the message.</p>
             {% else %}
-            <p>This server doesn't send email yet. Verification and password-reset messages, including your address and the link, are written to the server's log instead.</p>
+            <p>This server doesn't send email yet. Verification, password-reset and account-deletion messages, including your address and any link, are written to the server's log instead.</p>
             {% endif %}
             <p>Docist sends no newsletters or marketing email, only email about your account, and every email it sends ends by saying how to stop all of it: delete your account. Payment receipts come from Polar.</p>
         </section>

@@ -37,12 +37,19 @@ def _db(fn):
         return fn()
 
 
+class Outbox(list):
+    def __init__(self):
+        super().__init__()
+        self.kinds = []
+
+
 @pytest.fixture
 def outbox(monkeypatch):
-    sent = []
+    sent = Outbox()
 
-    def fake_send(to, subject, body):
+    def fake_send(to, subject, body, kind=None):
         sent.append((to, subject, body))
+        sent.kinds.append(kind)
         return True
 
     monkeypatch.setattr(mailer, 'send', fake_send)
@@ -371,16 +378,36 @@ class TestDelete:
         assert set(counts(victim.id).values()) == {0}
 
     def test_send_failure_keeps_the_deletion(self, client, victim, monkeypatch):
-        monkeypatch.setattr(mailer, 'send', lambda *a: False)
+        monkeypatch.setattr(mailer, 'send', lambda *a, **k: False)
         response = _delete(client)
         assert response.headers['Location'] == '/'
         assert counts(victim.id)['users'] == 0
+
+    def test_failed_goodbye_logs_no_address(self, client, victim, monkeypatch, caplog):
+        # The privacy page says the deletion is logged by account number
+        # only; a goodbye email that fails must not put the address back.
+        import smtplib
+        address = _db(lambda: db.session.get(User, victim.id).email)
+
+        def refuse(*a, **k):
+            raise smtplib.SMTPRecipientsRefused({address: (550, f'<{address}> no such user'.encode())})
+
+        monkeypatch.setattr(mailer.smtplib, 'SMTP', refuse)
+        monkeypatch.setenv('DOCIST_EMAIL_BACKEND', 'smtp')
+        monkeypatch.setenv('DOCIST_BASE_URL', 'https://docist.example')
+        monkeypatch.setenv('DOCIST_SMTP_HOST', 'smtp.example')
+        with caplog.at_level('DEBUG'):
+            assert _delete(client).headers['Location'] == '/'
+        assert counts(victim.id)['users'] == 0
+        assert address not in caplog.text
+        assert 'Email not sent (goodbye, smtp backend): SMTPRecipientsRefused' in caplog.text
 
     def test_goodbye_email_names_the_contact_address(self, client, victim, outbox,
                                                      monkeypatch):
         monkeypatch.setitem(app.config, 'CONTACT_EMAIL', 'support@docist.example')
         _delete(client)
         body = outbox[0][2]
+        assert outbox.kinds == ['goodbye']
         assert 'write to support@docist.example' in body
         assert 'operator of this Docist server' not in body
 
