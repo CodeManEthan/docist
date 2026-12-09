@@ -1,0 +1,6 @@
+{#- The opening line of /terms and /refunds (routes/legal.py): the draft notice
+    while DOCIST_LEGAL_DRAFT is on, else the effective date from
+    DOCIST_LEGAL_EFFECTIVE_DATE, or a visible placeholder when that is unset. -#}
+{% if legal_draft %}<p class="legal-draft" id="draftNotice">Draft, not yet in effect.</p>
+{% else %}<p class="legal-effective" id="effectiveDate">In effect from {% if effective_date %}<span data-effective-date>{{ effective_date }}</span>{% else %}<span class="legal-placeholder" data-placeholder="effective-date">{{ effective_placeholder }}</span>{% endif %}.</p>
+{% endif %}

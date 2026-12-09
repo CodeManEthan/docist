@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Docist &mdash; Terms (draft)</title>
+    <title>Docist &mdash; Terms{% if legal_draft %} (draft){% endif %}</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     {% include "_fonts.html" %}
     <link rel="stylesheet" href="/static/style.css">
@@ -12,9 +12,9 @@
 <body class="legal-page">
     {% include "_nav.html" %}
     <div class="container">
-        <p class="legal-draft" id="draftNotice">Draft, not yet in effect.</p>
+        {% include "_legal_status.html" %}
         <h1><span class="h1-icon"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><defs><linearGradient id="h1-grad" gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22"><stop offset="0" stop-color="#ff8a3d"/><stop offset="0.5" stop-color="#ff4d5e"/><stop offset="1" stop-color="#ff5fa8"/></linearGradient></defs><g fill="none" stroke="url(#h1-grad)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h6"/></g></svg></span>Terms</h1>
-        <p class="subtitle">A plain-English draft of how Docist works and what it expects of you. It describes what the software does today; it is not yet an agreement.</p>
+        <p class="subtitle">{% if legal_draft %}A plain-English draft of how Docist works and what it expects of you. It describes what the software does today; it is not yet an agreement.{% else %}How Docist works and what it expects of you, in plain English. It describes what the software does today.{% endif %}</p>
 
         <section class="account-section" id="what">
             <h2>What Docist is</h2>
@@ -39,6 +39,14 @@
                 <li>Resetting your password signs out every session and revokes your API keys.</li>
                 <li>An account can be disabled, which signs it out and stops its API keys.</li>
             </ul>
+        </section>
+
+        <section class="account-section" id="refunds">
+            <h2>Refunds and cancelling</h2>
+            <ul>
+                {% include "_refund_rule.html" %}
+            </ul>
+            <p>How to ask for a refund, and how to cancel, is on the <a href="/refunds">refunds page</a>.</p>
         </section>
 
         <section class="account-section" id="files">

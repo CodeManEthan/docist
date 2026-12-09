@@ -1,4 +1,5 @@
-"""/privacy and /terms: served, in the footer, and filled from the app config.
+"""/privacy, /terms and /refunds: served, in the footer, and filled from the
+app config.
 
 Every retention time, limit and the contact address on these pages comes from
 the config at render time, so these tests change the config and read the
@@ -10,9 +11,11 @@ from datetime import timedelta
 import pytest
 
 import app as flask_app_module
-from routes.legal import PLACEHOLDER
+from routes.legal import DATE_PLACEHOLDER, PLACEHOLDER
 
-PAGES = ("/privacy", "/terms")
+PAGES = ("/privacy", "/terms", "/refunds")
+# The pages that open with the draft line or the effective date.
+DATED = ("/terms", "/refunds")
 FOOTER_RE = re.compile(r'<footer class="site-footer">(.*?)</footer>', re.S)
 
 
@@ -49,16 +52,21 @@ def test_page_serves_with_nav_and_footer(client, path):
     assert len(FOOTER_RE.findall(body)) == 1
 
 
-def test_footer_links_both_pages_on_every_page(client):
-    for path in ("/", "/convert", "/login", "/privacy", "/terms"):
-        footer = FOOTER_RE.findall(_body(client, path))[0]
-        assert '<a href="/privacy">Privacy</a>' in footer, path
-        assert '<a href="/terms">Terms</a>' in footer, path
+def test_footer_links_every_legal_page_on_every_page(client):
+    for path in ("/", "/convert", "/login", "/account", "/privacy", "/terms", "/refunds"):
+        resp = client.get(path, follow_redirects=True)
+        footer = FOOTER_RE.findall(resp.get_data(as_text=True))[0]
+        assert ('<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · '
+                '<a href="/refunds">Refunds</a>') in footer, path
 
 
 def test_pages_link_each_other(client):
     assert '<a href="/terms">terms</a>' in _body(client, "/privacy")
     assert '<a href="/privacy">privacy page</a>' in _body(client, "/terms")
+    assert '<a href="/refunds">refunds page</a>' in _body(client, "/terms")
+    refunds = _body(client, "/refunds")
+    assert '<a href="/terms">terms</a>' in refunds
+    assert '<a href="/privacy">privacy page</a>' in refunds
 
 
 def test_pages_need_no_account_and_cost_nothing(client, metered):
@@ -87,6 +95,14 @@ def test_set_contact_is_a_mailto_link(client, config, path):
     assert ('<a href="mailto:privacy@docist.example" class="legal-contact">'
             'privacy@docist.example</a>') in body
     assert "legal-placeholder" not in body
+
+
+def test_refunds_asks_by_email_from_the_account_address(client, config):
+    config(CONTACT_EMAIL="billing@docist.example")
+    body = _body(client, "/refunds")
+    assert ('Email <a href="mailto:billing@docist.example" class="legal-contact">'
+            'billing@docist.example</a> from the address on your Docist account, '
+            'and say which charge you want refunded.') in body
 
 
 def test_contact_is_escaped(client, config):
@@ -174,8 +190,138 @@ def test_terms_is_marked_draft_at_the_top(client):
     assert "<title>Docist &mdash; Terms (draft)</title>" in body
 
 
-@pytest.mark.parametrize("path", PAGES)
+@pytest.mark.parametrize("path", ("/privacy", "/terms"))
 def test_teacher_note_on_both_pages(client, path):
     body = _body(client, path)
     assert "no FERPA agreement and no district data-privacy agreement" in body
     assert "Keep student records out of it" in body
+
+
+# --- the refund rule ----------------------------------------------------------
+
+def _rule(body, section):
+    """The three rule lines in one section, tags removed."""
+    start = body.index('<section class="account-section" id="%s">' % section)
+    chunk = body[start:body.index("</section>", start)]
+    return [re.sub(r"<[^>]+>", "", item).strip()
+            for item in re.findall(r"<li>(.*?)</li>", chunk, re.S)]
+
+
+RULE_14 = [
+    "A full refund within 14 days of a charge, on request.",
+    "Cancel anytime. Access continues to the end of the period you have already paid for.",
+    "No partial refunds after 14 days.",
+]
+
+
+def test_refunds_states_the_three_rules_by_default(client):
+    assert flask_app_module.app.config["REFUND_DAYS"] == 14
+    assert _rule(_body(client, "/refunds"), "rule") == RULE_14
+
+
+def test_terms_states_the_same_rule_and_links_refunds(client):
+    body = _body(client, "/terms")
+    assert "<h2>Refunds and cancelling</h2>" in body
+    assert _rule(body, "refunds") == RULE_14
+
+
+def test_refund_days_follow_config(client, config):
+    config(REFUND_DAYS=30)
+    for path, section in (("/refunds", "rule"), ("/terms", "refunds")):
+        rule = _rule(_body(client, path), section)
+        assert rule[0] == "A full refund within 30 days of a charge, on request.", path
+        assert rule[2] == "No partial refunds after 30 days.", path
+        assert "14 days" not in _body(client, path), path
+
+    config(REFUND_DAYS=1)
+    assert _rule(_body(client, "/refunds"), "rule")[0] == (
+        "A full refund within 1 day of a charge, on request.")
+
+
+def test_refund_days_env_var_is_read_at_start():
+    import inspect
+    source = inspect.getsource(flask_app_module)
+    assert "app.config['REFUND_DAYS'] = _env_int('DOCIST_REFUND_DAYS', 14)" in source
+
+
+def test_refunds_says_how_money_returns_and_how_to_cancel(client):
+    body = _body(client, "/refunds")
+    assert "Refunds go back to the original payment method" in body
+    assert "The payment processor sets how long a refund takes to arrive." in body
+    assert ('Go to your <a href="/account">Account</a> page, then choose '
+            '<strong>Manage billing</strong>.') in body
+    assert "There is a free plan, so you don't need to pay anything to try the tools." in body
+
+
+@pytest.mark.parametrize("path", DATED)
+def test_no_claims_beyond_the_rule(client, path):
+    text = re.sub(r"<[^>]+>", " ", _body(client, path)).lower()
+    for phrase in ("chargeback", "sales final", "governing law", "business days",
+                   "non-refundable", "$"):
+        assert phrase not in text, (path, phrase)
+
+
+# --- draft line and effective date ---------------------------------------------
+
+def _first_line(body):
+    container = body[body.index('<div class="container">'):]
+    return re.search(r"<(p|h1)\b[^>]*>(.*?)</\1>", container, re.S)
+
+
+@pytest.mark.parametrize("path", DATED)
+def test_draft_line_on_by_default(client, path):
+    assert flask_app_module.app.config["LEGAL_DRAFT"] is True
+    body = _body(client, path)
+    assert _first_line(body).group(2) == "Draft, not yet in effect."
+    assert "(draft)</title>" in body
+    assert "In effect from" not in body
+
+
+@pytest.mark.parametrize("path", DATED)
+def test_draft_off_shows_the_effective_date(client, config, path):
+    config(LEGAL_DRAFT=False, LEGAL_EFFECTIVE_DATE="1 January 2027")
+    body = _body(client, path)
+    assert "Draft, not yet in effect." not in body
+    assert "(draft)" not in body
+    assert _first_line(body).group(2) == (
+        "In effect from <span data-effective-date>1 January 2027</span>.")
+
+
+@pytest.mark.parametrize("path", DATED)
+def test_draft_off_without_a_date_shows_a_placeholder(client, config, path):
+    config(LEGAL_DRAFT=False, LEGAL_EFFECTIVE_DATE="")
+    body = _body(client, path)
+    assert ('<span class="legal-placeholder" data-placeholder="effective-date">%s</span>'
+            % DATE_PLACEHOLDER) in body
+    assert "DOCIST_LEGAL_EFFECTIVE_DATE" in DATE_PLACEHOLDER
+    assert "Draft, not yet in effect." not in body
+
+
+def test_effective_date_is_escaped(client, config):
+    config(LEGAL_DRAFT=False, LEGAL_EFFECTIVE_DATE="<b>x</b>")
+    body = _body(client, "/refunds")
+    assert "<b>x</b>" not in body
+    assert "&lt;b&gt;x&lt;/b&gt;" in body
+
+
+def test_terms_subtitle_drops_draft_wording_when_published(client, config):
+    assert "it is not yet an agreement." in _body(client, "/terms")
+    config(LEGAL_DRAFT=False, LEGAL_EFFECTIVE_DATE="1 January 2027")
+    body = _body(client, "/terms")
+    assert "not yet an agreement" not in body
+    assert "draft" not in body.lower()
+
+
+@pytest.mark.parametrize("value, expected", [
+    (None, True), ("", True), ("1", True), ("on", True),
+    ("0", False), ("off", False), ("false", False), ("no", False),
+])
+def test_legal_draft_flag_defaults_on(monkeypatch, value, expected):
+    if value is None:
+        monkeypatch.delenv("DOCIST_LEGAL_DRAFT", raising=False)
+    else:
+        monkeypatch.setenv("DOCIST_LEGAL_DRAFT", value)
+    assert flask_app_module._env_flag("DOCIST_LEGAL_DRAFT", default=True) is expected
+    import inspect
+    assert ("app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)"
+            in inspect.getsource(flask_app_module))

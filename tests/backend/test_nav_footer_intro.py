@@ -33,13 +33,13 @@ def _token(user, purpose):
 
 @pytest.fixture
 def every_page(client, make_user, login):
-    """{template: served body} for all seventeen page templates."""
+    """{template: served body} for all eighteen page templates."""
     pages = {}
     for path in TOOL_PAGES:
         resp = client.get(path)
         assert resp.status_code == 200, path
         pages[path] = resp.get_data(as_text=True)
-    for name in ("login", "signup", "forgot", "privacy", "terms"):
+    for name in ("login", "signup", "forgot", "privacy", "terms", "refunds"):
         resp = client.get(f"/{name}")
         assert resp.status_code == 200, name
         pages[name] = resp.get_data(as_text=True)
@@ -60,7 +60,7 @@ def every_page(client, make_user, login):
     resp = client.get("/account")
     assert resp.status_code == 200
     pages["account"] = resp.get_data(as_text=True)
-    assert len(pages) == 17
+    assert len(pages) == 18
     return pages
 
 
@@ -82,7 +82,8 @@ def test_every_page_has_the_footer_links(every_page):
         assert footer.startswith("Docist by Ethan · <a href="), page
         assert '<a href="https://github.com/CodeManEthan/docist">Source on GitHub</a>' in footer, page
         assert '<a href="https://codemanethan.github.io">Portfolio</a>' in footer, page
-        assert '<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>' in footer, page
+        assert ('<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · '
+                '<a href="/refunds">Refunds</a>') in footer, page
 
 
 def test_tool_pages_mark_exactly_their_own_nav_link(every_page):
@@ -94,7 +95,7 @@ def test_tool_pages_mark_exactly_their_own_nav_link(every_page):
 
 def test_other_pages_mark_no_nav_link(every_page):
     others = [page for page in every_page if page not in TOOL_PAGES]
-    assert len(others) == 9
+    assert len(others) == 10
     for page in others:
         nav = _nav(every_page[page])
         assert 'class="active"' not in nav, page
