@@ -1,0 +1,239 @@
+{#- The public landing page at / when DOCIST_LANDING is on (routes/landing.py).
+    Every figure here comes from the facts routes/landing.py passes in or
+    from the app's context processor (anon_limit, results_kept, kept_for):
+    none is written into this file. A limit of 0 means unlimited. The title
+    is utils/seo.py's LANDING title; _head.html adds the description,
+    canonical and Open Graph tags. -#}
+{%- macro runs_a_day(limit) -%}
+{%- if limit %}{{ limit }} runs a day{% else %}No daily limit{% endif -%}
+{%- endmacro -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docist: turn a pile of files into one PDF packet</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    {% include "_head.html" %}
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/landing.css">
+    {% include "_csrf_head.html" %}
+</head>
+<body class="landing">
+    {% set landing_nav = true %}
+    {% include "_nav.html" %}
+    <main class="landing-main">
+{%- with messages = get_flashed_messages(with_categories=true) %}{% if messages %}
+        <div class="landing-flash">
+{%- for category, message in messages %}
+            <p class="{{ 'login-error' if category == 'error' else 'flash' }}" role="status">{{ message }}</p>
+{%- endfor %}
+        </div>
+{%- endif %}{% endwith %}
+
+{#- The hero: the headline and button, and beside them the drawn
+    before-and-after figure, the page's one picture slot. #}
+        <section class="landing-hero">
+            <div class="landing-hero-copy">
+                <h1>Turn a pile of files into one packet, ready to print.</h1>
+                <p class="landing-lede">Drop in Word docs, PDFs, phone photos and spreadsheets. Docist turns each one into PDF pages, puts them in the order you choose, numbers the pages and hands back one file. Print Prep can then lay it out as a folded booklet.</p>
+                <a class="btn landing-cta" href="/packet">Make a packet</a>
+                <p class="landing-note">No account needed. {% if anon_limit %}{{ anon_limit }} free a day.{% else %}No daily limit.{% endif %}</p>
+            </div>
+            <figure class="landing-visual" aria-label="Four files become one PDF packet">
+                <ul class="lv-files">
+                    <li><span class="lv-ext lv-docx">DOCX</span>sub-plans-thursday.docx</li>
+                    <li><span class="lv-ext lv-pdf">PDF</span>fractions-worksheet.pdf</li>
+                    <li><span class="lv-ext lv-img">HEIC</span>IMG_2041.HEIC</li>
+                    <li><span class="lv-ext lv-xlsx">XLSX</span>bell-schedule.xlsx</li>
+                </ul>
+                <div class="lv-arrow" aria-hidden="true">→</div>
+                <div class="lv-packet">
+                    <p class="lv-packet-name">sub-packet.pdf</p>
+                    <p class="lv-packet-meta">numbered · bookmarked</p>
+                    <p class="lv-contents-title">Contents</p>
+                    <ol class="lv-contents">
+                        <li>Sub plans, Thursday</li>
+                        <li>Fractions worksheet</li>
+                        <li>Photo of the board</li>
+                        <li>Bell schedule</li>
+                    </ol>
+                </div>
+            </figure>
+        </section>
+
+        <section class="landing-section" aria-labelledby="usesTitle">
+            <h2 id="usesTitle">What people put together</h2>
+            <p class="landing-sub">Packets you'd otherwise build by hand.</p>
+            <div class="landing-grid landing-grid-3">
+                <article class="landing-card">
+                    <p class="landing-kicker">Teachers</p>
+                    <h3>Sub plans for tomorrow</h3>
+                    <p class="landing-files">plans.docx + worksheet.pdf + a photo of the board + schedule.xlsx</p>
+                    <p>One PDF the office can print, with a page number on every sheet.</p>
+                </article>
+                <article class="landing-card">
+                    <p class="landing-kicker">Church and club offices</p>
+                    <h3>This week's bulletin</h3>
+                    <p class="landing-files">order-of-service.docx + announcements.pdf + flyer.jpg</p>
+                    <p>One PDF, then a booklet from <a href="/print">Print Prep</a>: print both sides, fold it in half and staple.</p>
+                </article>
+                <article class="landing-card">
+                    <p class="landing-kicker">Office admins</p>
+                    <h3>The board meeting packet</h3>
+                    <p class="landing-files">agenda.docx + minutes.pdf + budget.xlsx + scanned letters</p>
+                    <p>Numbered pages and a bookmark per document. <a href="/pages">Page Tools</a> makes the scans searchable.</p>
+                </article>
+            </div>
+        </section>
+
+        <section class="landing-section" id="how" aria-labelledby="howTitle">
+            <h2 id="howTitle">How it works</h2>
+            <p class="landing-sub">What Docist does to the pile.</p>
+            <ol class="landing-grid landing-grid-4 landing-steps">
+                <li class="landing-card">
+                    <h3>Converts each file to PDF</h3>
+                    <p>{{ merge_formats }} file types: Word, Markdown, text, web pages, spreadsheets, and photos straight off a phone, iPhone HEIC included.</p>
+                </li>
+                <li class="landing-card">
+                    <h3>Puts them in your order</h3>
+                    <p>Drag the files, or single pages, into place. Thumbnails tell similar scans apart.</p>
+                </li>
+                <li class="landing-card">
+                    <h3>Numbers the pages</h3>
+                    <p>Choose where the numbers go and what they start at. Each file can get its own bookmark, and the packet a cover and a contents page.</p>
+                </li>
+                <li class="landing-card">
+                    <h3>Hands back one PDF</h3>
+                    <p>Ready to print or send.</p>
+                </li>
+            </ol>
+        </section>
+
+        <section class="landing-section" aria-labelledby="moreTitle">
+            <h2 id="moreTitle">For the jobs that need more</h2>
+            <div class="landing-grid landing-grid-4">
+                <a class="landing-card landing-link-card" href="/print">
+                    <h3>Booklets and 2-up</h3>
+                    <p>Print both sides, fold, staple. Or several pages to a sheet.</p>
+                </a>
+                <a class="landing-card landing-link-card" href="{{ merge_home }}">
+                    <h3>Two-pass scans</h3>
+                    <p>Scanned the fronts, then the backs? Merge puts the pages back in order.</p>
+                </a>
+                <a class="landing-card landing-link-card" href="/pages">
+                    <h3>Searchable scans</h3>
+                    <p>Adds a text layer to scanned pages so you can search and copy them.</p>
+                </a>
+                <a class="landing-card landing-link-card" href="/security">
+                    <h3>Stamps and passwords</h3>
+                    <p>Headers and footers, a watermark, Bates numbers, a password.</p>
+                </a>
+            </div>
+        </section>
+
+        <section class="landing-section" id="convert" aria-labelledby="convertTitle">
+            <h2 id="convertTitle">Just one file? Convert it on its own.</h2>
+            <p class="landing-sub">{{ conversion_pairs }} conversions between {{ conversion_formats }} formats, the same daily allowance, no ads.</p>
+            <ul class="landing-tiles">
+{%- for label in convert_tiles %}
+                <li>{{ label }}</li>
+{%- endfor %}
+            </ul>
+            <a class="landing-btn-quiet" href="/convert">Convert a file</a>
+        </section>
+
+        <section class="landing-section" id="developers" aria-labelledby="devTitle">
+            <h2 id="devTitle">For developers</h2>
+            <p class="landing-sub">The same packet, in one request.</p>
+            <div class="landing-dev">
+                <div>
+                    <p>A small REST API: send mixed files to <code>/api/v1/merge</code> and get one PDF back. The finished file comes back in the response; nothing is kept on the server.</p>
+                    <p><a href="/signup">Sign up</a>, then make a key on your <a href="/account">account page</a>. The same daily limits apply.{% if api_anonymous %} You can also call it without a key, at the guest limit.{% endif %}</p>
+                    <p><a href="/api">Read the API docs</a></p>
+                    <ul class="landing-endpoints" aria-label="API endpoints">
+{%- for method, path in api_endpoints %}
+                        <li><span class="verb">{{ method }}</span> <code>{{ path }}</code></li>
+{%- endfor %}
+                    </ul>
+                </div>
+<pre class="landing-curl"><code>curl -X POST {{ origin }}/api/v1/merge \
+  -H "Authorization: Bearer $DOCIST_API_KEY" \
+  -F "files[]=@sub-plans.docx" \
+  -F "files[]=@IMG_2041.HEIC" \
+  -F "files[]=@worksheet.pdf" \
+  -F "page_numbers=true" \
+  -o sub-packet.pdf</code></pre>
+            </div>
+        </section>
+
+        <section class="landing-section" id="pricing" aria-labelledby="pricingTitle">
+            <h2 id="pricingTitle">Pricing</h2>
+            <p class="landing-sub">Free for most weeks. No ads on any plan.</p>
+            <div class="landing-grid landing-grid-3">
+                <article class="landing-card landing-plan">
+                    <h3>No account</h3>
+                    <p class="landing-price">$0</p>
+                    <ul>
+                        <li>{{ runs_a_day(anon_limit) }}</li>
+                        <li>Every tool</li>
+                        <li>Nothing to sign up for</li>
+                    </ul>
+                    <a class="landing-btn-quiet" href="/packet">Make a packet</a>
+                </article>
+                <article class="landing-card landing-plan">
+                    <h3>Free account</h3>
+                    <p class="landing-price">$0</p>
+                    <ul>
+                        <li>{{ runs_a_day(free_limit) }}</li>
+                        <li>Every tool</li>
+                        <li>An API key</li>
+                        <li>Sign up with email</li>
+                    </ul>
+                    <a class="landing-btn-quiet" href="/signup">Sign up</a>
+                </article>
+                <article class="landing-card landing-plan">
+                    <h3>{% if paid_limit %}Paid{% else %}Unlimited{% endif %}</h3>
+{%- if billing_enabled %}
+                    <p class="landing-price">{{ price_monthly }}<small class="landing-per"> a month</small></p>
+                    <ul>
+                        <li>{{ runs_a_day(paid_limit) }}</li>
+                        <li>Larger uploads</li>
+                        <li>Cancel anytime</li>
+                    </ul>
+                    <a class="landing-btn-quiet" href="/pricing">See pricing</a>
+{%- else %}
+                    <p class="landing-price landing-soon">Coming soon</p>
+                    <ul>
+                        <li>{{ runs_a_day(paid_limit) }}</li>
+                    </ul>
+{%- endif %}
+                </article>
+            </div>
+            <p class="landing-footnote">A run is one finished job, like one merge or one conversion. Failed runs don't count. Limits reset at midnight UTC.</p>
+        </section>
+
+        <section class="landing-section" aria-labelledby="filesTitle">
+            <h2 id="filesTitle">Your files</h2>
+            <p class="landing-sub">What happens to what you upload.</p>
+            <ul class="landing-facts">
+                <li>Uploads to the tools are deleted as soon as your file is made.</li>
+                <li>Files you add to the Packet Builder are kept while you work on the packet: deleted {{ kept_for(staging_ttl_minutes * 60) }} after you last touch them, and after {{ kept_for(staging_max_hours * 3600) }} at most.</li>
+                <li>Results are deleted after {{ results_kept }}; until then only you can download them.</li>
+                <li>API results are never stored.</li>
+                <li>No ads, no trackers, nothing sold.</li>
+                <li>Files are processed on servers in the US.</li>
+                <li><strong>Teachers:</strong> Docist has no FERPA or district data agreement; please keep grades, student names and IEP details out of it.</li>
+            </ul>
+        </section>
+
+        <section class="landing-section" aria-labelledby="contactTitle">
+            <h2 id="contactTitle">Questions and problems</h2>
+            <p class="landing-sub">Tell me when something comes out wrong.</p>
+            <p class="landing-contact">{% if maker %}Docist is made by {{ maker }}. {% endif %}If a file converts badly or something breaks, write to {% include "_contact.html" %}. I read every report.</p>
+        </section>
+    </main>
+    {#- The legal pages are linked only once they are published. #}
+    <footer class="site-footer landing-footer">Docist · <a href="{{ merge_home }}">Merge &amp; Convert</a> · <a href="/packet">Packet Builder</a> · <a href="/convert">Convert Files</a> · <a href="/api">API docs</a> · <a href="{{ merge_home }}?walkthrough=start">Walkthrough</a> · {% if legal_published %}<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/refunds">Refunds</a> · {% endif %}{% include "_contact.html" %}</footer>
+</body>
+</html>

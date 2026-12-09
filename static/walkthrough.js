@@ -144,10 +144,25 @@ const DocistWalkthrough = (function () {
         return n + ' of ' + TOTAL;
     }
 
+    // The merge page's steps say '/'. It is served at /merge as well, and
+    // when the landing page has / (the nav's data-merge-home), only there.
+    const MERGE_PATH = '/merge';
+
+    // The step path a page at `pathname` stands for, given where the merge
+    // page lives (`mergeHome`, '/' unless the landing page has /).
+    function pageKey(pathname, mergeHome) {
+        const home = mergeHome || '/';
+        if (pathname === MERGE_PATH || pathname === home) return '/';
+        if (pathname === '/') return '';   // the landing page: no steps
+        return pathname;
+    }
+
     // The URL that shows step n on its own page.
-    function stepUrl(n) {
+    function stepUrl(n, mergeHome) {
         const step = stepAt(n);
-        return step ? step.path + '?' + PARAM + '=' + n : null;
+        if (!step) return null;
+        const where = step.path === '/' ? (mergeHome || '/') : step.path;
+        return where + '?' + PARAM + '=' + n;
     }
 
     // `search` (a location.search string) without the walkthrough parameter.
@@ -225,7 +240,9 @@ const DocistWalkthrough = (function () {
         const doc = win.document;
         const local = storeOf(win, 'localStorage');
         const session = storeOf(win, 'sessionStorage');
-        const path = win.location.pathname;
+        const navEl = doc.querySelector('nav.tool-nav');
+        const mergeHome = (navEl && navEl.getAttribute('data-merge-home')) || '/';
+        const path = pageKey(win.location.pathname, mergeHome);
         const SHEET_QUERY = '(max-width: 520px), (max-height: 500px)';
 
         let panel = null;
@@ -401,7 +418,7 @@ const DocistWalkthrough = (function () {
             if (!step) return;
             writeKey(session, KEY_STEP, String(n));
             if (step.path === path) draw(n, { focus: true, scroll: true });
-            else win.location.assign(stepUrl(n));
+            else win.location.assign(stepUrl(n, mergeHome));
         }
 
         // Hide the panel and drop the ring, leaving storage as it is.
@@ -501,7 +518,7 @@ const DocistWalkthrough = (function () {
             const params = new URLSearchParams(win.location.search);
             const param = params.has(PARAM) ? params.get(PARAM) : null;
             if (param !== null && win.history && typeof win.history.replaceState === 'function') {
-                const url = path + searchWithout(win.location.search) + win.location.hash;
+                const url = win.location.pathname + searchWithout(win.location.search) + win.location.hash;
                 try { win.history.replaceState(win.history.state, '', url); } catch (e) { /* the parameter stays */ }
             }
             const explicit = parseStartParam(param, path);
@@ -549,6 +566,7 @@ const DocistWalkthrough = (function () {
         stepText,
         countText,
         stepUrl,
+        pageKey,
         searchWithout,
         parseStep,
         readKey,

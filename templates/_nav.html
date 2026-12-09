@@ -1,13 +1,26 @@
 {#- The tool nav on every page. A tool page sets `active` to its own path
     before the include ({% set active = '/convert' %}); a page that sets
-    nothing (sign-in, account, messages) marks no link active. -#}
-    <nav class="tool-nav" data-signed-in="{{ '1' if current_user else '0' }}">
+    nothing (sign-in, account, messages) marks no link active. The landing
+    page sets `landing_nav` and gets its section links and the Packet
+    Builder button instead of the tool links. data-merge-home tells the
+    walkthrough where the merge page is (merge_home, app.py). -#}
+    <nav class="tool-nav" data-signed-in="{{ '1' if current_user else '0' }}"{% if merge_home != '/' %} data-merge-home="{{ merge_home }}"{% endif %}>
+{%- if landing_nav %}
+        <a href="/" class="nav-brand">Docist</a>
+{%- for href, label in [('#how', 'How it works'), ('#convert', 'Convert a file'),
+                        ('#developers', 'For developers'), ('#pricing', 'Pricing')] %}
+        <a href="{{ href }}">{{ label }}</a>
+{%- endfor %}
+        {% include "_account_nav.html" %}
+        <a href="/packet" class="nav-cta">Make a packet</a>
+{%- else %}
         <span class="nav-brand">Docist</span>
-{%- for href, label in [('/', 'Merge'), ('/packet', 'Packet Builder'),
+{%- for href, label in [(merge_home, 'Merge'), ('/packet', 'Packet Builder'),
                         ('/convert', 'Convert Files'), ('/pages', 'Page Tools'),
                         ('/print', 'Print Prep'), ('/export', 'Export'),
                         ('/security', 'Watermark & Security'), ('/api', 'API')] %}
         <a href="{{ href }}"{% if active == href %} class="active"{% endif %}>{{ label }}</a>
 {%- endfor %}
         {% include "_account_nav.html" %}
+{%- endif %}
     </nav>
