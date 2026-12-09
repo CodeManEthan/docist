@@ -78,8 +78,9 @@ Settings added for the launch are in [Launch settings](#launch-settings) below.
 
 Every setting added for the launch, in one place; `app.py`'s docstring lists
 the same ones. Each is read once at start: change it and restart. The
-defaults keep the site as it is: the legal pages marked as drafts, billing
-off.
+defaults keep the site as it is, the legal pages marked as drafts and billing
+off, with one exception: the cleanup of old records is on at 90 days, so the
+first deploy that has it deletes rows past that age within the hour.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -91,6 +92,7 @@ off.
 | `DOCIST_POLAR_WEBHOOK_SECRET` | *(unset)* | The secret Polar shows for the webhook endpoint `<DOCIST_BASE_URL>/billing/webhook`. |
 | `DOCIST_POLAR_SERVER` | `sandbox` | `sandbox` (`https://sandbox-api.polar.sh`, test cards) or `production` (`https://api.polar.sh`, real payments). Any other value keeps billing off and logs a warning. The sandbox runs only on a test copy, never on the public site: with it on, a test card buys a paid plan, and startup logs a warning saying so. |
 | `DOCIST_PRICE_MONTHLY` | `$4` | The price `/pricing` shows while billing is on. Display only: Polar charges what the product says, so keep the two equal. While billing is off no price is shown. |
+| `DOCIST_DATA_RETENTION_DAYS` | `90` | Daily usage rows, used or expired email tokens, and API keys revoked more than this many days ago are deleted, at most once an hour per worker on the back of incoming requests (see [Old rows](#old-rows)). `0` turns the cleanup off and keeps them forever. Active keys, live tokens and user rows are never touched. `/privacy` states the number, or says the cleanup is off. A negative or non-numeric value logs a warning and falls back to `90`. |
 
 The refund window is not a setting: it is 14 days, a constant in
 `routes/legal.py`, so the published refund rule changes only with the code.
@@ -167,6 +169,20 @@ workers fork.
   (`${{Postgres.DATABASE_URL}}`). **SQLite on Railway is ephemeral**: without a
   volume, every deploy starts with an empty database and nobody's account
   survives.
+
+#### Old rows
+
+Usage rows, used or expired email tokens and revoked API keys older than
+`DOCIST_DATA_RETENTION_DAYS` (90 by default) are deleted at most once an hour
+per worker, on the back of incoming requests, the same way the `output/` and
+`staging/` janitors run. Several workers may run it close together; that is
+safe, and a failure is logged without affecting the request. User rows are
+never touched. To see what it would remove, or to run it by hand:
+
+```bash
+flask --app app cleanup-data --dry-run   # count only
+flask --app app cleanup-data             # delete, and print the counts
+```
 
 ### Railway checklist
 

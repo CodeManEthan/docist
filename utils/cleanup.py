@@ -73,3 +73,36 @@ class StagingJanitor:
         self._last_run = now
         from utils.staging import Store
         return Store.from_config(config).sweep()
+
+
+class RetentionJanitor:
+    """Old usage rows, spent email tokens and revoked API keys
+    (utils/retention.py), deleted at most once per interval on the same
+    opportunistic schedule as :class:`OutputJanitor`.
+
+    Each gunicorn worker keeps its own throttle, so several workers may run it
+    close together; the deletes are safe to repeat. A failure is logged and
+    swallowed: the request that happened to trigger it carries on. The time
+    of the attempt is recorded before it runs, so a failing database is
+    retried after one interval, not on every request.
+    """
+
+    def __init__(self, interval):
+        self.interval = interval
+        self._last_run = 0.0
+
+    def maybe_purge(self, config, logger, now=None):
+        if now is None:
+            now = time.time()
+        if now - self._last_run < self.interval:
+            return None
+        self._last_run = now
+        from utils.retention import purge_old_data
+        try:
+            counts = purge_old_data(config['DATA_RETENTION_DAYS'])
+        except Exception:
+            logger.exception('data retention cleanup failed')
+            return None
+        if any(counts.values()):
+            logger.info('data retention cleanup removed %s', counts)
+        return counts
