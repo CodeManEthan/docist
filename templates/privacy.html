@@ -43,7 +43,7 @@
             <h2>Accounts</h2>
             <ul>
                 <li>Your <strong>email address</strong>, a <strong>hash of your password</strong> (never the password itself), your plan, and when you signed up and verified.</li>
-                <li>A daily count of your operations.</li>
+                <li>A daily count of your operations. Until you verify your email address, that count is kept against the hashed IP address, as for guests, not against your account.</li>
                 <li><strong>API keys</strong>: only a hash of each key, its first few characters, your label and when it was created, last used and revoked. The full key is shown once and never stored.</li>
                 <li><strong>Sign-in</strong> uses a signed cookie in your browser that lasts {{ session_days }} days. Changing your password or signing out everywhere ends every other session.</li>
                 <li>Verification links work for {{ verify_hours }} hours and reset links for {{ reset_hours }} hour{{ '' if reset_hours == 1 else 's' }}. Only a hash of each link's code is stored.</li>
@@ -65,7 +65,7 @@
 
         <section class="account-section" id="browser">
             <h2>In your browser</h2>
-            <p>Besides the sign-in cookie, the pages save a few things in your browser's local storage: your paper size, walkthrough progress, and Packet Builder drafts (file names and layout, cleared after <span data-retention="drafts">{{ kept_for(staging_max_seconds) }}</span>). Clearing your browser's site data removes them.</p>
+            <p>Besides the sign-in cookie, the pages save a few things in your browser's local storage: your paper size, whether you turned the walkthrough off, and Packet Builder drafts (file names and layout, cleared after <span data-retention="drafts">{{ kept_for(staging_max_seconds) }}</span>). Clearing your browser's site data removes them. While the walkthrough runs, its place is kept in the tab's session storage, which goes when you close the tab.</p>
         </section>
 
         <section class="account-section" id="logs">

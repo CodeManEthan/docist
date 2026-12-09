@@ -21,7 +21,7 @@ read from the running app's config, so they follow the env vars below.
 | Uploaded files | per-request temp directory | until the request ends | none |
 | Results (with the uploaded file's name in the file name) | `output/` | `DOCIST_OUTPUT_MAX_AGE_MINUTES` (default 1440 = 24 h), then pruned | `DOCIST_OUTPUT_MAX_AGE_MINUTES` |
 | Packet Builder staged PDFs, thumbnails, original file names | `staging/` | `DOCIST_STAGING_TTL_MINUTES` after last use (default 120) or `DOCIST_STAGING_MAX_HOURS` after adding (default 24) | those two env vars |
-| Packet drafts, paper choice, walkthrough state | the visitor's browser (`localStorage`) | drafts: `DOCIST_STAGING_MAX_HOURS`, at most 10; the rest until cleared | `DOCIST_STAGING_MAX_HOURS` (drafts) |
+| Packet drafts, paper choice, walkthrough off switch; walkthrough place | the visitor's browser (`localStorage`; the walkthrough's place in `sessionStorage`) | drafts: `DOCIST_STAGING_MAX_HOURS`, at most 10; the walkthrough's place until the tab closes; the rest until cleared | `DOCIST_STAGING_MAX_HOURS` (drafts) |
 | Email address and email body (with a live link) | server log (console backend) or the mail provider (SMTP, Resend) | whatever the log or provider keeps | outside Docist |
 | Upload file names, request paths, user ids in error logs | server log | whatever the log host keeps | outside Docist |
 
@@ -169,7 +169,7 @@ outlive the limit until the next request after it.
 the metering subject (hashed IP or user id), a key made from the sha256 of
 the upload, the original file name, type, page count, size, creation time and
 the browser tabs holding it (`utils/staging.py:405-436`; the name and hash
-come from `routes/packet_stage.py:185-187`). The upload itself is not kept,
+come from `routes/packet_stage.py:185-188`). The upload itself is not kept,
 only the PDF made from it. `.ledger.json` repeats the owner, key, type and
 size per subject (`utils/staging.py:642-646`). Lane files are named by a hash
 of the subject (`utils/staging.py:203-204`, `603`).
@@ -185,7 +185,7 @@ every 5 minutes, on the next request (`app.py:345`, `372`;
 directories older than an hour are removed by the same sweep
 (`utils/staging.py:79-80`).
 
-## The visitor's browser: `localStorage`
+## The visitor's browser: `localStorage` and `sessionStorage`
 
 Not stored by the server, but written by Docist's pages:
 
@@ -195,7 +195,11 @@ Not stored by the server, but written by Docist's pages:
   `DOCIST_STAGING_MAX_HOURS` (`static/packet-model.js:1455-1468`,
   `static/packet.js:2665`).
 - The chosen paper size, `docist.paper` (`static/paper.js`).
-- Walkthrough progress, `docist.walkthrough.*` (`static/walkthrough.js:12`).
+- Whether the visitor chose "Don't show again" for the walkthrough,
+  `docist.walkthrough.dismissed` (`static/walkthrough.js:12`).
+- In `sessionStorage`, gone when the tab closes: the walkthrough's current
+  step and whether it was ended, `docist.walkthrough.step` and
+  `docist.walkthrough.ended` (`static/walkthrough.js:13-14`).
 
 ## Email sends
 

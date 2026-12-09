@@ -26,7 +26,7 @@
             <h2>Limits</h2>
             <ul>
                 <li>Guests and unverified accounts: {{ limit_anon }} operations a day. Verified free accounts: {{ limit_free }} a day. Other plans: {% if limit_paid %}{{ limit_paid }} a day{% else %}no daily limit{% endif %}. Days reset at midnight UTC, and only successful operations count.</li>
-                <li>Uploads up to {{ max_upload_mb }} MB per request{% if max_upload_mb_paid > max_upload_mb %} ({{ max_upload_mb_paid }} MB for PDFs and Word files on paid plans in Merge and Convert){% endif %}.</li>
+                <li>Uploads up to {{ max_upload_mb }} MB per request{% if max_upload_mb_paid > max_upload_mb %} ({{ max_upload_mb_paid }} MB for PDFs and Word files on paid plans in Merge, Convert and the Packet Builder){% endif %}.</li>
                 <li>At most {{ rate_limit }} submissions per {{ rate_window }} seconds from one network address.</li>
             </ul>
             <p>Requests over a limit are refused with a message saying which one.</p>

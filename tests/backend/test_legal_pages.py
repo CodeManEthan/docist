@@ -312,7 +312,8 @@ def test_terms_limits_and_retention_follow_config(client, config):
     assert "Verified free accounts: 77 a day." in body
     assert "Other plans: no daily limit." in body
     assert _retention(body, "results") == ["30 minutes"]
-    assert "Uploads up to 20 MB per request (60 MB for PDFs" in body
+    assert ("Uploads up to 20 MB per request (60 MB for PDFs and Word files on paid plans "
+            "in Merge, Convert and the Packet Builder).") in body
     assert "At most 9 submissions per 40 seconds" in body
 
     config(LIMIT_PAID=500, MAX_CONTENT_LENGTH_PAID=20 * 1024 * 1024)
@@ -329,6 +330,19 @@ def test_terms_limits_and_retention_follow_config(client, config):
 def test_privacy_names_the_configured_email_backend(client, monkeypatch, backend, phrase):
     monkeypatch.setenv("DOCIST_EMAIL_BACKEND", backend)
     assert phrase in _body(client, "/privacy")
+
+
+def test_privacy_says_what_the_browser_keeps_and_for_how_long(client):
+    text = _text(_body(client, "/privacy"))
+    assert "your paper size, whether you turned the walkthrough off, and Packet Builder drafts" in text
+    assert ("While the walkthrough runs, its place is kept in the tab's session storage, "
+            "which goes when you close the tab.") in text
+    assert "walkthrough progress" not in text
+
+
+def test_privacy_says_an_unverified_account_is_counted_by_ip(client):
+    assert ("Until you verify your email address, that count is kept against the hashed IP "
+            "address, as for guests, not against your account.") in _text(_body(client, "/privacy"))
 
 
 def test_privacy_says_fonts_and_scripts_come_from_docist(client):
