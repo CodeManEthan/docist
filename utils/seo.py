@@ -126,6 +126,8 @@ NOT_PAGES = {
     'auth.forgot': 'password-reset form',
     'auth.reset': 'one-time emailed link',
     'auth.verify': 'one-time emailed link',
+    'oauth.resource_metadata': "JSON for assistant apps: the connector's sign-in",
+    'oauth.server_metadata': "JSON for assistant apps: the connector's sign-in",
 }
 
 # Paths a crawler has no reason to fetch: results, staged files, the JSON and

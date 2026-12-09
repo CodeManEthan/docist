@@ -274,11 +274,10 @@ is the account's id and asks Polar to anonymise its email and name
 
 ## Connected apps: the remote connector's sign-in
 
-Only while `DOCIST_MCP_REMOTE` is on (off by default, `app.py:291`) can an
-AI assistant's app sign in to a Docist account; `/privacy` shows its
-Connected apps section only then. Nothing writes these tables yet: the
-connector's sign-in routes are still to come, and until then all four stay
-empty. What they hold, and the lifetimes the sign-in follows
+Only while `DOCIST_MCP_REMOTE` is on (off by default, `app.py:298`), with
+`DOCIST_BASE_URL` set, can an AI assistant's app sign in to a Docist
+account; `/privacy` shows its Connected apps section only then, and with it
+off all four tables stay empty. What they hold, and the lifetimes the sign-in follows
 (`OAUTH_TTL`, `OAUTH_EXPIRED_KEPT`, `OAUTH_UNAPPROVED_TTL`,
 `models.py:338-350`; constants, no env var):
 
@@ -301,8 +300,11 @@ deleted a day after they expire.
 id, the sha256 of a confidential app's secret, the auth method, the name the
 app declared, its redirect URIs, and `created_at`, `approved_at`,
 `last_authorize_at` and `last_grant_at`. They describe an app, not a person.
-One no Allow has approved is deleted after 24 hours; an approved one once it
-has had no live grant for `DOCIST_DATA_RETENTION_DAYS` (default 90).
+Any app may register (`POST /oauth/register`, `mcp_remote/clients.py`). One
+no Allow has approved is deleted after 24 hours, and at most 10,000 of those
+are kept: a registration into a full store deletes the oldest one nobody is
+signing in with. An approved one is deleted once it has had no live grant for
+`DOCIST_DATA_RETENTION_DAYS` (default 90).
 
 **Order.** Every transaction that deletes from more than one of these
 tables takes them tokens, codes, grants, then clients

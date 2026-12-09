@@ -264,7 +264,10 @@ def _started_config(extra):
 
 def test_startup_reads_the_switch_once():
     assert _started_config({}) == 'False'
-    assert _started_config({'DOCIST_MCP_REMOTE': '1'}) == 'True'
+    assert _started_config({'DOCIST_MCP_REMOTE': '1',
+                            'DOCIST_BASE_URL': 'https://docist.example'}) == 'True'
+    # On only with an issuer: the flag alone is not enough.
+    assert _started_config({'DOCIST_MCP_REMOTE': '1', 'DOCIST_BASE_URL': ''}) == 'False'
 
 
 # --- /privacy ---------------------------------------------------------------------

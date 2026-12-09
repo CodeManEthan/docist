@@ -25,6 +25,7 @@ _CHECKED_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}
 _EXEMPT_ENDPOINTS = {
     'healthz',                  # a status probe that changes nothing
     'billing_webhook.webhook',  # Polar signs each delivery; no session is read
+    'oauth.register',           # an app's server registers itself; no session is read
 }
 _MESSAGE = 'Session expired — reload the page and try again.'
 

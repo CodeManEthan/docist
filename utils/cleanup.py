@@ -157,3 +157,30 @@ class PendingRevokeJanitor:
         except Exception:
             logger.exception('retrying pending Polar revokes failed')
             return None
+
+
+class ConnectorJanitor:
+    """The remote connector's expired sign-in rows (mcp_remote/), deleted at
+    most once per interval on the same opportunistic schedule as
+    :class:`RetentionJanitor`, and like it safe to repeat across workers. A
+    failure is logged and swallowed."""
+
+    def __init__(self, interval):
+        self.interval = interval
+        self._last_run = 0.0
+
+    def maybe_sweep(self, logger, now=None):
+        if now is None:
+            now = time.time()
+        if now - self._last_run < self.interval:
+            return None
+        self._last_run = now
+        from mcp_remote import clients
+        try:
+            count = clients.sweep()
+        except Exception:
+            logger.exception('connector sign-in cleanup failed')
+            return None
+        if count:
+            logger.info('connector sign-in cleanup removed %d unused registrations', count)
+        return count
