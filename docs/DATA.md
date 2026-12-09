@@ -338,8 +338,13 @@ keys with the defaults at the top of `mcp_remote/files.py`).
 
 **Who sees it.** Only the signed-in owner, on `/files` (list, download,
 delete; `routes/files.py`), and the apps the owner connected, through their
-tokens. Any other account, app or visitor gets the same 404 for an id as
-for one that never existed. A tool's result goes back to the app that
+tokens. Any other signed-in account gets the same 404 for an id as for one
+that never existed. A visitor who isn't signed in and follows a file link
+(`/files/<id>`) is sent to sign in (`/login?next=...`) before any lookup,
+the same redirect for every id, real, unknown or malformed, and comes back
+to the link once signed in, where only the owner gets the file. `/files`
+reads no API key or app token, so a request carrying one and no session
+gets that same sign-in redirect. A tool's result goes back to the app that
 called it, which keeps it under its own terms.
 
 **Where.** `FILES_FOLDER` = `files/` (`app.py:257`), and the

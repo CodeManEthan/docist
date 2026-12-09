@@ -767,6 +767,31 @@ def test_data_md_describes_the_store():
     assert '| Files for an assistant' in text
 
 
+def test_data_md_says_a_signed_out_visitor_is_sent_to_sign_in(connector, make_user, login,
+                                                              tmp_path):
+    text = (ROOT / 'docs' / 'DATA.md').read_text()
+    section = ' '.join(
+        text[text.index('## Files for an assistant'):text.index('## Deleting an account')]
+        .split())
+    said = ("Any other signed-in account gets the same 404 for an id as for one that never "
+            "existed. A visitor who isn't signed in and follows a file link (`/files/<id>`) "
+            "is sent to sign in (`/login?next=...`) before any lookup, the same redirect for "
+            "every id, real, unknown or malformed, and comes back to the link once signed "
+            "in, where only the owner gets the file.")
+    assert said in section
+    assert 'app or visitor gets the same 404' not in section
+    # What it says is what happens.
+    user = make_user(email='own@x.io')
+    login(connector, user)
+    fid = _upload(connector, ('a.pdf', _pdf_bytes(tmp_path))).get_json()['files'][0]['id']
+    with app.test_client() as visitor:
+        for path in (f'/files/{fid}', '/files/' + 'f' * 32, '/files/not-an-id'):
+            r = visitor.get(path)
+            assert r.status_code == 302 and r.headers['Location'] == f'/login?next={path}'
+        r = visitor.get(f'/files/{fid}', headers={'Authorization': 'Bearer dcst_x'})
+        assert r.status_code == 302 and r.headers['Location'].startswith('/login?next=')
+
+
 def test_the_routes_read_the_limit_through_the_one_helper():
     source = (ROOT / 'mcp_remote' / 'files.py').read_text()
     assert "limit_bytes(user, UPLOAD_LIMIT_ENDPOINT)" in source
