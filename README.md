@@ -42,6 +42,10 @@ Accounts live in SQLite under `instance/` unless `DATABASE_URL` points at Postgr
 
 ## Features
 
+### Landing page (`/`, behind `DOCIST_LANDING=1`)
+
+With `DOCIST_LANDING=1`, `/` serves a landing page that leads with the Packet Builder, and Merge & Convert moves to `/merge` (it answers there whatever the setting). Every figure on the page is read from the running config and code: the guest and free daily limits, how long results and staged files are kept, the number of formats and conversion pairs, and the `/api/v1` endpoint list. `DOCIST_MAKER` and `DOCIST_CONTACT_EMAIL` fill its maker line and contact address.
+
 ### Packet Builder (`/packet`)
 
 ![The Packet Builder with the three sample files staged and All pages on: a cover card, the report's two pages, the note's page and the chart, with the outline, the options and Build packet](docs/screenshots/packet.png)
@@ -212,6 +216,7 @@ docist/
 │   ├── auth.py                # Signup, login, logout, verify, forgot/reset
 │   ├── account.py             # Account page: password, API keys, sign-out-all
 │   ├── merge.py               # Merge & convert endpoints + shared /download
+│   ├── landing.py             # Landing page at / (DOCIST_LANDING) and its figures
 │   ├── packet.py              # Packet Builder page (/packet)
 │   ├── packet_stage.py        # Packet staging: stage, hold, page renders
 │   ├── packet_build.py        # Packet build: packet JSON in, one PDF out

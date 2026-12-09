@@ -22,6 +22,13 @@ local development):
                                    (default 0 = unlimited)
     DOCIST_API_ANONYMOUS           set to 1 to let /api/v1 POSTs run without an
                                    API key (metered as anonymous)
+    DOCIST_LANDING                 set to 1 to serve the landing page at /
+                                   (routes/landing.py); the merge page is at
+                                   /merge either way, and at / when unset
+    DOCIST_MAKER                   the landing page's maker line (a visible
+                                   placeholder when unset)
+    DOCIST_CONTACT_EMAIL           the landing page's contact address (a
+                                   visible placeholder when unset)
     DOCIST_HOST / DOCIST_PORT      dev-server bind (default 127.0.0.1:5010)
     DOCIST_MAX_UPLOAD_MB           request body cap in MiB for every tier but
                                    paid (default 50)
@@ -210,6 +217,7 @@ app.config['LIMIT_ANON'] = _env_int('DOCIST_LIMIT_ANON', 10)
 app.config['LIMIT_FREE'] = _env_int('DOCIST_LIMIT_FREE', 50)
 app.config['LIMIT_PAID'] = _env_int('DOCIST_LIMIT_PAID', 0)
 app.config['API_ANONYMOUS'] = _env_flag('DOCIST_API_ANONYMOUS')
+app.config['LANDING_PAGE'] = _env_flag('DOCIST_LANDING')
 
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for
@@ -270,9 +278,13 @@ def _inject_limits_text():
     # kept_for itself serves the tool pages' where-files-go line
     # (templates/_where_files_go.html), which the Packet Builder fills with
     # its staging lifetimes.
+    # merge_home is the merge page's address in the nav, the footer's
+    # walkthrough link and the walkthrough itself: /merge when the landing
+    # page has /, else / as it always was.
     return {'anon_limit': app.config['LIMIT_ANON'],
             'results_kept': kept_for(app.config['OUTPUT_MAX_AGE']),
-            'kept_for': kept_for}
+            'kept_for': kept_for,
+            'merge_home': '/merge' if app.config.get('LANDING_PAGE') else '/'}
 
 for _removed in ('DOCIST_PASSWORD', 'DOCIST_PUBLIC_DEMO'):
     if os.environ.get(_removed):
