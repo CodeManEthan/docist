@@ -93,6 +93,12 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
                                    otherwise every connector route is the
                                    ordinary 404 and the start log says why
                                    (mcp_remote/). Leave it off
+    DOCIST_MCP_URL                 the connector's MCP endpoint, the one
+                                   resource its tokens are for (default
+                                   DOCIST_BASE_URL + /mcp). An https address
+                                   ending in /mcp; on a host of its own, /mcp
+                                   answers only there and the sign-in only on
+                                   the site's host. Read once at start
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
 read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
@@ -303,6 +309,7 @@ app.config['LANDING_HERO'] = os.environ.get('DOCIST_LANDING_HERO', '')
 # the effective switch: on only with a usable DOCIST_BASE_URL, read once here
 # as the OAuth issuer (app.config['OAUTH_ISSUER']).
 app.config['MCP_REMOTE'] = _env_flag('DOCIST_MCP_REMOTE')
+app.config['MCP_URL'] = os.environ.get('DOCIST_MCP_URL', '')
 mcp_remote.init_app(app)
 
 # Polar billing (utils/billing.py): the DOCIST_POLAR_* settings and the price.

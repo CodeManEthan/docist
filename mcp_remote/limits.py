@@ -1,5 +1,5 @@
-"""Request limits of the connector's sign-in endpoints, and of uploads to its
-/files store.
+"""Request limits of the connector's sign-in endpoints, of its MCP endpoint,
+and of uploads to its /files store.
 
 Like the login throttles they live in memory, per gunicorn worker: with two
 workers each real limit is twice the number here, and all of them start
@@ -7,7 +7,7 @@ over at every deploy. None of them is what stops guessing (codes and tokens
 carry 256 random bits); they stop floods. Storage growth is capped in the
 database instead (``clients``), where the cap holds across workers.
 
-The endpoints apps call (registration, token, revocation) are limited here
+The endpoints apps call (registration, token, revocation, /mcp) are limited here
 *instead of* the app's per-IP POST limit of 30 a minute, because each
 assistant platform sends every one of its users' requests from a few shared
 addresses. Each refusal is a 429 with ``Retry-After``.
@@ -31,6 +31,8 @@ LIMITS = {
     'token_client': (60, MINUTE),     # per client, checked by the token view
     'revoke': (60, MINUTE),           # per IP
     'files_upload': (30, MINUTE),     # per account, checked by the /files upload view
+    'mcp_grant': (120, MINUTE),       # per connection (grant), checked by the /mcp view
+    'mcp_ip': (120, MINUTE),          # per IP, /mcp with no token or a bad one
 }
 
 # The IP-keyed limit each endpoint gets at the head of the request chain.
@@ -43,7 +45,8 @@ _BY_ENDPOINT = {
 
 # Endpoints that skip the app's per-IP POST limit: apps call them from
 # shared addresses, and their own limit above stands in for it.
-SKIP_POST_LIMIT = frozenset({'oauth.register', 'oauth.token', 'oauth.revoke'})
+SKIP_POST_LIMIT = frozenset({'oauth.register', 'oauth.token', 'oauth.revoke',
+                             'mcp.endpoint'})
 
 # Browser pages answer a refusal with a page; everything else with JSON.
 _PAGES = frozenset({'oauth.authorize'})

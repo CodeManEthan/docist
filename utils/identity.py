@@ -8,6 +8,11 @@
   * ``/api/v1`` ignores the cookie and authenticates only by
     ``Authorization: Bearer <key>``. A bad key is a 401, never a fall back to
     anonymous; no key on a POST is a 401 unless ``API_ANONYMOUS`` is set.
+    A connector token is no API key, so it is refused there;
+  * the connector's ``/mcp`` endpoint reads no cookie at all: its view
+    authenticates the connector's bearer token itself
+    (mcp_remote/bearer.py), so a browser can't be steered into acting
+    through it with the person's session.
 
 Proxy trust is not decided here: app.py wraps the WSGI app in ProxyFix when
 ``DOCIST_TRUSTED_PROXIES`` > 0, so ``request.remote_addr`` is already the
@@ -66,7 +71,7 @@ def _api_error(message):
 def load_identity():
     """Set ``g.user`` for this request; may return a 401 response on /api/v1."""
     g.user = None
-    if request.endpoint == 'static':
+    if request.endpoint in ('static', 'mcp.endpoint'):
         return None
 
     # The /api docs page is an ordinary page: it reads the browser session like
