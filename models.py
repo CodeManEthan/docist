@@ -1,4 +1,5 @@
-"""Database models: users, API keys, daily usage counters and email tokens.
+"""Database models: users, API keys, daily usage counters, email tokens,
+billing subscriptions, processed billing webhooks and pending revokes.
 
 One ``db = SQLAlchemy()`` instance, bound to the app in app.py. The helpers on
 each model are the interface the auth, account and metering code builds on.
@@ -257,3 +258,59 @@ class EmailToken(db.Model):
             select(cls).where(cls.token_hash == digest)
         ).scalar_one()
         return token.user
+
+
+class BillingSubscription(db.Model):
+    """One user's Polar subscription, as the newest applied webhook left it.
+
+    A table of its own because ``db.create_all`` never alters ``users``. The
+    plan itself still lives in ``User.plan``; this row is what the account
+    page shows (renews on, ends on, ended) and what a webhook compares an
+    incoming event's time against, so an older event delivered late never
+    overwrites a newer one. The user is matched to Polar only by its id,
+    sent to Polar as the external customer id.
+    """
+    __tablename__ = 'billing_subscriptions'
+
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), primary_key=True)
+    polar_subscription_id = db.Column(db.String(64), nullable=True)
+    status = db.Column(db.String(32), nullable=True)
+    current_period_end = db.Column(db.DateTime, nullable=True)
+    cancel_at_period_end = db.Column(db.Boolean, nullable=False, default=False)
+    ends_at = db.Column(db.DateTime, nullable=True)
+    last_event_at = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class ProcessedWebhook(db.Model):
+    """A Polar ``webhook-id`` whose event has been handled, so a redelivery
+    is answered ``duplicate`` and changes nothing. The id is stored in the
+    same transaction as the event's own changes, so an event whose handling
+    failed is handled again when Polar retries it. Holds no personal data."""
+    __tablename__ = 'billing_webhook_events'
+
+    webhook_id = db.Column(db.String(255), primary_key=True)
+    event_type = db.Column(db.String(64), nullable=False, default='')
+    received_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class BillingPendingRevoke(db.Model):
+    """A Polar subscription that has to be revoked and is not yet.
+
+    A webhook that finds a still-charging subscription whose account no
+    longer exists revokes it at Polar at once; when that call fails, the
+    subscription lands here, one row per subscription, and the hourly
+    janitor (utils/billing.retry_pending_revokes) tries again until Polar
+    confirms it revoked, then deletes the row. Holds Polar's subscription id
+    and the retry bookkeeping only: no user id, no email.
+    """
+    __tablename__ = 'billing_pending_revokes'
+
+    polar_subscription_id = db.Column(db.String(64), primary_key=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    last_attempt_at = db.Column(db.DateTime, nullable=True)
+    # The failure's kind only (an exception class name), never its message.
+    last_error = db.Column(db.String(64), nullable=True)
+    # When the once-a-day "still not revoked" error was last logged.
+    last_alert_at = db.Column(db.DateTime, nullable=True)

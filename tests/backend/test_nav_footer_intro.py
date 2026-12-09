@@ -42,13 +42,13 @@ def _token(user, purpose):
 
 @pytest.fixture
 def every_page(client, make_user, login):
-    """{template: served body} for all eighteen page templates."""
+    """{template: served body} for all nineteen page templates."""
     pages = {}
     for path in TOOL_PAGES:
         resp = client.get(path)
         assert resp.status_code == 200, path
         pages[path] = resp.get_data(as_text=True)
-    for name in ("login", "signup", "forgot", "privacy", "terms", "refunds"):
+    for name in ("login", "signup", "forgot", "privacy", "terms", "refunds", "pricing"):
         resp = client.get(f"/{name}")
         assert resp.status_code == 200, name
         pages[name] = resp.get_data(as_text=True)
@@ -69,7 +69,7 @@ def every_page(client, make_user, login):
     resp = client.get("/account")
     assert resp.status_code == 200
     pages["account"] = resp.get_data(as_text=True)
-    assert len(pages) == 18
+    assert len(pages) == 19
     return pages
 
 
@@ -106,7 +106,7 @@ def test_tool_pages_mark_exactly_their_own_nav_link(every_page):
 
 def test_other_pages_mark_no_nav_link(every_page):
     others = [page for page in every_page if page not in TOOL_PAGES]
-    assert len(others) == 10
+    assert len(others) == 11
     for page in others:
         nav = _nav(every_page[page])
         assert 'class="active"' not in nav, page
@@ -128,7 +128,7 @@ def _page_templates():
 
 def test_every_page_template_includes_the_shared_head():
     pages = _page_templates()
-    assert len(pages) == 18
+    assert len(pages) == 19
     for page in pages:
         source = page.read_text(encoding="utf-8")
         head = source.split("</head>", 1)[0]

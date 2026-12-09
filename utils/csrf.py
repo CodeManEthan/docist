@@ -6,9 +6,10 @@ which static/csrf.js copies into an ``X-CSRF-Token`` header on same-origin
 fetch() calls. The header is read first, so a fetch upload is never parsed
 just to find the token.
 
-Exempt: the ``api`` blueprint and ``healthz``. The ``/api/v1`` endpoints
-never authenticate from the cookie, so there is nothing to forge; the
-``/api`` docs page reads the cookie but answers GET only. ``CSRF_ENABLED`` switches the
+Exempt: the ``api`` blueprint and the endpoints in ``_EXEMPT_ENDPOINTS``,
+each with its reason there. The ``/api/v1`` endpoints never authenticate
+from the cookie, so there is nothing to forge; the ``/api`` docs page reads
+the cookie but answers GET only. ``CSRF_ENABLED`` switches the
 check off for tests.
 """
 import hmac
@@ -19,7 +20,12 @@ from flask import current_app, jsonify, render_template, request, session
 HEADER = 'X-CSRF-Token'
 FIELD = 'csrf_token'
 _CHECKED_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}
-_EXEMPT_ENDPOINTS = {'healthz'}
+# Endpoints that read no cookie, so a forged cross-site request has nothing
+# to borrow. Each needs its reason here.
+_EXEMPT_ENDPOINTS = {
+    'healthz',                  # a status probe that changes nothing
+    'billing_webhook.webhook',  # Polar signs each delivery; no session is read
+}
 _MESSAGE = 'Session expired — reload the page and try again.'
 
 

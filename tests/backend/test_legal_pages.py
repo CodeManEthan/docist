@@ -453,3 +453,40 @@ def test_no_claims_beyond_the_rule(client, path):
     for phrase in ("chargeback", "sales final", "governing law", "business days",
                    "non-refundable", "$"):
         assert phrase not in text, (path, phrase)
+
+
+# --- billing ------------------------------------------------------------------
+
+def test_terms_describe_the_paid_plan_and_polar(client, config):
+    config(LIMIT_PAID=0, MAX_CONTENT_LENGTH_PAID=90 * 1024 * 1024)
+    text = _text(_body(client, "/terms"))
+    assert "Docist has no billing" not in text
+    assert "Docist has a free plan and one paid plan, billed monthly." in text
+    assert "Polar (polar.sh), the merchant of record" in text
+    assert "The paid plan gives no daily limit, uploads up to 90 MB" in text
+    assert "You cancel from your account page (Manage billing)" in text
+    assert ("If a payment fails, your paid plan stays on while Polar retries the card, and "
+            "your account page tells you to update it. If every retry fails, the "
+            "subscription ends and the account goes back to the free plan.") in text
+    assert "never by email address" in text
+
+    config(LIMIT_PAID=500, MAX_CONTENT_LENGTH_PAID=60 * 1024 * 1024)
+    text = _text(_body(client, "/terms"))
+    assert "The paid plan gives 500 operations a day, uploads up to 60 MB" in text
+
+
+def test_privacy_says_what_polar_receives_and_what_docist_keeps(client):
+    text = _text(_body(client, "/privacy"))
+    assert ("When you start a checkout, Docist gives Polar your account number and your "
+            "email address") in text
+    assert "goes to Polar, not to Docist" in text
+    assert "Docist keeps your subscription's Polar id, its status and its renewal or end date" in text
+    assert "the ids of the payment notices Polar has sent" in text
+    assert ("keeps only the subscription's Polar id, nothing about you, to try again every "
+            "hour") in text
+
+
+def test_privacy_says_every_email_says_how_to_stop_them(client):
+    text = _text(_body(client, "/privacy"))
+    assert ("every email it sends ends by saying how to stop all of it: delete your "
+            "account") in text

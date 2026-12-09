@@ -49,7 +49,7 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_LIMIT_FREE` | `50` | Daily operations for verified free accounts. |
 | `DOCIST_LIMIT_PAID` | `0` | Daily operations for any plan other than `free`; `0` means unlimited. |
 | `DOCIST_API_ANONYMOUS` | `0` | `1` lets `/api/v1` POSTs run without a key (metered as anonymous). |
-| `DOCIST_BASE_URL` | *(unset)* | Public origin for links in emails, e.g. `https://docist.example`. Required by the `smtp` and `resend` backends. Must be an origin with no path: `https://host[:port]`, or `http://` only for `localhost`, `127.0.0.1` or `[::1]`. A trailing slash is dropped; any other value is ignored with a warning in the log, as if unset. |
+| `DOCIST_BASE_URL` | *(unset)* | Public origin for links in emails and billing's return links, e.g. `https://docist.example`. Required by the `smtp` and `resend` backends, and by billing. Must be an origin with no path: `https://host[:port]`, or `http://` only for `localhost`, `127.0.0.1` or `[::1]`. A trailing slash is dropped; any other value is ignored with a warning in the log, as if unset. |
 | `DOCIST_EMAIL_BACKEND` | `console` | `console` (log the email), `smtp` or `resend`. |
 | `DOCIST_EMAIL_FROM` | `Docist <no-reply@localhost>` | Sender address. |
 | `DOCIST_SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | — / `587` / — / — | SMTP backend. |
@@ -78,15 +78,20 @@ Settings added for the launch are in [Launch settings](#launch-settings) below.
 
 Every setting added for the launch, in one place; `app.py`'s docstring lists
 the same ones. Each is read once at start: change it and restart. The
-defaults keep the site as it is, the legal pages marked as drafts, with one
-exception: the cleanup of old records is on at 90 days, so the first deploy
-that has it deletes rows past that age within the hour.
+defaults keep the site as it is, the legal pages marked as drafts and billing
+off, with one exception: the cleanup of old records is on at 90 days, so the
+first deploy that has it deletes rows past that age within the hour.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `DOCIST_CONTACT_EMAIL` | *(unset)* | The one contact address `/privacy`, `/terms` and `/refunds` give, for questions, refunds and account removal. Unset, each page shows `[contact address not set]` instead, and startup logs a warning naming this setting. |
 | `DOCIST_LEGAL_DRAFT` | on | While on, `/privacy`, `/terms` and `/refunds` open with "Draft, not yet in effect.", say "(draft)" in their titles, carry `<meta name="robots" content="noindex">` and are kept out of any sitemap. No page links to them. Set it to `0` to publish them: each then shows `DOCIST_LEGAL_EFFECTIVE_DATE` instead. |
 | `DOCIST_LEGAL_EFFECTIVE_DATE` | *(unset)* | The date the three pages show once `DOCIST_LEGAL_DRAFT` is off, printed as written (e.g. `1 January 2027`). Unset, the pages show `[effective date not set]`. |
+| `DOCIST_POLAR_ACCESS_TOKEN` | *(unset)* | Polar organization access token for the environment `DOCIST_POLAR_SERVER` names, with the scopes `customers:read`, `customers:write`, `checkouts:write`, `customer_sessions:write` and `subscriptions:write`. Billing is on only when this, `DOCIST_POLAR_PRODUCT_ID`, `DOCIST_POLAR_WEBHOOK_SECRET` and `DOCIST_BASE_URL` are all set. See [Billing (Polar)](#billing-polar). |
+| `DOCIST_POLAR_PRODUCT_ID` | *(unset)* | The id of the one paid product: recurring, monthly, $4. It also scopes the webhook: a subscription event for any other product in the Polar organization is ignored. |
+| `DOCIST_POLAR_WEBHOOK_SECRET` | *(unset)* | The secret Polar shows for the webhook endpoint `<DOCIST_BASE_URL>/billing/webhook`. Without it the endpoint answers 404. |
+| `DOCIST_POLAR_SERVER` | `sandbox` | `sandbox` (`https://sandbox-api.polar.sh`, test cards) or `production` (`https://api.polar.sh`, real payments). Any other value keeps billing off and logs a warning. The sandbox runs only on a test copy, never on the public site: with it on, a test card buys a paid plan, and startup logs a warning saying so. |
+| `DOCIST_PRICE_MONTHLY` | `$4` | The price `/pricing` shows while billing is on. Display only: Polar charges what the product says, so keep the two equal. While billing is off no price is shown. |
 | `DOCIST_DATA_RETENTION_DAYS` | `90` | Daily usage rows, used or expired email tokens, and API keys revoked more than this many days ago are deleted, at most once an hour per worker on the back of incoming requests (see [Old rows](#old-rows)). `0` turns the cleanup off and keeps them forever. Active keys, live tokens and user rows are never touched. `/privacy` states the number, or says the cleanup is off. A negative or non-numeric value logs a warning and falls back to `90`. |
 
 The refund window is not a setting: it is 14 days, a constant in
@@ -248,13 +253,147 @@ flask --app app verify-user someone@example.com
 
 ### Plans
 
-There is no billing yet. Grant a plan from the command line; any value other
-than `free` counts as paid (unlimited by default):
+Billing (below) moves accounts between `free` and `monthly`. An operator can
+still grant a plan from the command line; any value other than `free` counts
+as paid (unlimited by default), and billing never changes a plan other than
+`free` or `monthly`:
 
 ```bash
 flask --app app set-plan someone@example.com monthly
 flask --app app set-plan someone@example.com free
 ```
+
+### Billing (Polar)
+
+One paid plan, $4 a month, monthly only, with Polar as merchant of record.
+`DOCIST_POLAR_SERVER` picks Polar's sandbox (test cards, no real money) or
+production (real payments). **The sandbox runs only on a test copy** with its
+own address, never on the public site: there a test card would buy a real
+account a paid plan for nothing. The public site gets the production settings
+when charging starts.
+
+At Polar, in the environment you are setting up (sandbox.polar.sh or
+polar.sh):
+
+1. Create one product: recurring, monthly, $4. Copy its id into
+   `DOCIST_POLAR_PRODUCT_ID`. Turn plan changes in the customer portal off
+   (there is one plan), and set the payment retry settings so that only the
+   end of the retries revokes a subscription: a subscriber keeps paid access
+   while Polar retries a failed card.
+2. Create an organization access token with these scopes, and set it as
+   `DOCIST_POLAR_ACCESS_TOKEN`:
+   - `customers:read` and `customers:write`: checkout looks up, or creates,
+     the account's own Polar customer, and account deletion deletes it;
+   - `checkouts:write`: checkout;
+   - `customer_sessions:write`: the Manage billing button;
+   - `subscriptions:write`: revoking a subscription, from account deletion
+     and from the webhook.
+3. Add a webhook endpoint `<DOCIST_BASE_URL>/billing/webhook` with the
+   `subscription.*` events. Set its secret as `DOCIST_POLAR_WEBHOOK_SECRET`.
+4. Check `DOCIST_BASE_URL` is the address Polar should send people back to.
+   Billing stays off without it, and return links are only ever built from
+   it.
+
+How it behaves:
+
+- `/pricing` shows a Free card and a Monthly card. With billing off the
+  Monthly card lists what paid gives and says "Coming soon", with no price
+  and no button. With billing on it shows `DOCIST_PRICE_MONTHLY`, and a
+  signed-in, verified free user gets the subscribe button with the refund
+  rule under it.
+- Checkout first gets the Polar customer whose external id is the user's id,
+  or creates it with the account's email, then opens a checkout for that
+  customer's id and returns the user to `/account?checkout_id=…`. Polar's
+  checkout would otherwise attach the payment to whichever customer has the
+  email typed into it, so it is never left to the email. If the lookup or the
+  create fails (another Polar customer already has this email, say), the
+  user sees "Billing isn't available right now", no checkout is made, and the
+  log names the user and the error's type and HTTP status, never Polar's error
+  text (which can echo the email). The return only shows a "being confirmed" note; **only
+  a signed webhook changes the plan.** A Polar customer is matched to a
+  Docist account by that id alone, never by email.
+- `/account` shows "renews on", "ends on", "ended on" or "Payment failed:
+  update your card", and a **Manage billing** button that opens a fresh
+  Polar customer-portal session, where a subscriber cancels or changes the
+  card.
+- The subscription's state lives in `billing_subscriptions` (one row per
+  user), which `db.create_all` creates on start, with
+  `billing_webhook_events` (the ids of handled webhooks) and
+  `billing_pending_revokes` (see below). `users` is unchanged.
+- A Polar failure in checkout or the portal shows "Billing isn't available
+  right now" and logs the error; it never answers 500.
+
+**The webhook.** `POST /billing/webhook` answers only when
+`DOCIST_POLAR_WEBHOOK_SECRET` is set (404 otherwise), and keeps working while
+another setting has switched checkout off, so Polar never sees a run of
+failures and turns the endpoint off. It checks the Standard Webhooks
+signature (403 if wrong, missing or more than 5 minutes off), handles each
+`webhook-id` once (a redelivery gets 200 `duplicate`; the id is stored in the
+same transaction as the event's changes, so an event that failed is handled
+again on Polar's retry), ignores an event older than the stored state (202
+`stale`), and finds the account only by the external customer id.
+`DOCIST_POLAR_PRODUCT_ID` scopes it: a subscription event whose product is
+any other product sold in the same Polar organization is answered 202
+`ignored` and changes nothing (no plan change, no revoke, no pending
+revoke), logged at info as `Polar subscription.<event> for subscription <id>
+is for product <id>, not Docist's; ignored`. The organization may sell other
+things beside Docist. The webhook takes
+the same row lock on the user that account deletion takes, so an event that
+arrives during a deletion waits for it. The subscription's status decides
+the plan: a subscription Polar is still charging or retrying gives
+`monthly` (`active` and `trialing`, and `past_due` and `unpaid` while Polar
+retries the card, when the account page says the payment failed).
+`subscription.revoked` and every other status give `free`: `paused`,
+`trial_ended`, `incomplete`, `canceled` and any status Docist doesn't know,
+since nothing is being charged. A paused subscription that resumes is paid
+again on its next event. Only `free` and `monthly` are ever changed.
+
+**A subscription with no account behind it.** An event for Docist's product
+whose external id names no live account (deleted, or none at all) changes nothing and is
+logged as a warning: `Polar subscription.<event> for subscription <id>
+(status <status>) names no live account (no external id | its external id
+matches none)`; the external id itself, a deleted account's user id, is
+never logged. If that subscription is still
+charging (`active`, `trialing`, `past_due` or `unpaid`; for example a
+checkout that finished after its account was deleted), the webhook revokes
+it at Polar at once; a `paused` or `trial_ended` one charges nothing and is
+left alone. If the revoke fails, the webhook still answers 202
+(Polar turns an endpoint off after 10 failed deliveries in a row), keeps the
+subscription's id in `billing_pending_revokes`, and logs `Polar subscription
+<id> still charges with no account behind it; its revoke is retried hourly`.
+Once an hour, on the back of a request, each pending revoke is tried again;
+the row is deleted when Polar confirms the revoke (or sends an event showing
+the subscription ended), and each failure logs `Polar revoke of subscription
+<id> failed: <error type> (HTTP <status>)`. **What to look for:** after 24 hours of failures for one
+subscription, an error a day says `Polar subscription <id> has not been
+revoked for <n> hours and may still be charging with no account behind it`.
+When you see it, revoke that subscription in the Polar dashboard; the next
+retry then finds it already canceled and removes the row. A run of these for
+every subscription usually means the token is for the wrong organization or
+environment, or billing is off.
+
+**When a revoke counts as done.** Revoking a subscription
+(`utils/billing.revoke_subscription`, `DELETE /v1/subscriptions/{id}`)
+succeeds on exactly two answers from Polar: success, and 403
+`AlreadyCanceledSubscription`. Everything else is a failure: billing off, 404
+(which a token for the wrong organization also gets, while the real
+subscription keeps charging), 409 `SubscriptionLocked`, 422, 429, a 5xx, a
+network error or a timeout. Every failed revoke is logged at error level as
+`Polar revoke of subscription <id> failed: <error type> (HTTP <status>)`; the
+status is there only for an answer from Polar, and Polar's error text is
+never logged. Search the log for that line to
+find a subscription that may still be charging, and revoke it in the Polar
+dashboard. The webhook and the hourly retry count a revoke as done on the
+same two answers.
+
+Deleting the Polar customer (`utils/billing.delete_customer`,
+`DELETE /v1/customers/external/{user id}`) succeeds on success and on 404 (no
+customer with that id: the person never reached checkout, or it is already
+deleted). Every other answer is logged at error level as `Polar delete of a
+deleted account's customer failed: <error type> (HTTP <status>)` and raised.
+The line names no account, since the account is being deleted: to find the
+customer left behind, look in Polar's customers for an external id that
+names no Docist account.
 
 ## What the hardening gives you
 
@@ -397,4 +536,5 @@ sudo apt install tesseract-ocr ghostscript
   Without `DOCIST_SECRET_KEY`, a Railway redeploy does exactly that.
 - **Results are not carried over** when an anonymous visitor signs in; they
   stay tied to the old session until they age out.
-- No billing, admin UI, or OAuth. Plans are set with `flask set-plan`.
+- No admin UI or OAuth. Billing is Polar's (above); a plan can also be set
+  with `flask set-plan`.

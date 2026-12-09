@@ -106,3 +106,33 @@ class RetentionJanitor:
         if any(counts.values()):
             logger.info('data retention cleanup removed %s', counts)
         return counts
+
+
+class PendingRevokeJanitor:
+    """Polar subscriptions that still have to be revoked
+    (utils/billing.retry_pending_revokes), tried again at most once per
+    interval on the same opportunistic schedule as :class:`RetentionJanitor`.
+
+    Each gunicorn worker keeps its own throttle; two retries of the same
+    subscription close together are harmless, since Polar answers the second
+    "already canceled". Every failed revoke is logged by the retry itself.
+    Anything else that goes wrong is logged and swallowed, so the request
+    that happened to trigger it carries on.
+    """
+
+    def __init__(self, interval):
+        self.interval = interval
+        self._last_run = 0.0
+
+    def maybe_retry(self, logger, now=None):
+        if now is None:
+            now = time.time()
+        if now - self._last_run < self.interval:
+            return None
+        self._last_run = now
+        from utils.billing import retry_pending_revokes
+        try:
+            return retry_pending_revokes()
+        except Exception:
+            logger.exception('retrying pending Polar revokes failed')
+            return None

@@ -63,6 +63,16 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
     DOCIST_LEGAL_EFFECTIVE_DATE    the date the three pages show once
                                    DOCIST_LEGAL_DRAFT is off, printed as
                                    written (unset: a placeholder)
+    DOCIST_POLAR_ACCESS_TOKEN      Polar organization access token; billing
+                                   is on only when it, the product, the
+                                   webhook secret and DOCIST_BASE_URL are set
+                                   (utils/billing.py)
+    DOCIST_POLAR_PRODUCT_ID        the one paid product, monthly
+    DOCIST_POLAR_WEBHOOK_SECRET    signs Polar's deliveries to /billing/webhook
+    DOCIST_POLAR_SERVER            "sandbox" (default) or "production"; any
+                                   other value keeps billing off
+    DOCIST_PRICE_MONTHLY           the price the pages show (default $4);
+                                   display only, keep it equal to the product
     DOCIST_DATA_RETENTION_DAYS     daily usage rows, used or expired email
                                    tokens and revoked API keys are deleted
                                    this many days on (default 90; 0 turns
@@ -107,8 +117,9 @@ from routes import errors
 from models import User, database_url, db, utcnow
 from pdf_ops import jobs, office
 from pdf_ops.limits import LimitError
-from utils import csrf, identity, metering, uploads
-from utils.cleanup import OutputJanitor, RetentionJanitor, StagingJanitor
+from utils import billing, csrf, identity, metering, uploads
+from utils.cleanup import (OutputJanitor, PendingRevokeJanitor, RetentionJanitor,
+                           StagingJanitor)
 from utils.ratelimit import RateLimiter
 from utils.retention import purge_old_data
 
@@ -260,6 +271,9 @@ app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE
 # Old usage rows, spent email tokens and revoked keys (utils/retention.py).
 app.config['DATA_RETENTION_DAYS'] = _env_days('DOCIST_DATA_RETENTION_DAYS', 90)
 
+# Polar billing (utils/billing.py): the DOCIST_POLAR_* settings and the price.
+billing.init_app(app)
+
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for
 # in-memory SQLite, whose StaticPool holds the only connection: disposing it
@@ -374,6 +388,9 @@ _staging_janitor = StagingJanitor(interval=300)
 # Old usage rows, spent email tokens and revoked keys: hourly is plenty for a
 # limit counted in days.
 _retention_janitor = RetentionJanitor(interval=3600)
+# Polar subscriptions a webhook could not revoke (utils/billing.py), retried
+# hourly until Polar confirms them.
+_revoke_janitor = PendingRevokeJanitor(interval=3600)
 
 
 def _rate_limit():
@@ -396,14 +413,16 @@ def _before_request():
     and nothing that costs a DB lookup or a body parse runs before the per-IP
     limiter."""
     # 1. Prune stale results, sweep the packet staging store and delete
-    #    database rows past the retention limit, opportunistically (each
-    #    throttled inside its janitor; the retention one never raises).
+    #    database rows past the retention limit, and retry Polar revokes
+    #    still pending, opportunistically (each throttled inside its
+    #    janitor; the retention and revoke ones never raise).
     #    Skipped under test so suites never touch the real output or staging
     #    folders, or rows a test wrote.
     if not app.testing:
         _janitor.maybe_prune(app.config['OUTPUT_FOLDER'])
         _staging_janitor.maybe_sweep(app.config)
         _retention_janitor.maybe_purge(app.config, app.logger)
+        _revoke_janitor.maybe_retry(app.logger)
 
     # 2. Per-IP POST rate limit, so 401s and CSRF 400s are limited too.
     if request.method == 'POST' and app.config['RATE_LIMIT_ENABLED']:
