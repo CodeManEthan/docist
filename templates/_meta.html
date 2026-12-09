@@ -1,7 +1,9 @@
 {#- A public page's description, canonical URL and Open Graph tags, from
     utils/seo.py's page list (page_meta() is None for any other page, which
     then gets none of them). The page keeps its own <title>. The URLs use
-    DOCIST_BASE_URL, or the request's host when it is unset. -#}
+    DOCIST_BASE_URL, or the request's host when it is unset. A page that
+    passes share_image (an absolute URL; the landing page's hero picture,
+    routes/landing.py) also gets og:image and the large Twitter card. -#}
 {%- set meta = page_meta() %}
 {%- if meta %}
     <meta name="description" content="{{ meta.description }}">
@@ -11,5 +13,13 @@
     <meta property="og:title" content="{{ meta.title }}">
     <meta property="og:description" content="{{ meta.description }}">
     <meta property="og:url" content="{{ meta.url }}">
+{%- if share_image %}
+    <meta property="og:image" content="{{ share_image }}">
+    <meta property="og:image:alt" content="{{ share_image_alt }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="{{ share_image }}">
+    <meta name="twitter:image:alt" content="{{ share_image_alt }}">
+{%- else %}
     <meta name="twitter:card" content="summary">
+{%- endif %}
 {%- endif %}

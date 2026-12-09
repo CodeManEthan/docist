@@ -186,7 +186,11 @@ def test_landing_head_comes_from_the_meta_partial(landing_on):
     assert _meta(body, 'property', 'og:type') == 'website'
     assert _meta(body, 'property', 'og:site_name') == 'Docist'
     assert _meta(body, 'property', 'og:url') == 'https://docs.example.org/'
-    assert _meta(body, 'name', 'twitter:card') == 'summary'
+    # The default hero is a still: its PNG is the link preview, on the
+    # public origin.
+    assert _meta(body, 'name', 'twitter:card') == 'summary_large_image'
+    assert (_meta(body, 'property', 'og:image')
+            == 'https://docs.example.org/static/hero/hero-still-1.png')
     assert _canonical(body) == 'https://docs.example.org/'
     # One set of tags, from the partial, and the shared font preload.
     assert body.count('rel="canonical"') == 1

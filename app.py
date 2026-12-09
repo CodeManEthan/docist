@@ -83,6 +83,9 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
                                    this is off (default off)
     DOCIST_MAKER                   the name in the landing page's "made by"
                                    clause (unset: the clause is left out)
+    DOCIST_LANDING_HERO            the landing hero's picture: still-1 (the
+                                   default), still-2, still-3, clip or none
+                                   (the drawn figure); see routes/landing.py
     DOCIST_MCP_REMOTE              the remote connector for AI assistants
                                    (default off). For now it only shows
                                    /privacy's Connected apps section; its
@@ -284,9 +287,11 @@ app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)
 app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE', '').strip()
 # Old usage rows, spent email tokens and revoked keys (utils/retention.py).
 app.config['DATA_RETENTION_DAYS'] = _env_days('DOCIST_DATA_RETENTION_DAYS', 90)
-# The landing page at / (routes/landing.py) and its "made by" name.
+# The landing page at / (routes/landing.py), its "made by" name and its hero
+# picture (routes/landing.hero_choice folds the case and falls back to still-1).
 app.config['LANDING_PAGE'] = _env_flag('DOCIST_LANDING')
 app.config['MAKER'] = os.environ.get('DOCIST_MAKER', '').strip()
+app.config['LANDING_HERO'] = os.environ.get('DOCIST_LANDING_HERO', '')
 # The remote connector's switch, off by default (models.py's OAuth tables).
 app.config['MCP_REMOTE'] = _env_flag('DOCIST_MCP_REMOTE')
 

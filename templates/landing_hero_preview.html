@@ -1,0 +1,32 @@
+{#- /landing/hero-preview (routes/landing.py hero_preview): the landing
+    hero once per DOCIST_LANDING_HERO option, labelled, for choosing one.
+    Served only in debug and testing mode, and never indexed. -#}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Docist: hero options</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    {% include "_head.html" %}
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/landing.css">
+</head>
+<body class="landing">
+    {% set landing_nav = true %}
+    {% include "_nav.html" %}
+    <main class="landing-main">
+        <h1 class="hero-preview-title">Landing hero options</h1>
+        <p class="landing-sub">Each is the top of the landing page as it would show. Set <code>DOCIST_LANDING_HERO</code> to the option's value; now it is <code>{{ current }}</code>. Visitors who turn off motion see the clip paused on its still frame, with play controls.</p>
+{%- for label, choice, media in options %}
+        <section class="hero-preview-option" aria-label="Option {{ label }}">
+            <p class="hero-preview-label">{{ label }} <small>{{ choice }}</small></p>
+{%- with hero = media, hero_lazy = not loop.first, hero_id = 'hero-' ~ choice %}
+{% include "_landing_hero.html" %}
+{%- endwith %}
+        </section>
+{%- endfor %}
+    </main>
+</body>
+</html>
