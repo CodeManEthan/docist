@@ -1,0 +1,249 @@
+# What personal data Docist keeps
+
+This is an inventory of every piece of personal data Docist stores or logs,
+where it lives and how long it lasts, read from the code. File and line
+references point at the code as of this document's commit. The `/privacy`
+page is the visitor-facing summary of this file; its retention figures are
+read from the running app's config, so they follow the env vars below.
+
+"Operator" below means whoever runs the Docist instance.
+
+## Summary
+
+| Data | Where | How long | Controlled by |
+|---|---|---|---|
+| Email address, password hash, account dates, plan | database, `users` table | until the operator deletes the row, which `/privacy` offers on request to the contact address (no delete feature) | none |
+| Session cookie (user id, session epoch, CSRF token, anonymous owner id) | the visitor's browser, signed | 30 days after sign-in; browser session when signed out | none (fixed at 30 days in `app.py`) |
+| API key hash, prefix, label, dates | database, `api_keys` table | until the operator deletes the row; revoking keeps the row | none |
+| Email verify / reset token hashes | database, `email_tokens` table | usable 48 h / 1 h; the rows are never deleted | none (fixed in `models.py`) |
+| Daily usage counts per hashed IP or per user | database, `usage` table | the rows are never deleted | none |
+| Raw client IPs and emails in throttles | worker memory | at least the throttle window; until restart at worst | `DOCIST_RATE_WINDOW` (POST limiter only) |
+| Uploaded files | per-request temp directory | until the request ends | none |
+| Results (with the uploaded file's name in the file name) | `output/` | `DOCIST_OUTPUT_MAX_AGE_MINUTES` (default 1440 = 24 h), then pruned | `DOCIST_OUTPUT_MAX_AGE_MINUTES` |
+| Packet Builder staged PDFs, thumbnails, original file names | `staging/` | `DOCIST_STAGING_TTL_MINUTES` after last use (default 120) or `DOCIST_STAGING_MAX_HOURS` after adding (default 24) | those two env vars |
+| Packet drafts, paper choice, walkthrough state | the visitor's browser (`localStorage`) | drafts: `DOCIST_STAGING_MAX_HOURS`, at most 10; the rest until cleared | `DOCIST_STAGING_MAX_HOURS` (drafts) |
+| Email address and email body (with a live link) | server log (console backend) or the mail provider (SMTP, Resend) | whatever the log or provider keeps | outside Docist |
+| Upload file names, request paths, user ids in error logs | server log | whatever the log host keeps | outside Docist |
+
+## Accounts
+
+**Email address.** `users.email`, normalized to lower case
+(`models.py:63`, normalized by `models.py:72-73` and `routes/auth.py:89-90`).
+Written at sign-up (`routes/auth.py:258-262`).
+
+**Password hash.** `users.password_hash` (`models.py:64`), made by
+Werkzeug's `generate_password_hash` (`models.py:75-76`; scrypt with a random
+salt by default). The plain password is never stored or logged.
+
+**Account metadata.** `verified_at`, `plan`, `session_epoch`, `disabled` and
+`created_at` (`models.py:65-69`).
+
+**Retention.** There is no account-deletion feature, in the web app or the
+operator CLI (`app.py`, `set-plan` and `verify-user` only). A user row and
+everything tied to it stays until the operator deletes it in the database by
+hand. `/privacy` tells a user to email the contact address
+(`DOCIST_CONTACT_EMAIL`) to have their account, keys and usage removed. No
+env var controls how long a row is kept.
+
+## Sessions
+
+**What.** Flask's signed cookie session. Signing in stores `uid` and `epoch`
+(`utils/identity.py:105-111`). Any visitor may also get a `csrf` token
+(`utils/csrf.py:28`) and an `owner` id, 16 random bytes that tie a guest's
+results to their browser (`utils/identity.py:121-129`). The cookie is signed
+with `SECRET_KEY`, not encrypted: its contents are readable by the browser
+that holds it, and nothing about the session is stored on the server.
+
+**Where.** The visitor's browser only.
+
+**How long.** A sign-in makes the session permanent
+(`utils/identity.py:110`), and `PERMANENT_SESSION_LIFETIME` is 30 days
+(`app.py:217`). A guest session (CSRF token, owner id) lasts until the
+browser closes. Changing the password, "sign out everywhere" and a password
+reset bump `session_epoch`, which invalidates every earlier session
+(`models.py:81-83`, `routes/account.py:59-87`). The 30 days are fixed in
+code; no env var.
+
+**Secret key.** `DOCIST_SECRET_KEY`, or a key persisted in
+`instance/secret_key` (`app.py:203-210`). Not personal data, but it keys the
+IP hashes, owner tags and session signatures below; rotating it signs everyone
+out and unlinks every stored IP hash from the address it came from.
+
+## API keys
+
+**What.** `api_keys` rows: the sha256 of the key (`key_hash`), its first 12
+characters (`prefix`, shown on `/account`), the user's label, and
+`created_at`, `last_used_at`, `revoked_at` (`models.py:94-104`,
+written by `models.py:109-121`). The raw key appears once, in the response to
+the request that created it (`routes/account.py:102-106`), and is never stored.
+`last_used_at` is updated on every authenticated API call
+(`models.py:136-138`).
+
+**How long.** Revoking a key sets `revoked_at` (`routes/account.py:111-120`,
+`models.py:141-148`); the row is kept. Rows are never deleted. No env var.
+
+## Email verification and reset tokens
+
+**What.** `email_tokens` rows: the token's sha256, purpose, expiry, use time
+and creation time (`models.py:191-200`, written by `models.py:205-223`). The
+raw token only travels in the emailed link.
+
+**How long.** A verify token works for 48 hours, a reset token for 1 hour
+(`models.py:26-29`); a new reset token voids older unused ones
+(`models.py:211-217`). Used and expired rows are never deleted. The lifetimes
+are constants in code; no env var.
+
+## Metering by IP: daily usage
+
+**What.** One `usage` row per subject per UTC day with a count of successful
+operations (`models.py:151-157`, written by `utils/metering.py:124-140`).
+For a guest or an unverified account the subject is `ip:` plus the first 16
+hex characters of an HMAC-SHA256 of the client IP, keyed by `SECRET_KEY`
+(`utils/identity.py:40-49`); the raw IP is never written to the database. An
+IPv6 client is grouped by its /64 network (`utils/identity.py:26-37`). For a
+verified account the subject is `u:<user id>` (`utils/metering.py:60`).
+
+**How long.** Rows are never deleted. Nothing prunes the `usage` table; no
+env var. (The daily limits themselves are `DOCIST_LIMIT_ANON`,
+`DOCIST_LIMIT_FREE` and `DOCIST_LIMIT_PAID`, `app.py:226-228`.)
+
+## Raw IPs and email addresses in memory (throttles)
+
+**What.** The per-IP POST rate limiter keys on the raw client IP
+(`app.py:348-350`, `utils/ratelimit.py:17`). The sign-in, sign-up, resend and
+forgot-password throttles key on the raw IP and, for sign-in and
+forgot-password, on the normalized email address (`routes/auth.py:51-58`,
+used at `routes/auth.py:246`, `293`, `356`, `372`).
+
+**Where.** Each worker process's memory. Never written to disk or the
+database.
+
+**How long.** A key's timestamps are dropped once they leave the window
+(`utils/ratelimit.py:19-23`): `DOCIST_RATE_WINDOW` seconds for the POST
+limiter (default 60, `app.py:219`), 15 minutes or 1 hour for the auth
+throttles (fixed in `routes/auth.py:53-58`). But a key whose window has
+passed is only removed from the dictionary once the limiter holds more than
+1024 keys (`utils/ratelimit.py:34-39`), so on a quiet instance an IP or email
+can stay in memory until the worker restarts.
+
+## Uploads
+
+**What.** Every file sent to a tool or to `/api/v1`.
+
+**Where.** A `tempfile.TemporaryDirectory` per request, in the system temp
+directory (for example `routes/merge.py:74`, `routes/convert.py:148`,
+`routes/pages.py:145`, `routes/api.py:231`). Work on them runs in a forked
+child process (`pdf_ops/jobs.py`). The Word engine copies a file into its own
+temp directory for the length of one LibreOffice call
+(`pdf_ops/office.py:601`).
+
+**How long.** Until the request ends: the directory is removed when the
+`with` block exits. A worker killed mid-request can leave its directory behind
+in the system temp directory; Docist does not sweep that. No env var.
+
+`uploads/` (`app.py:195`, `198`) is created at start but no current route
+writes to it.
+
+## Results: `output/`
+
+**What.** The finished file of every browser tool. Its stored name is a
+16-hex owner tag (an HMAC of the user id or of the guest session's owner id),
+32 random hex characters, then a name derived from the upload's file name, for
+example `…_report-merged.pdf` (`utils/naming.py:22-34`, used e.g. at
+`routes/merge.py:114`). Only the owner's session can download it
+(`routes/merge.py:134-150`). API calls write nothing here: the file streams
+back from the request's temp directory (`routes/api.py:1-13`).
+
+**Where.** `OUTPUT_FOLDER` = `output/` (`app.py:196`).
+
+**How long.** Files older than `DOCIST_OUTPUT_MAX_AGE_MINUTES` (default 1440,
+i.e. 24 hours; `app.py:221`) are deleted by the output janitor
+(`utils/cleanup.py:10-34`, `app.py:344`). The janitor runs at most every 5
+minutes and only when a request arrives (`app.py:370-372`), so a file can
+outlive the limit until the next request after it.
+
+## Packet Builder staging: `staging/`
+
+**What.** For each file added in the Packet Builder: the converted PDF
+(`doc.pdf`), cached page thumbnails, and `meta.json` holding the owner tag,
+the metering subject (hashed IP or user id), a key made from the sha256 of
+the upload, the original file name, type, page count, size, creation time and
+the browser tabs holding it (`utils/staging.py:405-436`; the name and hash
+come from `routes/packet_stage.py:185-187`). The upload itself is not kept,
+only the PDF made from it. `.ledger.json` repeats the owner, key, type and
+size per subject (`utils/staging.py:642-646`). Lane files are named by a hash
+of the subject (`utils/staging.py:203-204`, `603`).
+
+**Where.** `STAGING_FOLDER` = `staging/` (`app.py:197`).
+
+**How long.** An entry is dead `DOCIST_STAGING_TTL_MINUTES` after a tab last
+renewed it (default 120) or `DOCIST_STAGING_MAX_HOURS` after it was added
+(default 24), whichever comes first (`app.py:222-223`,
+`utils/staging.py:267-277`). The staging janitor deletes dead entries at most
+every 5 minutes, on the next request (`app.py:345`, `372`;
+`utils/staging.py:572-595`). Lane files untouched for a day and temp
+directories older than an hour are removed by the same sweep
+(`utils/staging.py:79-80`).
+
+## The visitor's browser: `localStorage`
+
+Not stored by the server, but written by Docist's pages:
+
+- Packet Builder drafts under `packet-draft:<tab>`: the packet's layout, file
+  names, stage ids, sizes and hashes (`static/packet-model.js:1337-1358`,
+  `1419-1426`). Pruned on load to the 10 newest and to
+  `DOCIST_STAGING_MAX_HOURS` (`static/packet-model.js:1455-1468`,
+  `static/packet.js:2665`).
+- The chosen paper size, `docist.paper` (`static/paper.js`).
+- Walkthrough progress, `docist.walkthrough.*` (`static/walkthrough.js:12`).
+
+## Email sends
+
+**What.** Sign-up and "resend" send a verify email; "forgot password" sends a
+reset email. Each carries the recipient's address and a link with a live,
+single-use token (`routes/auth.py:181-216`).
+
+**Where it goes**, by `DOCIST_EMAIL_BACKEND` (`utils/mailer.py:44-45`):
+
+- `console` (the default): the recipient, subject and full body, link
+  included, are written to the server log at WARNING
+  (`utils/mailer.py:73-74`). Anyone who can read the log can use the link
+  until it expires or is used.
+- `smtp`: handed to the SMTP server in `DOCIST_SMTP_HOST`
+  (`utils/mailer.py:78-108`).
+- `resend`: sent to Resend's API, `https://api.resend.com/emails`
+  (`utils/mailer.py:36`, `111-135`). Resend then holds the address and the
+  message under its own retention.
+
+**Also logged.** A failed send logs the recipient address
+(`utils/mailer.py:164`).
+
+**How long.** Outside Docist: the log host's retention for `console`, the
+mail server's or Resend's for the others.
+
+## Other logs
+
+Docist logs to stderr; it keeps no log files itself. gunicorn runs without an
+access log (`Dockerfile:51`, `run.sh:37`), so request lines and IPs are not
+logged by Docist. A host such as Railway or systemd's journal may keep stderr
+and its own request logs under its own retention.
+
+What can reach the log:
+
+- An unexpected error: method and path (`routes/errors.py:37-42`). Paths
+  under `/verify/` and `/reset/` carry a token.
+- A failed Packet Builder conversion: the upload's file name
+  (`utils/staging.py:808-809`).
+- A failed usage count: the metering subject, i.e. `u:<user id>` or a hashed
+  IP (`utils/metering.py:138`).
+- Console-backend emails, above.
+
+## What Docist does not do
+
+No analytics, tracking pixels, third-party scripts or ad networks. Fonts are
+served from `static/fonts/` (`templates/_head.html` preloads one,
+`static/style.css` holds the `@font-face` rules) and SortableJS from
+`static/vendor/` (`templates/packet.html`), so a visitor's browser contacts no
+other host when a page loads; `tests/backend/test_no_third_party_requests.py`
+checks every page. The only outbound call the server
+makes with personal data is the email send above.

@@ -51,6 +51,19 @@ local development):
                                    used, else "commit" is null
     FLASK_DEBUG                    set to 1 for the dev server's debugger
 
+Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
+
+    DOCIST_CONTACT_EMAIL           the one contact address the privacy, terms
+                                   and refunds pages give (unset: they show a
+                                   placeholder, and startup logs a warning)
+    DOCIST_LEGAL_DRAFT             /privacy, /terms and /refunds open with
+                                   "Draft, not yet in effect.", carry noindex
+                                   and stay out of any sitemap (default on;
+                                   set to 0 to publish them)
+    DOCIST_LEGAL_EFFECTIVE_DATE    the date the three pages show once
+                                   DOCIST_LEGAL_DRAFT is off, printed as
+                                   written (unset: a placeholder)
+
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
 read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
 utils/public_url.py. DOCIST_PASSWORD and
@@ -99,8 +112,11 @@ def _env_int(name, default):
         return default
 
 
-def _env_flag(name):
-    return os.environ.get(name, '').strip().lower() in ('1', 'true', 'yes', 'on')
+def _env_flag(name, default=False):
+    value = os.environ.get(name, '').strip().lower()
+    if not value:
+        return default
+    return value in ('1', 'true', 'yes', 'on')
 
 
 def _is_memory_sqlite(url):
@@ -211,6 +227,10 @@ app.config['LIMIT_ANON'] = _env_int('DOCIST_LIMIT_ANON', 10)
 app.config['LIMIT_FREE'] = _env_int('DOCIST_LIMIT_FREE', 50)
 app.config['LIMIT_PAID'] = _env_int('DOCIST_LIMIT_PAID', 0)
 app.config['API_ANONYMOUS'] = _env_flag('DOCIST_API_ANONYMOUS')
+# The privacy, terms and refunds pages (routes/legal.py).
+app.config['CONTACT_EMAIL'] = os.environ.get('DOCIST_CONTACT_EMAIL', '').strip()
+app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)
+app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE', '').strip()
 
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for
@@ -275,6 +295,11 @@ def _inject_limits_text():
             'results_kept': kept_for(app.config['OUTPUT_MAX_AGE']),
             'kept_for': kept_for}
 
+if not app.config['CONTACT_EMAIL']:
+    app.logger.warning(
+        'DOCIST_CONTACT_EMAIL is not set: the privacy, terms and refunds '
+        'pages show a placeholder where the contact address goes.'
+    )
 for _removed in ('DOCIST_PASSWORD', 'DOCIST_PUBLIC_DEMO'):
     if os.environ.get(_removed):
         app.logger.warning(
