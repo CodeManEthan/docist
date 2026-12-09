@@ -238,7 +238,7 @@ What can reach the log:
 
 ## What Docist does not do
 
-No analytics, tracking pixels, third-party scripts or ad networks. The pages
-load fonts from Google Fonts (every template's `<head>`), so a visitor's
-browser contacts Google when a page loads. The only outbound call the server
+No analytics, tracking pixels, third-party scripts or ad networks. Fonts and
+scripts are served from `static/` (`templates/_fonts.html`), so a visitor's
+browser contacts no other host when a page loads. The only outbound call the server
 makes with personal data is the email send above.

@@ -5,9 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Docist &mdash; Privacy</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+    {% include "_fonts.html" %}
     <link rel="stylesheet" href="/static/style.css">
     {% include "_csrf_head.html" %}
 </head>
@@ -70,7 +68,7 @@
 
         <section class="account-section" id="logs">
             <h2>Logs and third parties</h2>
-            <p>Docist has no analytics, ads or tracking. The server writes errors to its log, which can include a file name or the page that failed; the hosting provider keeps that log under its own terms. Pages load their fonts from Google Fonts, so your browser contacts Google when a page loads.</p>
+            <p>Docist has no analytics, ads or tracking. The server writes errors to its log, which can include a file name or the page that failed; the hosting provider keeps that log under its own terms. Fonts and scripts are served by Docist itself, so your browser does not contact any other site when a page loads.</p>
         </section>
 
         <section class="account-section" id="contact">
