@@ -3,7 +3,10 @@
 The site says "no ads, no trackers"; this keeps it true. A visitor's browser
 must fetch every font, stylesheet, script, image and icon from the site
 itself, and no page may hint a connection to another host (preconnect,
-dns-prefetch). The tests render every page the page tests cover, and also
+dns-prefetch). The tests render every page the page tests cover, plus the
+landing page (each hero option), pricing, the legal pages, every
+common-conversion page and the account page's billing and delete sections,
+with the launch switches both off and on, and also
 read every template and every CSS and JS file under static/ as text, so a
 new template or asset that names another host fails here even before any
 test renders it.
@@ -22,7 +25,9 @@ import re
 import pytest
 
 import app as flask_app_module
-from models import EmailToken, User, db
+from models import BillingSubscription, EmailToken, User, db, utcnow
+from routes.landing import HERO_OPTIONS
+from utils.convert_pages import pair_pages
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TEMPLATES = os.path.join(PROJECT_ROOT, "templates")
@@ -39,6 +44,10 @@ NAMESPACE_PREFIXES = ("http://www.w3.org/",)
 GUEST_PAGES = ("/", "/packet", "/convert", "/pages", "/print", "/export",
                "/security", "/api", "/login", "/signup", "/forgot",
                "/reset/not-a-token")
+# Pages the launch branches added, also rendered for a guest: the merge page
+# at /merge, pricing, the legal pages and every common-conversion page.
+LAUNCH_PAGES = ("/merge", "/pricing", "/privacy", "/terms", "/refunds") + tuple(
+    f"/convert/{page['slug']}" for page in pair_pages())
 
 # An absolute or protocol-relative URL: scheme://host or //host.
 URL_RE = re.compile(r"(?:\b[a-zA-Z][a-zA-Z0-9+.-]*:)?//([A-Za-z0-9.-]+(?::\d+)?)[^\s\"'<>)]*")
@@ -101,25 +110,80 @@ def sign_in(client, make_user, login):
     return _sign_in
 
 
-def _rendered_pages(client, sign_in):
+@pytest.fixture
+def launch_config(monkeypatch):
+    """Every launch switch on: the landing page at /, billing configured with
+    fake sandbox values, the legal pages published with a date, and a maker
+    and contact address set, so each optional block of every page renders."""
+    config = flask_app_module.app.config
+    for key, value in {"POLAR_SERVER": "sandbox", "POLAR_ACCESS_TOKEN": "polar_oat_fake",
+                       "POLAR_PRODUCT_ID": "prod-fake", "POLAR_WEBHOOK_SECRET": "whsec_fake",
+                       "PRICE_MONTHLY": "$4", "MAKER": "Sam Example",
+                       "CONTACT_EMAIL": "help@example.org"}.items():
+        monkeypatch.setitem(config, key, value)
+    # Saved here so the switches the test flips are put back afterwards.
+    for key in ("LANDING_PAGE", "LANDING_HERO", "LEGAL_DRAFT", "LEGAL_EFFECTIVE_DATE"):
+        monkeypatch.setitem(config, key, config.get(key))
+    return config
+
+
+def _get(client, path, pages, key=None, status=200):
+    response = client.get(path)
+    assert response.status_code == status, path
+    pages[key or path] = response.get_data(as_text=True)
+
+
+def _rendered_pages(client, sign_in, config):
     pages = {}
-    for path in GUEST_PAGES:
+    # Today's site: every switch at its default.
+    for path in GUEST_PAGES + LAUNCH_PAGES:
         response = client.get(path)
         assert response.status_code < 500, path
         pages[path] = response.get_data(as_text=True)
+    # The launch: landing on (every hero option), billing on, legal published.
+    config["LANDING_PAGE"] = True
+    for option in HERO_OPTIONS:
+        config["LANDING_HERO"] = option
+        _get(client, "/", pages, f"/ (landing, hero {option})")
+    for path in ("/merge", "/pricing", "/terms", "/refunds", "/privacy"):
+        _get(client, path, pages, f"{path} (launch)")
+    _get(client, "/landing/hero-preview", pages)
+    config["LEGAL_DRAFT"] = False
+    config["LEGAL_EFFECTIVE_DATE"] = "1 January 2027"
+    for path in ("/terms", "/refunds"):
+        _get(client, path, pages, f"{path} (published)")
     verify_token = sign_in()
     for path in ("/account", f"/verify/{verify_token}"):
-        response = client.get(path)
-        assert response.status_code == 200, path
-        pages[path] = response.get_data(as_text=True)
+        _get(client, path, pages)
+    _get(client, "/pricing", pages, "/pricing (signed in)")
+    _get(client, "/account?checkout_id=fake", pages, "/account (checkout returning)")
+    # The account page's billing and delete sections, with a live subscription.
+    with flask_app_module.app.app_context():
+        user = db.session.execute(db.select(User).filter_by(email="guard@x.io")).scalar_one()
+        user.plan = "monthly"
+        db.session.add(BillingSubscription(user_id=user.id, polar_subscription_id="sub-fake",
+                                           status="active", current_period_end=utcnow()))
+        db.session.commit()
+    _get(client, "/account", pages, "/account (subscribed)")
+    _get(client, "/pricing", pages, "/pricing (subscribed)")
     return pages
 
 
-def test_rendered_pages_load_nothing_from_another_host(client, sign_in):
-    pages = _rendered_pages(client, sign_in)
-    # The pages really rendered: each one loads the site's stylesheet.
+def test_rendered_pages_load_nothing_from_another_host(client, sign_in, launch_config):
+    pages = _rendered_pages(client, sign_in, launch_config)
+    # The pages really rendered: each one loads the site's stylesheet and the
+    # self-hosted fonts.
     for path, html in pages.items():
         assert 'href="/static/style.css"' in html, path
+        assert "/static/fonts/inter/inter-latin-wght-normal.woff2" in html, path
+    # The variants really differ: the landing page, billing and the delete
+    # section were all on screen.
+    assert "landing.css" in pages["/ (landing, hero still-1)"]
+    assert "/static/hero/hero-clip" in pages["/ (landing, hero clip)"]
+    assert 'href="/pricing"' in pages["/ (landing, hero none)"]
+    assert "Manage billing" in pages["/account (subscribed)"]
+    assert 'id="delete"' in pages["/account (subscribed)"]
+    assert "Subscribe for $4 a month" in pages["/pricing (signed in)"]
     offenders = {path: _foreign_urls_in_html(html) for path, html in pages.items()}
     assert {p: u for p, u in offenders.items() if u} == {}
 
