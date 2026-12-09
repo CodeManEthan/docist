@@ -71,7 +71,7 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_STAGING_MAX_HOURS` | `24` | A staged file is deleted this long after it was added, however often it is renewed. |
 | `DOCIST_CONTACT_EMAIL` | *(unset)* | The address `/privacy` and `/terms` give for questions and data-deletion requests. Unset, both pages show a visible placeholder instead. `docs/DATA.md` lists everything the pages summarize. |
 | `DOCIST_COMMIT` | *(unset)* | The deployed commit. `/healthz` reports its first 12 characters as `commit`; when it is unset, Railway's `RAILWAY_GIT_COMMIT_SHA` is used, and with neither `commit` is `null`. Set it where the platform doesn't, e.g. `DOCIST_COMMIT=$(git rev-parse HEAD)` when you start the server. |
-| `POLAR_ACCESS_TOKEN` | *(unset)* | Polar organization access token, **sandbox** (scopes `checkouts:write`, `customer_sessions:write`). Checkout is off until this, `POLAR_PRODUCT_ID` and `POLAR_WEBHOOK_SECRET` are all set. See [Billing (Polar sandbox)](#billing-polar-sandbox). |
+| `POLAR_ACCESS_TOKEN` | *(unset)* | Polar organization access token, **sandbox** (scopes `checkouts:write`, `customer_sessions:write`, `subscriptions:write`). Checkout is off until this, `POLAR_PRODUCT_ID` and `POLAR_WEBHOOK_SECRET` are all set. See [Billing (Polar sandbox)](#billing-polar-sandbox). |
 | `POLAR_PRODUCT_ID` | *(unset)* | The id of the one paid product: $4, recurring monthly. |
 | `POLAR_WEBHOOK_SECRET` | *(unset)* | The secret Polar shows for the webhook endpoint. Signs deliveries to `/billing/webhook`; without it that endpoint answers 404. |
 | `POLAR_SERVER` | `sandbox` | Only `sandbox` (`https://sandbox-api.polar.sh`) is supported. Any other value turns billing off and logs a warning. |
@@ -230,6 +230,36 @@ flask --app app set-plan someone@example.com monthly
 flask --app app set-plan someone@example.com free
 ```
 
+### Deleting an account
+
+A signed-in user deletes their own account at the bottom of `/account`, by
+typing their password again. Wrong passwords count against the sign-in
+throttles. For a request that arrives by email, run the same code path:
+
+```bash
+flask --app app delete-user someone@example.com          # asks to confirm
+flask --app app delete-user someone@example.com --yes
+```
+
+In order, it:
+
+1. Revokes a subscription that has not ended at Polar
+   (`subscriptions.revoke`, immediate). If billing is off, or Polar can't be
+   reached or refuses, **nothing is deleted**: the page says so and the
+   command exits non-zero. `--skip-billing` (command only) deletes anyway and
+   prints the subscription id to cancel in the Polar dashboard yourself.
+2. Deletes, in one transaction, the `users` row, its `api_keys`,
+   `email_tokens`, `usage` rows (`u:<id>`) and `billing_subscriptions` row.
+   Every session ends with the row, and every API key with its row.
+3. Removes the user's results in `output/` and Packet Builder files in
+   `staging/`, then sends one plain email saying the account is deleted. A
+   failed send doesn't undo anything.
+
+What stays, and why, is in `docs/DATA.md`. The address can sign up again as
+a new account. Run the command where the app's `output/` and `staging/`
+folders are (on Railway, inside the service), or the files are left to age
+out on their own.
+
 ### Billing (Polar sandbox)
 
 One paid plan, $4 a month, monthly only, with Polar as merchant of record.
@@ -237,8 +267,9 @@ Sandbox only for now: nothing here can take a real payment.
 
 1. In the Polar **sandbox** dashboard (sandbox.polar.sh), create a product:
    recurring, monthly, $4. Copy its id into `POLAR_PRODUCT_ID`.
-2. Create an organization access token with `checkouts:write` and
-   `customer_sessions:write`; set it as `POLAR_ACCESS_TOKEN`.
+2. Create an organization access token with `checkouts:write`,
+   `customer_sessions:write` and `subscriptions:write` (account deletion
+   revokes the subscription); set it as `POLAR_ACCESS_TOKEN`.
 3. Add a webhook endpoint `https://<your host>/billing/webhook`, format
    **Raw**, with the `subscription.*` events (at least `created`, `updated`,
    `active`, `canceled`, `uncanceled`, `past_due`, `revoked`). Set its
@@ -267,6 +298,9 @@ How it behaves:
   (processed ids). `users` is unchanged.
 - The webhook shares the per-IP POST rate limit (`DOCIST_RATE_LIMIT`). A
   delivery refused with 429 is retried by Polar.
+- Deleting an account (below) revokes a live subscription at Polar first,
+  immediately rather than at the period's end. The `subscription.revoked`
+  Polar sends afterwards finds no user and is answered 202 `ignored`.
 
 To try a delivery by hand, sign a payload with `utils.billing.sign(body,
 secret, webhook_id, timestamp)` and POST it with the `webhook-id`,
@@ -281,7 +315,8 @@ builds sample payloads this way.
   password, or "sign out everywhere", ends every other session. A password
   reset also revokes every API key. Login, signup, forgot-password and
   resend-verification are throttled per IP (and per email for login and
-  forgot).
+  forgot); account deletion shares the login throttles. Users can delete
+  their own account from `/account`.
 - **CSRF** — every POST outside `/api/v1` needs the session's CSRF token, as a
   hidden form field or the `X-CSRF-Token` header (`static/csrf.js` adds it to
   the tool pages' `fetch()` calls). `/api/v1` ignores the cookie, so there is
