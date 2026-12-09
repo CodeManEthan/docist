@@ -73,6 +73,9 @@ Operator commands:
 
     flask --app app set-plan EMAIL PLAN    set a user's plan ('free' or paid)
     flask --app app verify-user EMAIL      mark a user's email verified
+    flask --app app delete-user EMAIL      delete an account and its data, revoking
+                                           a live Polar subscription first
+                                           (--skip-billing, --yes)
 """
 import fcntl
 import importlib
@@ -450,6 +453,48 @@ def verify_user(email):
         user.verified_at = utcnow()
         db.session.commit()
     click.echo(f'{user.email}: verified')
+
+
+@app.cli.command('delete-user')
+@click.argument('email')
+@click.option('--skip-billing', is_flag=True,
+              help="Delete even if the subscription can't be cancelled at Polar "
+                   '(cancel it in the Polar dashboard yourself).')
+@click.option('--yes', is_flag=True, help='Do not ask for confirmation.')
+def delete_user(email, skip_billing, yes):
+    """Delete EMAIL's account and its data, as the Account page's delete does.
+
+    A subscription that is not ended is revoked at Polar first; if that fails
+    nothing is deleted, unless --skip-billing is given.
+    """
+    from utils import account_deletion
+    user = _user_by_email(email)
+    if not yes:
+        click.confirm(f'Delete the account {user.email} (id {user.id}) and all its data?',
+                      abort=True)
+    try:
+        report = account_deletion.delete_account(user, skip_billing=skip_billing)
+    except account_deletion.BillingNotCancelled as exc:
+        raise click.ClickException(
+            f'Not deleted: subscription {exc.subscription_id or "(no Polar id)"} '
+            f'could not be cancelled: {exc.reason}. Nothing was changed. Retry, '
+            'or cancel it in the Polar dashboard and pass --skip-billing.') from exc
+    if report.subscription == 'revoked':
+        click.echo(f'Revoked Polar subscription {report.subscription_id}.')
+    elif report.subscription == 'already':
+        click.echo(f'Polar subscription {report.subscription_id} was already revoked.')
+    elif report.subscription == 'skipped':
+        click.echo(f'WARNING: subscription {report.subscription_id or "(no Polar id)"} '
+                   'was NOT cancelled (--skip-billing). Cancel it in the Polar dashboard.')
+    else:
+        click.echo('No live subscription.')
+    rows = ', '.join(f'{table} {count}' for table, count in report.rows.items())
+    click.echo(f'Deleted rows: {rows}.')
+    click.echo(f'Removed {report.output_files} result file(s) and '
+               f'{report.staged_entries} staged Packet Builder file(s).')
+    sent = account_deletion.send_goodbye(report)
+    click.echo(f'{report.email}: deleted; goodbye email '
+               + ('sent.' if sent else 'NOT sent (see the log).'))
 
 
 # Auto-register every blueprint in the routes package: any module there

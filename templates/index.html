@@ -15,6 +15,9 @@
     {% set active = '/' %}
     {% include "_nav.html" %}
     <div class="container">
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+        <p class="{{ 'login-error' if category == 'error' else 'flash' }}" role="status">{{ message }}</p>
+        {% endfor %}
         <section class="intro-strip" id="introStrip" data-walkthrough="intro">
             <p>Docist merges, converts, OCRs, stamps and protects documents in your browser: seven tools and a REST API.</p>
             <p>{% if anon_limit %}No account needed: {{ anon_limit }} operations a day (one operation is one finished tool run).{% else %}No account needed.{% endif %} Uploads to the tools are deleted after processing; results are kept {{ results_kept }} for download, for your session only.</p>
