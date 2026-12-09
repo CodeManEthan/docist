@@ -97,7 +97,7 @@ File-to-file conversion: upload a file and pick a target format. The page lists 
 - **PDF bridge**: any supported format → PDF; PDF → PNG/JPG (zip when multi-page) or text
 - **Image → text (OCR)**: any raster image → `.txt` via Tesseract, in one or two of the installed languages
 - **Pivot routing**: when no direct path exists, conversions chain automatically through PDF (e.g. Markdown → PNG, SVG → JPG)
-- **Pages for common conversions**: `/convert/heic-to-jpg`, `/convert/word-to-pdf`, `/convert/csv-to-json` and about 30 more, each with its own title, description and explanation and the target chosen for you. They are listed in `utils/convert_pages.py`; a page is served only while the registry can do its conversion, and any other name is a 404
+- **Pages for common conversions**: 30 of them, such as `/convert/heic-to-jpg`, `/convert/word-to-pdf` and `/convert/csv-to-json`, each with its own title, description and explanation and the target chosen for you. They are listed in `utils/convert_pages.py`; a page is served only while the registry can do its conversion, and any other name is a 404
 
 ### Page Tools (`/pages`)
 
