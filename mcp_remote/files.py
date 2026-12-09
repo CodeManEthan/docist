@@ -336,11 +336,15 @@ def delete_file(user_id, file_id, now=None):
 # --------------------------------------------------------------------------
 # Account deletion and cleanup
 # --------------------------------------------------------------------------
-def user_file_paths(user_id):
-    """Every file of ``user_id`` on disk, live or expired, by its row."""
-    ids = db.session.execute(
-        select(ConnectorFile.id).where(ConnectorFile.user_id == user_id)
-        .order_by(ConnectorFile.id)).scalars().all()
+def user_file_paths(user_id, lock=False):
+    """Every file of ``user_id`` on disk, live or expired, by its row. With
+    ``lock``, the rows are locked in id order (``FOR UPDATE``) to the end of
+    the session's transaction, the order :func:`sweep` locks rows in."""
+    query = (select(ConnectorFile.id).where(ConnectorFile.user_id == user_id)
+             .order_by(ConnectorFile.id))
+    if lock:
+        query = query.with_for_update()
+    ids = db.session.execute(query).scalars().all()
     return [path_for(file_id) for file_id in ids]
 
 
@@ -382,6 +386,19 @@ def _listing(store):
     return names, mtimes
 
 
+def _lock_ids(conn, *where):
+    """Lock the rows matching ``where`` in id order and return their ids,
+    passing over rows another transaction holds (``FOR UPDATE SKIP LOCKED``
+    on Postgres; SQLite has one writer and no row locks).
+
+    So the janitor never waits for a row lock: rows an account deletion
+    holds are its to delete, and the deletion, which locks the account's
+    rows in id order too, waits at most for this transaction. Neither waits
+    for the other in turn, so they can't deadlock."""
+    return conn.execute(select(ConnectorFile.id).where(*where).order_by(ConnectorFile.id)
+                        .with_for_update(skip_locked=True)).scalars().all()
+
+
 def sweep(config, now=None):
     """Delete expired files, rows whose file is lost (a redeploy empties
     ``files/``), and files no row names that are over ORPHAN_AGE old.
@@ -392,7 +409,9 @@ def sweep(config, now=None):
     name its file.
 
     Rows go in a transaction of their own, on a connection of its own, and
-    their files after it commits. Safe to run in several workers at once.
+    their files after it commits. A row another transaction has locked (an
+    account deletion's) is left for that transaction (:func:`_lock_ids`).
+    Safe to run in several workers at once.
     Returns ``{'expired': n, 'lost': n, 'orphans': n}``.
     """
     store = folder(config)
@@ -405,8 +424,7 @@ def sweep(config, now=None):
     names, mtimes = _listing(store)
 
     with db.engine.begin() as conn:
-        expired = conn.execute(select(ConnectorFile.id)
-                               .where(ConnectorFile.expires_at <= now)).scalars().all()
+        expired = _lock_ids(conn, ConnectorFile.expires_at <= now)
         for chunk in _chunks(expired):
             counts['expired'] += conn.execute(
                 delete(ConnectorFile).where(ConnectorFile.id.in_(chunk),
@@ -419,8 +437,11 @@ def sweep(config, now=None):
     settled = now - timedelta(seconds=ORPHAN_AGE)
     with db.engine.begin() as conn:
         rows = conn.execute(select(ConnectorFile.id, ConnectorFile.created_at)).all()
-        lost = [file_id for file_id, created in rows
-                if file_id not in names and created < settled]
+        lost = []
+        for chunk in _chunks(sorted(file_id for file_id, created in rows
+                                    if file_id not in names and created < settled)):
+            lost += _lock_ids(conn, ConnectorFile.id.in_(chunk),
+                              ConnectorFile.created_at < settled)
         for chunk in _chunks(lost):
             counts['lost'] += conn.execute(
                 delete(ConnectorFile).where(ConnectorFile.id.in_(chunk),

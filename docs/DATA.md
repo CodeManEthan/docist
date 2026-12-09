@@ -355,8 +355,10 @@ and any file no row names once it is 15 minutes old (a writer that died,
 or an account deletion whose last step failed). It lists `files/` before
 it deletes anything: when the folder can't be listed, that run deletes
 nothing and logs an error, so a row is dropped as lost only when a listing
-that worked doesn't name its file. Deleting a file on `/files` removes its
-row and then the file at once.
+that worked doesn't name its file. It locks the rows it deletes in id
+order and passes over rows an account deletion holds, leaving them to it,
+so the two never wait on each other in turn. Deleting a file on `/files`
+removes its row and then the file at once.
 
 ## Deleting an account
 
@@ -373,8 +375,8 @@ typed again) and `flask --app app delete-user EMAIL` run the same function,
    `usage` rows (in the cleanup's `DELETE_ORDER`), its connected apps'
    `oauth_tokens`, `oauth_codes` and `oauth_grants` rows and its
    `connector_files` rows (`utils/connector_data.py`,
-   `remove_user_connector_data`, which first reads the paths of the user's
-   files), its `billing_subscriptions` row, then the `users` row. Sessions,
+   `remove_user_connector_data`, which locks the user's file rows in id
+   order and reads their files' paths before it deletes them), its `billing_subscriptions` row, then the `users` row. Sessions,
    API keys and connected apps stop working with it.
 4. After the commit it removes the user's results in `output/` and Packet
    Builder entries in `staging/` (by the user's owner tag), and the user's

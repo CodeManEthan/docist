@@ -333,3 +333,153 @@ def test_connector_files_are_deleted_under_postgres_foreign_keys(pg_app, tmp_pat
             connector_files.add_result(
                 user_id, 'late.pdf', lambda path: open(path, 'wb').write(b'%PDF-1.4\n'))
     assert list(folder.iterdir()) == []
+
+
+# --- the files janitor beside an account deletion ---------------------------------------------
+def _user_with_files(pg, folder, email, count, expired=True):
+    """A user with ``count`` /files rows and their files; expired ones by
+    default, so the janitor wants the same rows the deletion does. Returns
+    ``(user id, file ids)``."""
+    from datetime import timedelta
+    with pg.app_context():
+        user = User(email=email, verified_at=utcnow())
+        user.set_password('pw-12345678')
+        db.session.add(user)
+        db.session.flush()
+        now, ids = utcnow(), []
+        for n in range(count):
+            file_id = os.urandom(16).hex()
+            (folder / file_id).write_bytes(b'%PDF-1.4\n')
+            ends = now - timedelta(minutes=1) if expired else now + timedelta(hours=1)
+            db.session.add(ConnectorFile(id=file_id, user_id=user.id, name=f'f{n}.pdf',
+                                         bytes=9, kind='upload', created_at=now,
+                                         expires_at=ends))
+            ids.append(file_id)
+        db.session.commit()
+        return user.id, sorted(ids)
+
+
+def test_the_files_janitor_passes_over_rows_a_deletion_holds(pg_app, tmp_path, monkeypatch):
+    from mcp_remote import files as connector_files
+    pg = pg_app
+    folder = tmp_path / 'files'
+    folder.mkdir()
+    user_id, mine = _user_with_files(pg, folder, 'gone@x.io', 6)
+    _other, theirs = _user_with_files(pg, folder, 'stays@x.io', 3)
+    rows = account_deletion._delete_rows
+    inside, release = threading.Event(), threading.Event()
+
+    def held_rows(uid):
+        out = rows(uid)          # the user's file rows are now deleted and locked
+        inside.set()
+        assert release.wait(WAIT)
+        return out
+
+    monkeypatch.setattr(account_deletion, '_delete_rows', held_rows)
+    results, deleted, swept = {}, threading.Event(), threading.Event()
+    deleting = _in_thread(pg, lambda: account_deletion.delete_account(
+        db.session.get(User, user_id), skip_billing=True), results, 'delete', deleted)
+    try:
+        assert inside.wait(WAIT), results
+        # The deletion holds the user's rows to its commit. The janitor runs
+        # now and must not wait for them.
+        sweeping = _in_thread(pg, lambda: connector_files.sweep(pg.config), results,
+                              'sweep', swept)
+        assert swept.wait(WAIT), 'the janitor waited on rows the deletion holds'
+        assert not deleted.is_set()
+    finally:
+        release.set()
+    deleting.join(WAIT)
+    sweeping.join(WAIT)
+    assert deleted.is_set()
+    assert results['sweep'] == {'expired': 3, 'lost': 0, 'orphans': 0}, results
+    report = results['delete']
+    assert isinstance(report, account_deletion.Report), report
+    assert report.rows['connector_files'] == 6 and report.connector_files == 6
+    assert list(folder.iterdir()) == []
+    with pg.app_context():
+        assert db.session.query(ConnectorFile).count() == 0
+    assert len(mine) == 6 and len(theirs) == 3
+
+
+def test_a_deletion_waits_for_the_files_janitor_then_finishes(pg_app, tmp_path, monkeypatch):
+    from mcp_remote import files as connector_files
+    pg = pg_app
+    folder = tmp_path / 'files'
+    folder.mkdir()
+    user_id, mine = _user_with_files(pg, folder, 'gone@x.io', 4)
+    chunks = connector_files._chunks
+    inside, release = threading.Event(), threading.Event()
+
+    def held_chunks(items):
+        items = list(items)
+        if items and not inside.is_set():   # the expired rows are locked: hold here
+            inside.set()
+            assert release.wait(WAIT)
+        return chunks(items)
+
+    monkeypatch.setattr(connector_files, '_chunks', held_chunks)
+    results, deleted, swept = {}, threading.Event(), threading.Event()
+    sweeping = _in_thread(pg, lambda: connector_files.sweep(pg.config), results, 'sweep',
+                          swept)
+    try:
+        assert inside.wait(WAIT), results
+        deleting = _in_thread(pg, lambda: account_deletion.delete_account(
+            db.session.get(User, user_id), skip_billing=True), results, 'delete', deleted)
+        deadline = time.monotonic() + WAIT
+        while not _waiting_on_a_row_lock(pg):
+            assert time.monotonic() < deadline, 'the deletion never waited on the rows'
+            assert not deleted.is_set(), results
+            time.sleep(0.05)
+    finally:
+        release.set()
+    sweeping.join(WAIT)
+    deleting.join(WAIT)
+    assert swept.is_set() and deleted.is_set()
+    assert results['sweep'] == {'expired': 4, 'lost': 0, 'orphans': 0}, results
+    report = results['delete']
+    assert isinstance(report, account_deletion.Report), report
+    assert report.rows['connector_files'] == 0 and report.rows['users'] == 1
+    assert list(folder.iterdir()) == []
+    with pg.app_context():
+        assert db.session.get(User, user_id) is None
+        assert db.session.query(ConnectorFile).count() == 0
+    assert len(mine) == 4
+
+
+def test_the_files_janitor_and_deletions_run_at_once_without_a_deadlock(pg_app, tmp_path):
+    from mcp_remote import files as connector_files
+    pg = pg_app
+    folder = tmp_path / 'files'
+    folder.mkdir()
+    for attempt in range(8):
+        users = [_user_with_files(pg, folder, f'u{attempt}-{n}@x.io', 60)[0] for n in range(3)]
+        start, results, threads = threading.Barrier(5), {}, []
+
+        def released(fn):
+            def run():
+                start.wait()
+                return fn()
+            return run
+
+        for n, user_id in enumerate(users):
+            threads.append(_in_thread(pg, released(
+                lambda uid=user_id: account_deletion.delete_account(
+                    db.session.get(User, uid), skip_billing=True)),
+                results, f'delete{n}', threading.Event()))
+        for n in range(2):
+            threads.append(_in_thread(pg, released(lambda: connector_files.sweep(pg.config)),
+                                      results, f'sweep{n}', threading.Event()))
+        for thread in threads:
+            thread.join(120)
+        assert not any(thread.is_alive() for thread in threads), results
+        failures = {key: value for key, value in results.items()
+                    if isinstance(value, Exception)}
+        assert not failures, (attempt, failures)
+        swept = sum(results[f'sweep{n}']['expired'] for n in range(2))
+        deleted = sum(results[f'delete{n}'].rows['connector_files'] for n in range(3))
+        assert swept + deleted == 180, (attempt, results)
+        assert list(folder.iterdir()) == []
+        with pg.app_context():
+            assert db.session.query(ConnectorFile).count() == 0
+            assert db.session.query(User).count() == 0

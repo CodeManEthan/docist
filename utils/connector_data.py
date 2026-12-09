@@ -15,7 +15,9 @@ locked. It deletes rows only and returns the paths of the account's files
 for the caller to remove after the commit, so a rollback never leaves rows
 naming deleted files. A file whose row is written while the lock is held
 waits for it, then finds the account gone and is deleted by its writer
-(mcp_remote/files.py).
+(mcp_remote/files.py). The file rows are locked in id order before they are
+deleted, as the files janitor locks them, and the janitor passes over rows
+locked here, so the two can't deadlock.
 """
 from sqlalchemy import delete, select, update
 
@@ -58,12 +60,16 @@ def remove_user_connector_data(user, counts=None):
     # touches the clients last among the sign-in tables, as the order says.
     client_pks = sorted(set(db.session.execute(
         select(OAuthGrant.client_pk).where(OAuthGrant.user_id == user.id)).scalars()))
-    paths = connector_files.user_file_paths(user.id)
+    paths = []
     for name, statement in _statements(user.id, client_pks):
         if name == 'oauth_clients':
             if client_pks:
                 db.session.execute(statement.execution_options(synchronize_session=False))
             continue
+        if name == 'connector_files':
+            # The rows locked in id order before the delete, the order the
+            # files janitor takes them in, and their paths read as they are.
+            paths = connector_files.user_file_paths(user.id, lock=True)
         deleted = db.session.execute(
             statement.execution_options(synchronize_session=False)).rowcount
         if counts is not None:
