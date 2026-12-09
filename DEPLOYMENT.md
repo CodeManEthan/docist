@@ -187,6 +187,27 @@ flask --app app cleanup-data --dry-run   # count only
 flask --app app cleanup-data             # delete, and print the counts
 ```
 
+#### Deleting an account
+
+A user deletes their own account at the bottom of `/account`, typing their
+password again. The operator can do the same from a shell in the service:
+
+```bash
+flask --app app delete-user someone@example.com          # asks first
+flask --app app delete-user someone@example.com --yes
+```
+
+Both revoke a live Polar subscription first and then delete the Polar
+customer, asking Polar to anonymise its email and name. If Polar refuses
+either, nothing is deleted and the command says why; while billing is off, a
+user with any subscription row is refused the same way. `--skip-billing`
+deletes without calling Polar at all: use it only after cancelling the
+subscription and deleting the customer (external id = the user's id) in the
+Polar dashboard yourself. Each deletion is logged as `Deleted account <id>`,
+and each refusal as `Account <id> not deleted: <reason>`. A webhook for the
+account that arrives later matches no user, and one for a subscription that
+still charges revokes it (below).
+
 ### Railway checklist
 
 | Variable | Value |
@@ -399,9 +420,10 @@ Deleting the Polar customer (`utils/billing.delete_customer`,
 customer with that id: the person never reached checkout, or it is already
 deleted). Every other answer is logged at error level as `Polar delete of a
 deleted account's customer failed: <error type> (HTTP <status>)` and raised.
-The line names no account, since the account is being deleted: to find the
-customer left behind, look in Polar's customers for an external id that
-names no Docist account.
+The line names no account; account deletion then logs `Account <id> not
+deleted: Polar did not delete the customer ...` and keeps the account, so a
+retry finishes it. To find a customer left behind some other way, look in
+Polar's customers for an external id that names no Docist account.
 
 ## What the hardening gives you
 

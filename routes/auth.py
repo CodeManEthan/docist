@@ -185,11 +185,11 @@ def send_verify_email(user):
     link = mailer.absolute_url(f'/verify/{raw}')
     return mailer.send(
         user.email, 'Confirm your email for Docist',
-        VERIFY_EMAIL.format(email=user.email, link=link),
+        VERIFY_EMAIL.format(email=user.email, link=link), kind='verify',
     )
 
 
-def _send_detached(to, subject, text):
+def _send_detached(to, subject, text, kind):
     """Hand one email to ``mailer.send`` on a daemon thread and return the thread.
 
     /forgot must answer in the same time whether or not the account exists; a
@@ -197,7 +197,7 @@ def _send_detached(to, subject, text):
     give it away. ``send`` needs no app context and never raises.
     """
     thread = threading.Thread(
-        target=mailer.send, args=(to, subject, text),
+        target=mailer.send, args=(to, subject, text), kwargs={'kind': kind},
         name='docist-mail', daemon=True,
     )
     thread.start()
@@ -211,7 +211,7 @@ def _send_reset_email(user):
     link = mailer.absolute_url(f'/reset/{raw}')
     return _send_detached(
         user.email, 'Reset your Docist password',
-        RESET_EMAIL.format(email=user.email, link=link),
+        RESET_EMAIL.format(email=user.email, link=link), 'reset',
     )
 
 

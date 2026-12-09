@@ -157,6 +157,24 @@
                 <button type="submit" class="btn">Sign out everywhere else</button>
             </form>
         </section>
+
+        <section class="account-section danger-zone" id="delete">
+            <h2>Delete my account</h2>
+            <p>This deletes your account for good: your email address and password, your API keys,
+               your usage history, and any results or Packet Builder files still on the server.
+               It can't be undone.</p>
+            {% if has_live_subscription %}
+            <p><strong>Your subscription is cancelled at once</strong>, not at the end of the period,
+               so you won't be charged again. If it can't be cancelled right now, nothing is deleted.</p>
+            {% endif %}
+            <p>You can sign up again later with the same address, as a new account.</p>
+            <form method="post" action="/account/delete" class="login-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="password" name="password" placeholder="Type your password to confirm"
+                       autocomplete="current-password" aria-label="Your password" required>
+                <button type="submit" class="btn btn-danger">Delete my account</button>
+            </form>
+        </section>
     </div>
     {% include "_footer.html" %}
 </body>

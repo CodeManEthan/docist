@@ -1,4 +1,5 @@
-"""The account page: plan, billing and usage, password, sessions, API keys.
+"""The account page: plan, billing and usage, password, sessions, API keys,
+and deleting the account.
 
 Everything here needs a signed-in user (``login_required`` sends anyone else
 to /login). API keys need a verified email too, so a throwaway signup can't
@@ -11,8 +12,8 @@ from datetime import datetime, timezone
 from flask import Blueprint, abort, flash, redirect, render_template, request
 
 from models import ApiKey, db
-from routes.auth import login_required, password_problem
-from utils import billing, identity, mailer, metering
+from routes.auth import THROTTLED, _throttled, login_required, password_problem
+from utils import account_deletion, billing, identity, mailer, metering
 
 bp = Blueprint('account', __name__)
 
@@ -41,6 +42,7 @@ def render_account(status=200, new_key=None, new_key_label=None, error=None):
         'account.html',
         billing_enabled=billing.enabled(),
         has_billing=subscription is not None,
+        has_live_subscription=not billing.is_ended(subscription),
         billing_kind=billing_kind,
         billing_date=billing_date,
         # Polar's return from checkout: a note only, the webhook sets the plan.
@@ -126,3 +128,36 @@ def revoke_key(key_id):
         db.session.commit()
     flash(f'Revoked key {key.prefix}…', 'ok')
     return redirect('/account')
+
+
+@bp.route('/account/delete', methods=['POST'])
+@login_required
+def delete_account():
+    """Delete the signed-in account after the password is typed again.
+
+    Every attempt counts against the sign-in throttles (per IP and per
+    email), so this form is not a second door for guessing passwords.
+    """
+    user = identity.current_user()
+    if _throttled(('login_ip', identity.client_ip()), ('login_email', user.email)):
+        return render_account(status=429, error=THROTTLED)
+    if not user.check_password(request.form.get('password', '')):
+        flash('That password is wrong, so your account was not deleted.', 'error')
+        return redirect('/account')
+
+    try:
+        report = account_deletion.delete_account(user)
+    except account_deletion.AccountGone:
+        identity.logout_user()
+        flash('This account has already been deleted.', 'ok')
+        return redirect('/')
+    except (account_deletion.BillingNotCancelled, account_deletion.DeletionFailed) as exc:
+        flash(account_deletion.refusal_message(exc), 'error')
+        return redirect('/account')
+
+    identity.logout_user()
+    account_deletion.send_goodbye(report)
+    flash('Your account and its data have been deleted.'
+          + (' Your subscription was cancelled.'
+             if report.subscription in ('revoked', 'already') else ''), 'ok')
+    return redirect('/')

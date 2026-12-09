@@ -100,6 +100,10 @@ Operator commands:
     flask --app app cleanup-data [--dry-run]
                                            delete (or only count) the rows
                                            older than DOCIST_DATA_RETENTION_DAYS
+    flask --app app delete-user EMAIL [--yes] [--skip-billing]
+                                           delete an account and its data as
+                                           the account page does, cancelling a
+                                           live Polar subscription first
 """
 import fcntl
 import importlib
@@ -549,6 +553,65 @@ def cleanup_data(dry_run):
     click.echo(f"  usage rows:     {counts['usage']}")
     click.echo(f"  email tokens:   {counts['email_tokens']}")
     click.echo(f"  revoked keys:   {counts['api_keys']}")
+
+
+@app.cli.command('delete-user')
+@click.argument('email')
+@click.option('--skip-billing', is_flag=True,
+              help="Don't call Polar: delete even if the subscription and the Polar "
+                   'customer could not be removed (remove them in the Polar dashboard).')
+@click.option('--yes', is_flag=True, help='Do not ask for confirmation.')
+def delete_user(email, skip_billing, yes):
+    """Delete EMAIL's account and its data, as the account page's delete does.
+
+    A subscription that has not ended is revoked at Polar first and the Polar
+    customer is deleted; if either fails nothing is deleted, unless
+    --skip-billing is given.
+    """
+    from utils import account_deletion
+    user = _user_by_email(email)
+    if not yes:
+        click.confirm(f'Delete the account {user.email} (id {user.id}) and all its data?',
+                      abort=True)
+    try:
+        report = account_deletion.delete_account(user, skip_billing=skip_billing)
+    except account_deletion.AccountGone as exc:
+        raise click.ClickException(f'No user with email {email!r}.') from exc
+    except account_deletion.BillingNotCancelled as exc:
+        done = ('The subscription IS cancelled at Polar; ' if exc.cancelled else '')
+        raise click.ClickException(
+            f'Not deleted: {exc.reason} (subscription '
+            f'{exc.subscription_id or "none"}). {done}No row was deleted. Retry, or '
+            'remove the subscription and customer in the Polar dashboard and pass '
+            '--skip-billing.') from exc
+    except account_deletion.DeletionFailed as exc:
+        done = ('The subscription IS cancelled at Polar and its customer deleted; '
+                if exc.cancelled else '')
+        raise click.ClickException(
+            f'Not deleted: the database refused (see the log). {done}'
+            'Every row is still there; retry.') from exc
+    if report.subscription == 'revoked':
+        click.echo(f'Revoked Polar subscription {report.subscription_id}.')
+    elif report.subscription == 'already':
+        click.echo(f'Polar subscription {report.subscription_id} was already revoked.')
+    elif report.subscription == 'skipped':
+        click.echo(f'WARNING: subscription {report.subscription_id or "(no Polar id)"} '
+                   'was NOT cancelled (--skip-billing). Cancel it in the Polar dashboard.')
+    else:
+        click.echo('No live subscription.')
+    if report.customer == 'deleted':
+        click.echo('Deleted the Polar customer (email and name anonymised).')
+    elif report.customer == 'skipped':
+        click.echo(f'WARNING: Polar was not called (--skip-billing). If this account '
+                   f'reached checkout, delete the customer with external id '
+                   f'{report.user_id} in the Polar dashboard.')
+    rows = ', '.join(f'{table} {count}' for table, count in report.rows.items())
+    click.echo(f'Deleted rows: {rows}.')
+    click.echo(f'Removed {report.output_files} result file(s) and '
+               f'{report.staged_entries} staged Packet Builder file(s).')
+    sent = account_deletion.send_goodbye(report)
+    click.echo(f'{report.email}: deleted; goodbye email '
+               + ('sent.' if sent else 'NOT sent (see the log).'))
 
 
 # Auto-register every blueprint in the routes package: any module there

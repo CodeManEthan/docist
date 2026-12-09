@@ -207,6 +207,97 @@ class TestRefusalsAndFailures:
         assert mailer.send("a@x.io", "S", "B") is False
 
 
+
+class TestFailureLogs:
+    """A failed send is logged by message kind, backend and error type; never
+    the recipient's address, and never the error's text, which can carry it."""
+
+    ADDRESS = "someone.private@x.io"
+
+    def _smtp_env(self, clean_env):
+        clean_env.setenv("DOCIST_EMAIL_BACKEND", "smtp")
+        clean_env.setenv("DOCIST_BASE_URL", "https://docist.example")
+        clean_env.setenv("DOCIST_SMTP_HOST", "smtp.example")
+
+    def _resend_env(self, clean_env):
+        clean_env.setenv("DOCIST_EMAIL_BACKEND", "resend")
+        clean_env.setenv("DOCIST_BASE_URL", "https://docist.example")
+        clean_env.setenv("DOCIST_RESEND_API_KEY", "re_x")
+
+    def _send(self, caplog, kind="goodbye"):
+        with caplog.at_level(logging.DEBUG):
+            assert mailer.send(self.ADDRESS, "S", "B", kind=kind) is False
+        assert self.ADDRESS not in caplog.text
+        assert all(r.exc_info is None for r in caplog.records)  # no traceback
+        return caplog.text
+
+    def test_smtp_refusal_naming_the_address(self, clean_env, monkeypatch, caplog):
+        import smtplib
+
+        def refuse(*a, **k):
+            raise smtplib.SMTPRecipientsRefused(
+                {self.ADDRESS: (550, f"<{self.ADDRESS}> mailbox unavailable".encode())})
+
+        monkeypatch.setattr(mailer.smtplib, "SMTP", refuse)
+        self._smtp_env(clean_env)
+        text = self._send(caplog)
+        assert "Email not sent (goodbye, smtp backend): SMTPRecipientsRefused" in text
+        assert "mailbox unavailable" not in text
+
+    def test_any_exception_text_is_left_out(self, clean_env, monkeypatch, caplog):
+        def boom(*a, **k):
+            raise OSError(f"could not deliver to {self.ADDRESS}")
+
+        monkeypatch.setattr(mailer.smtplib, "SMTP", boom)
+        self._smtp_env(clean_env)
+        assert "Email not sent (reset, smtp backend): OSError" in self._send(caplog, "reset")
+
+    def test_resend_http_error_logs_its_status(self, clean_env, monkeypatch, caplog):
+        import io
+        import urllib.error
+
+        def reject(req, timeout=None):
+            raise urllib.error.HTTPError(
+                mailer.RESEND_URL, 422, f"bad to: {self.ADDRESS}", {},
+                io.BytesIO(f'{{"message": "{self.ADDRESS} is invalid"}}'.encode()))
+
+        monkeypatch.setattr(mailer.urllib.request, "urlopen", reject)
+        self._resend_env(clean_env)
+        assert "Email not sent (verify, resend backend): HTTPError 422" in self._send(caplog, "verify")
+
+    def test_resend_non_2xx_names_the_kind(self, clean_env, monkeypatch, caplog):
+        class Resp:
+            status = 299 + 1
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        monkeypatch.setattr(mailer.urllib.request, "urlopen", lambda *a, **k: Resp())
+        self._resend_env(clean_env)
+        assert "Email not sent (goodbye, resend backend): Resend answered 300" in self._send(caplog)
+
+    @pytest.mark.parametrize("env, reason", [
+        ({"DOCIST_EMAIL_BACKEND": "smtp", "DOCIST_BASE_URL": "https://docist.example"},
+         "DOCIST_SMTP_HOST is unset"),
+        ({"DOCIST_EMAIL_BACKEND": "smtp", "DOCIST_BASE_URL": "https://docist.example",
+          "DOCIST_SMTP_HOST": "smtp.example", "DOCIST_SMTP_PORT": "x"},
+         "DOCIST_SMTP_PORT is not a number"),
+        ({"DOCIST_EMAIL_BACKEND": "resend", "DOCIST_BASE_URL": "https://docist.example"},
+         "DOCIST_RESEND_API_KEY is unset"),
+        ({"DOCIST_EMAIL_BACKEND": "pigeon"}, "unknown DOCIST_EMAIL_BACKEND"),
+        ({"DOCIST_EMAIL_BACKEND": "smtp"}, "DOCIST_BASE_URL must be set"),
+    ])
+    def test_refusals_name_the_kind(self, clean_env, caplog, env, reason):
+        for name, value in env.items():
+            clean_env.setenv(name, value)
+        text = self._send(caplog)
+        assert "Email not sent (goodbye" in text
+        assert reason in text
+
+
 class TestFooter:
     """Every email ends with how to stop all email from Docist and where to
     write."""
