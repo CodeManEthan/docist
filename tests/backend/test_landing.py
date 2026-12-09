@@ -256,3 +256,39 @@ def test_landing_footer_links_the_legal_pages(landing_on):
     for path in ('/privacy', '/terms', '/refunds'):
         assert f'<a href="{path}">' in footer, path
         assert landing_on.get(path).status_code == 200, path
+
+
+# ---- The paid card follows billing ----
+
+def _paid_card(body):
+    start = body.index('id="pricing"')
+    cards = body[start:body.index('</section>', start)]
+    return cards[cards.rindex('<article'):]
+
+
+def _billing(monkeypatch, on, price='$4'):
+    config = flask_app_module.app.config
+    monkeypatch.setitem(config, 'POLAR_SERVER', 'sandbox')
+    for key in ('POLAR_ACCESS_TOKEN', 'POLAR_PRODUCT_ID', 'POLAR_WEBHOOK_SECRET'):
+        monkeypatch.setitem(config, key, 'sandbox-test-value' if on else '')
+    monkeypatch.setitem(config, 'PRICE_MONTHLY', price)
+
+
+def test_paid_card_says_coming_soon_without_billing(landing_on, monkeypatch):
+    _billing(monkeypatch, on=False)
+    card = _paid_card(_body(landing_on, '/'))
+    assert 'Coming soon' in card
+    assert '$' not in card and '/pricing' not in card
+
+
+def test_paid_card_shows_the_pricing_price_with_billing(landing_on, monkeypatch):
+    _billing(monkeypatch, on=True, price='$4')
+    card = _paid_card(_body(landing_on, '/'))
+    assert 'Coming soon' not in card
+    assert '$4<small class="landing-per"> a month</small>' in card
+    assert '<a class="landing-btn-quiet" href="/pricing">' in card
+    # The same setting /pricing reads.
+    pricing = _body(landing_on, '/pricing')
+    assert '$4 <small>a month</small>' in pricing
+    monkeypatch.setitem(flask_app_module.app.config, 'PRICE_MONTHLY', '€5')
+    assert '€5<small' in _paid_card(_body(landing_on, '/'))

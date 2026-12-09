@@ -69,8 +69,10 @@
                 <button type="submit" class="btn">Manage billing</button>
             </form>
             {% endif %}
-            {% if usage.tier == 'free' %}
+            {% if usage.tier != 'paid' %}
             <p><a href="/pricing">See the paid plan</a></p>
+            {% else %}
+            <p><a href="/pricing">Pricing</a> · <a href="/refunds">Refunds and cancelling</a></p>
             {% endif %}
             {% if usage.limit %}
             <p>Today: <strong>{{ usage.used }} / {{ usage.limit }}</strong> operations

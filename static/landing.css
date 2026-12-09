@@ -454,6 +454,13 @@ body.landing .tool-nav a.nav-cta:hover {
     margin-bottom: 12px;
 }
 
+.landing-price .landing-per {
+    font-size: 0.45em;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--ink-soft);
+}
+
 .landing-price.landing-soon {
     font-size: 1.3em;
     color: var(--accent-2);

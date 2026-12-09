@@ -11,6 +11,7 @@ from flask import Blueprint, abort, current_app, render_template, request
 
 import transforms
 from converters import supported_extensions
+from utils import billing
 
 # Extensions that name the same format. Counting formats and conversion
 # pairs folds each alias into the name on the right, so .jpg and .jpeg are
@@ -180,6 +181,10 @@ def facts():
         'contact': (config.get('CONTACT_EMAIL') or '').strip(),
         'origin': request.host_url.rstrip('/'),
         'hero': hero_media(hero_choice()),
+        # The paid card: the price /pricing shows (DOCIST_PRICE_MONTHLY), only
+        # while billing is configured; "Coming soon" otherwise.
+        'billing_enabled': billing.enabled(),
+        'price_monthly': config.get('PRICE_MONTHLY', ''),
     }
 
 

@@ -181,10 +181,20 @@
                 </article>
                 <article class="landing-card landing-plan">
                     <h3>{% if paid_limit %}Paid{% else %}Unlimited{% endif %}</h3>
+{%- if billing_enabled %}
+                    <p class="landing-price">{{ price_monthly }}<small class="landing-per"> a month</small></p>
+                    <ul>
+                        <li>{{ runs_a_day(paid_limit) }}</li>
+                        <li>Larger uploads</li>
+                        <li>Cancel anytime</li>
+                    </ul>
+                    <a class="landing-btn-quiet" href="/pricing">See pricing</a>
+{%- else %}
                     <p class="landing-price landing-soon">Coming soon</p>
                     <ul>
                         <li>{{ runs_a_day(paid_limit) }}</li>
                     </ul>
+{%- endif %}
                 </article>
             </div>
             <p class="landing-footnote">A run is one finished job, like one merge or one conversion. Failed runs don't count. Limits reset at midnight UTC.</p>
