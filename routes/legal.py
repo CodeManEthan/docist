@@ -1,4 +1,5 @@
-"""The privacy page (/privacy) and the draft terms page (/terms).
+"""The privacy page (/privacy), the terms page (/terms) and the refunds page
+(/refunds).
 
 Both describe what this instance actually does, so every figure that an env
 var can change is read from the app config when the page is rendered: how
@@ -9,6 +10,12 @@ inventory these pages summarize.
 The contact address comes from DOCIST_CONTACT_EMAIL (app.py). When it is
 unset, the pages show a visible placeholder instead of an address, so an
 instance never publishes a made-up one.
+
+The refund window (DOCIST_REFUND_DAYS) is read the same way, so /refunds and
+the refunds paragraph on /terms always state the same rule. /terms and
+/refunds open with "Draft, not yet in effect." while DOCIST_LEGAL_DRAFT is on
+(the default); with it off they show DOCIST_LEGAL_EFFECTIVE_DATE instead, or a
+visible placeholder when that is unset.
 """
 from flask import Blueprint, current_app, render_template
 
@@ -18,6 +25,7 @@ from utils import mailer
 bp = Blueprint('legal', __name__)
 
 PLACEHOLDER = '[contact address not set: DOCIST_CONTACT_EMAIL]'
+DATE_PLACEHOLDER = '[effective date not set: DOCIST_LEGAL_EFFECTIVE_DATE]'
 
 
 def _hours(delta):
@@ -29,7 +37,7 @@ def _mib(nbytes):
 
 
 def _facts():
-    """Everything the two pages state about this instance, from its config."""
+    """Everything the pages state about this instance, from its config."""
     config = current_app.config
     contact = (config.get('CONTACT_EMAIL') or '').strip()
     return {
@@ -49,6 +57,10 @@ def _facts():
         'rate_limit': config['RATE_LIMIT_REQUESTS'],
         'rate_window': config['RATE_LIMIT_WINDOW'],
         'email_backend': mailer.backend(),
+        'refund_days': int(config['REFUND_DAYS']),
+        'legal_draft': bool(config['LEGAL_DRAFT']),
+        'effective_date': (config.get('LEGAL_EFFECTIVE_DATE') or '').strip(),
+        'effective_placeholder': DATE_PLACEHOLDER,
     }
 
 
@@ -60,3 +72,8 @@ def privacy():
 @bp.route('/terms')
 def terms():
     return render_template('terms.html', **_facts())
+
+
+@bp.route('/refunds')
+def refunds():
+    return render_template('refunds.html', **_facts())

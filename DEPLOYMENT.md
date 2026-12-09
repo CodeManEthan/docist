@@ -70,6 +70,9 @@ There is no shared password. Every tool page works without an account:
 | `DOCIST_STAGING_TTL_MINUTES` | `120` | A file staged in the Packet Builder is deleted this long after its last use. An open Packet Builder tab keeps renewing the files it holds. |
 | `DOCIST_STAGING_MAX_HOURS` | `24` | A staged file is deleted this long after it was added, however often it is renewed. |
 | `DOCIST_CONTACT_EMAIL` | *(unset)* | The address `/privacy` and `/terms` give for questions and data-deletion requests. Unset, both pages show a visible placeholder instead. `docs/DATA.md` lists everything the pages summarize. |
+| `DOCIST_REFUND_DAYS` | `14` | The refund window `/refunds` and `/terms` state: a full refund within this many days of a charge, on request, and no partial refunds after it. A value under 1 falls back to 14. |
+| `DOCIST_LEGAL_DRAFT` | on | While on, `/terms` and `/refunds` open with "Draft, not yet in effect." Set it to `0` to publish them: the line is dropped and each page shows `DOCIST_LEGAL_EFFECTIVE_DATE` instead. |
+| `DOCIST_LEGAL_EFFECTIVE_DATE` | *(unset)* | The effective date `/terms` and `/refunds` show once `DOCIST_LEGAL_DRAFT` is off, printed as written (e.g. `1 January 2027`). Unset, the pages show a visible placeholder. |
 | `DOCIST_COMMIT` | *(unset)* | The deployed commit. `/healthz` reports its first 12 characters as `commit`; when it is unset, Railway's `RAILWAY_GIT_COMMIT_SHA` is used, and with neither `commit` is `null`. Set it where the platform doesn't, e.g. `DOCIST_COMMIT=$(git rev-parse HEAD)` when you start the server. |
 | `FLASK_DEBUG` | off | Dev server debugger/reloader. **Never set in production**: the Werkzeug debugger is remote code execution for anyone who can reach it. |
 

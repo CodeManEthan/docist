@@ -48,6 +48,15 @@ local development):
     DOCIST_CONTACT_EMAIL           the address /privacy and /terms give for
                                    questions and deletion requests (unset: the
                                    pages show a placeholder)
+    DOCIST_REFUND_DAYS             days after a charge in which /refunds and
+                                   /terms offer a full refund on request
+                                   (default 14; below 1 falls back to 14)
+    DOCIST_LEGAL_DRAFT             /terms and /refunds open with "Draft, not
+                                   yet in effect." (default on; set to 0 to
+                                   publish them)
+    DOCIST_LEGAL_EFFECTIVE_DATE    the date shown on /terms and /refunds when
+                                   DOCIST_LEGAL_DRAFT is off, as written
+                                   (unset: the pages show a placeholder)
     DOCIST_COMMIT                  the deployed commit, shown (first 12
                                    characters) as "commit" in /healthz; when
                                    unset, Railway's RAILWAY_GIT_COMMIT_SHA is
@@ -101,8 +110,11 @@ def _env_int(name, default):
         return default
 
 
-def _env_flag(name):
-    return os.environ.get(name, '').strip().lower() in ('1', 'true', 'yes', 'on')
+def _env_flag(name, default=False):
+    value = os.environ.get(name, '').strip().lower()
+    if not value:
+        return default
+    return value in ('1', 'true', 'yes', 'on')
 
 
 def _is_memory_sqlite(url):
@@ -214,6 +226,13 @@ app.config['LIMIT_FREE'] = _env_int('DOCIST_LIMIT_FREE', 50)
 app.config['LIMIT_PAID'] = _env_int('DOCIST_LIMIT_PAID', 0)
 app.config['API_ANONYMOUS'] = _env_flag('DOCIST_API_ANONYMOUS')
 app.config['CONTACT_EMAIL'] = os.environ.get('DOCIST_CONTACT_EMAIL', '').strip()
+# The refund window on /refunds and /terms (routes/legal.py). A window under
+# one day would publish a rule nobody set, so it falls back to the default.
+app.config['REFUND_DAYS'] = _env_int('DOCIST_REFUND_DAYS', 14)
+if app.config['REFUND_DAYS'] < 1:
+    app.config['REFUND_DAYS'] = 14
+app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)
+app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE', '').strip()
 
 # Schema: create missing tables (existing ones are never altered). Then drop
 # the master's connections so forked workers never share one -- except for

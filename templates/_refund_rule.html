@@ -1,0 +1,6 @@
+{#- The refund rule, worded once for /refunds and /terms. The window is
+    DOCIST_REFUND_DAYS, read at render time (routes/legal.py). -#}
+{%- set days = '<span data-refund-days>%d</span> day%s'|format(refund_days, '' if refund_days == 1 else 's') -%}
+<li>A full refund within {{ days|safe }} of a charge, on request.</li>
+<li>Cancel anytime. Access continues to the end of the period you have already paid for.</li>
+<li>No partial refunds after {{ days|safe }}.</li>
