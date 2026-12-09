@@ -12,20 +12,80 @@
   * the connector's ``/mcp`` endpoint reads no cookie at all: its view
     authenticates the connector's bearer token itself
     (mcp_remote/bearer.py), so a browser can't be steered into acting
-    through it with the person's session.
+    through it with the person's session;
+  * a connector tool call runs the real ``/api/v1`` view in-process
+    (mcp_remote/inprocess.py). It names its user with an ``InternalCall``
+    under the environ key ``docist.internal_call``, accepted on ``/api/v1``
+    only, only while that very instance is in the live set, and only for an
+    account that still exists, is verified and is not disabled.
+
+Why nothing outside can forge the internal call: a WSGI server builds the
+environ from the wire, and every value it puts there for a client or a
+proxy is a string, under ``HTTP_*`` for headers or under the fixed CGI
+names. No client, proxy or server can place an instance of a class private
+to this module, and the live set refuses one that is stale or copied. Any
+other value under the key is a logged 401.
 
 Proxy trust is not decided here: app.py wraps the WSGI app in ProxyFix when
 ``DOCIST_TRUSTED_PROXIES`` > 0, so ``request.remote_addr`` is already the
 client as far as the configured hops can tell.
 """
 import hashlib
+import contextlib
 import hmac
 import ipaddress
 import secrets
+import threading
 
 from flask import current_app, g, jsonify, request, session
 
 from models import ApiKey, User, db
+
+INTERNAL_CALL_KEY = 'docist.internal_call'
+
+
+class InternalCall:
+    """One in-process tool call's identity: whom it runs as. Only
+    :func:`internal_call` makes one, and it is accepted only while it is in
+    the live set."""
+    __slots__ = ('user_id',)
+
+    def __init__(self, user_id):
+        self.user_id = int(user_id)
+
+    def __repr__(self):
+        return f'<InternalCall user {self.user_id}>'
+
+
+_live_calls = set()
+_live_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def internal_call(user_id):
+    """A fresh :class:`InternalCall` for ``user_id``, live for the block."""
+    marker = InternalCall(user_id)
+    with _live_lock:
+        _live_calls.add(marker)
+    try:
+        yield marker
+    finally:
+        with _live_lock:
+            _live_calls.discard(marker)
+
+
+def _is_live(value):
+    if type(value) is not InternalCall:
+        return False
+    with _live_lock:
+        return any(value is live for live in _live_calls)
+
+
+def live_internal_call():
+    """The live InternalCall this request carries, or None (the per-IP POST
+    limit skips only such a request; the outer /mcp request was limited)."""
+    value = request.environ.get(INTERNAL_CALL_KEY)
+    return value if value is not None and _is_live(value) else None
 
 
 def client_ip():
@@ -68,6 +128,29 @@ def _api_error(message):
     return response
 
 
+def _internal_identity(value):
+    """``g.user`` from an internal call, or the 401. ``value`` is whatever
+    sits under the key: only a live InternalCall without an Authorization
+    header, for an account that exists, is verified and is not disabled, is
+    accepted."""
+    if not _is_live(value):
+        current_app.logger.warning(
+            'Refused %s %s: %s carries %s, not a live internal call.', request.method,
+            request.path, INTERNAL_CALL_KEY, type(value).__name__)
+        return _api_error('Not authorized.')
+    if 'HTTP_AUTHORIZATION' in request.environ:
+        current_app.logger.warning('Refused %s %s: an internal call carries an '
+                                   'Authorization header.', request.method, request.path)
+        return _api_error('Not authorized.')
+    user = db.session.get(User, value.user_id)
+    if user is None or user.disabled or not user.is_verified:
+        return _api_error('This Docist account can no longer be used here. Sign in to '
+                          'Docist to see why.')
+    g.user = user
+    g.internal_call = True
+    return None
+
+
 def load_identity():
     """Set ``g.user`` for this request; may return a 401 response on /api/v1."""
     g.user = None
@@ -76,8 +159,10 @@ def load_identity():
 
     # The /api docs page is an ordinary page: it reads the browser session like
     # every other page, so its nav shows who is signed in. Only the /api/v1
-    # endpoints identify callers by API key.
+    # endpoints identify callers by API key, or as a connector's internal call.
     if request.blueprint == 'api' and request.endpoint != 'api.api_docs':
+        if INTERNAL_CALL_KEY in request.environ:
+            return _internal_identity(request.environ[INTERNAL_CALL_KEY])
         header = request.headers.get('Authorization')
         if header is not None:
             key = ApiKey.lookup(_bearer_token(header))

@@ -5,11 +5,19 @@ description: Use when the person asks to merge or combine files into one PDF or 
 
 # Docist document tools
 
-The `docist_*` tools send local files to Docist and write the result **next to
-the first input file**, never over an existing file (a clash gets `-2`, `-3`,
-... added). Every successful call uses one operation from the person's daily
-Docist allowance, so don't make calls "just to check", and don't retry a call
-that failed for a reason that won't change.
+The `docist_*` tools come in two forms with the same names and options:
+
+- **On the person's computer** (tools take `path` / `paths`): they send local
+  files to Docist and write the result **next to the first input file**, never
+  over an existing file (a clash gets `-2`, `-3`, ... added).
+- **Through the Docist connector** (tools take `file_id` / `file_ids`, and
+  `docist_list_files` is there): Docist can't see the person's computer or this
+  chat, so files go through their Docist **Files** page. See "Files on the
+  Docist connector" below.
+
+Every successful call uses one operation from the person's daily Docist
+allowance, so don't make calls "just to check", and don't retry a call that
+failed for a reason that won't change. `docist_list_files` costs nothing.
 
 ## Pick the tool
 
@@ -51,6 +59,28 @@ Docist's site for those, and don't ask for the password.
 - The output lands beside the first input. To put it elsewhere, tell the person
   where it is; don't move or delete their files unless they ask.
 
+## Files on the Docist connector
+
+1. Call `docist_list_files` first. It lists the files in the person's Docist
+   account (uploads and earlier results, each with its id, name and expiry) and
+   gives the link to their Files page.
+2. If a file they mean isn't listed, give them that link and ask them to upload
+   it there, signed in to Docist, then call `docist_list_files` again. Never
+   paste a file's contents or base64 into a tool call, and don't ask them to.
+3. Pass the ids from the list: `file_id` for one file, `file_ids` in order for
+   a merge, and `{"file_id": ...}` for each file item of a packet. Two files
+   with the same name are fine; the packet keeps each one's own name.
+4. Each result is saved as a new file in their Docist account, kept up to 24
+   hours. The
+   reply gives its `file_id`, so pass that id to the next tool to chain steps
+   (convert, then watermark) without a new upload.
+5. Give the person the result's `download_url`. It works only for them, signed
+   in to Docist. Files and results are kept up to 24 hours; they can delete
+   them sooner on the Files page.
+
+Match the person's words to the listed names; when two files could fit, ask
+which one before calling.
+
 ## Ordering files for a packet
 
 `docist_merge` keeps the order of `paths` exactly. Decide the order before calling:
@@ -89,12 +119,15 @@ the same pages.
 
 ## After a call
 
-- Report the `output_path` and the `summary` in one or two lines. Mention the
+- Report the `output_path` (on the computer) or the `name` and `download_url`
+  (on the connector), and the `summary`, in one or two lines. Mention the
   operations left when the summary gives a small number (under 5).
 - If the summary carries a `Note:` (for example, a Word file's styling was
   simplified), pass it on in plain words.
 - For `docist_extract_text`, read the written .txt file to answer the question;
-  don't paste the whole text back unless asked.
+  don't paste the whole text back unless asked. On the connector, a text up to
+  60,000 characters comes back in the reply itself; a longer one is only in the
+  result file, which the person can download.
 
 ## When something goes wrong
 
@@ -117,6 +150,15 @@ don't retry automatically except where noted.
 - **Can't reach Docist** or **timed out**: the server may be down or the file
   slow to process. Suggest trying again shortly; for a timeout on a big job,
   fewer files per call or a higher `DOCIST_TIMEOUT`.
+- **No such file** (connector): the id isn't one of the person's live files;
+  it may have expired. Call `docist_list_files` again, and ask
+  them to upload it if it's gone. Don't guess ids.
+- **Files page full** (connector): the account holds the most files or
+  megabytes it can. Ask them to delete files they no longer need on the Files
+  page (the error gives the link), or wait for old ones to expire, then try
+  again.
+- **Another call still running** (connector): Docist runs one call per account
+  at a time. Wait a few seconds, then retry once.
 - **A message from Docist about the content** (a bad page range, a file that
   isn't really a PDF): relay it and ask for what's needed.
 

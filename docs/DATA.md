@@ -348,7 +348,10 @@ gets that same sign-in redirect. A tool's result goes back to the app that
 called it, which keeps it under its own terms.
 
 **Where.** `FILES_FOLDER` = `files/` (`app.py:257`), and the
-`connector_files` table.
+`connector_files` table. While one of an account's tool calls runs, an
+empty lock file `files/.lanes/<user id>.call` holds its place, so the
+account runs one call at a time (`mcp_remote/inprocess.py`); it holds
+nothing else and is removed when the call ends.
 
 **How long.** A file expires `DOCIST_OUTPUT_MAX_AGE_MINUTES` after it
 arrives (default 1440, 24 hours: as long as the website keeps its

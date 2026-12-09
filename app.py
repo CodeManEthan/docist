@@ -489,12 +489,14 @@ def _before_request():
     #    connector's sign-in endpoints have their own limits here
     #    (mcp_remote/limits.py); the ones apps call skip the per-IP POST
     #    limit, since an assistant platform sends all its users' requests
-    #    from a few shared addresses.
+    #    from a few shared addresses. A connector tool call's in-process
+    #    /api/v1 request skips it too: its /mcp request was already limited.
     response = connector_limits.check()
     if response is not None:
         return response
     if (request.method == 'POST' and app.config['RATE_LIMIT_ENABLED']
-            and not connector_limits.skips_post_limit()):
+            and not connector_limits.skips_post_limit()
+            and identity.live_internal_call() is None):
         if not app.testing or app.config.get('RATE_LIMIT_FORCE'):
             response = _rate_limit()
             if response is not None:

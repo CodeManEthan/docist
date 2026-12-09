@@ -21,6 +21,8 @@ download is always an attachment, under a sandboxing policy, so an uploaded
 HTML or SVG file never runs as a page of this site. The page is not in the
 main nav; /account links to it.
 """
+import os
+
 from flask import (Blueprint, abort, flash, jsonify, make_response, redirect,
                    render_template, request, send_file)
 
@@ -140,8 +142,10 @@ def download(file_id):
     if row is None:
         abort(404)
     try:
-        return send_file(files.path_for(row.id), as_attachment=True, download_name=row.name,
-                         max_age=0)
+        # Absolute: send_file reads a relative path against the app's folder,
+        # and the store's against the working directory.
+        return send_file(os.path.abspath(files.path_for(row.id)), as_attachment=True,
+                         download_name=row.name, max_age=0)
     except FileNotFoundError:   # deleted or expired between the lookup and the read
         abort(404)
 
