@@ -1869,3 +1869,18 @@ body .login-form input[type="text"] {
         animation: none;
     }
 }
+
+/* Convert Files: the links to the common-conversion pages. */
+.pair-links h2 {
+    font-size: 1em;
+    color: var(--ink);
+    margin-bottom: 8px;
+}
+.pair-links ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+}

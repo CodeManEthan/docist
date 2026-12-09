@@ -1,0 +1,15 @@
+{#- A public page's description, canonical URL and Open Graph tags, from
+    utils/seo.py's page list (page_meta() is None for any other page, which
+    then gets none of them). The page keeps its own <title>. The URLs use
+    DOCIST_BASE_URL, or the request's host when it is unset. -#}
+{%- set meta = page_meta() %}
+{%- if meta %}
+    <meta name="description" content="{{ meta.description }}">
+    <link rel="canonical" href="{{ meta.url }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Docist">
+    <meta property="og:title" content="{{ meta.title }}">
+    <meta property="og:description" content="{{ meta.description }}">
+    <meta property="og:url" content="{{ meta.url }}">
+    <meta name="twitter:card" content="summary">
+{%- endif %}

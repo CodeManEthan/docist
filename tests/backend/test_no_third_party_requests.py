@@ -43,6 +43,11 @@ GUEST_PAGES = ("/", "/packet", "/convert", "/pages", "/print", "/export",
                "/security", "/api", "/login", "/signup", "/forgot",
                "/reset/not-a-token", "/privacy", "/terms", "/refunds", "/pricing")
 
+# Pages a template already in GUEST_PAGES also renders, with more in them: a
+# common-conversion page is convert.html with its own words, meta tags and
+# preset. They are rendered and checked too, but add no template to the count.
+SHARED_TEMPLATE_PAGES = ("/convert/heic-to-jpg",)
+
 # An absolute or protocol-relative URL: scheme://host or //host.
 URL_RE = re.compile(r"(?:\b[a-zA-Z][a-zA-Z0-9+.-]*:)?//([A-Za-z0-9.-]+(?::\d+)?)[^\s\"'<>)]*")
 # Any <a ...> start tag: its href is a link, not a load.
@@ -112,7 +117,7 @@ def sign_in(client, make_user, login):
 
 def _rendered_pages(client, sign_in):
     pages = {}
-    for path in GUEST_PAGES:
+    for path in GUEST_PAGES + SHARED_TEMPLATE_PAGES:
         response = client.get(path)
         assert response.status_code < 500, path
         pages[path] = response.get_data(as_text=True)
@@ -133,7 +138,8 @@ def test_every_page_template_renders(client, sign_in):
     """The rendered list keeps up with the templates: one page per page
     template, so a page added without a path here fails."""
     pages = _rendered_pages(client, sign_in)
-    assert len(pages) == len(_page_templates())
+    assert len(pages) == len(_page_templates()) + len(SHARED_TEMPLATE_PAGES)
+    assert all(pages[path].count("<title>") == 1 for path in SHARED_TEMPLATE_PAGES)
     resets = [html for path, html in pages.items() if path.startswith("/reset/")]
     assert sum("Choose a new password</h1>" in html for html in resets) == 1
     assert "Link expired</h1>" in pages["/reset/not-a-token"]

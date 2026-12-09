@@ -16,7 +16,7 @@ import os
 import shutil
 import tempfile
 
-from flask import Blueprint, current_app, render_template, request, jsonify
+from flask import Blueprint, abort, current_app, render_template, request, jsonify
 from werkzeug.utils import secure_filename
 
 from transforms import (
@@ -31,6 +31,7 @@ from transforms import (
 from pdf_ops.limits import LimitError
 from pdf_ops.ocr import installed_languages
 from pdf_ops.ocr_langs import language_choices
+from utils.convert_pages import pair_page, pair_pages
 from utils.identity import current_user
 from utils.naming import display_name, result_name
 from utils.render_opts import (
@@ -63,10 +64,27 @@ def _norm_ext(raw):
     return ext
 
 
+def _render_convert(preset):
+    return render_template('convert.html',
+                           ocr_languages=language_choices(installed_languages()),
+                           preset=preset, pair_pages=pair_pages())
+
+
 @bp.route('/convert')
 def convert_index():
-    return render_template('convert.html',
-                           ocr_languages=language_choices(installed_languages()))
+    return _render_convert(None)
+
+
+@bp.route('/convert/<slug>')
+def convert_pair(slug):
+    """A common conversion's own page (utils/convert_pages.py): the Convert
+    tool with its own heading and words, and the target chosen for a file of
+    the named kind. A slug with no served page is a 404, and so is a GET of
+    /convert/run, whose POST is the tool's own."""
+    page = pair_page(slug)
+    if page is None:
+        abort(404)
+    return _render_convert(page)
 
 
 @bp.route('/convert/matrix')

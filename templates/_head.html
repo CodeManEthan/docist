@@ -2,5 +2,8 @@
     its <head>, after its title and icon and before /static/style.css.
     The fonts are served from /static/fonts; static/style.css holds their
     @font-face rules. Preload the latin Inter file most pages paint with
-    first. crossorigin is required for a font preload, even same-origin. -#}
+    first. crossorigin is required for a font preload, even same-origin.
+    _meta.html adds a public page's description, canonical and Open Graph
+    tags. -#}
     <link rel="preload" href="/static/fonts/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    {%- include "_meta.html" %}
