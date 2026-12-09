@@ -20,6 +20,9 @@ read from the running app's config, so they follow the env vars below.
 | Handled webhook ids and event types (no personal data) | database, `billing_webhook_events` table | until the operator deletes the row | none |
 | Polar subscription ids still to be revoked, with retry counts (no user id, no email) | database, `billing_pending_revokes` table | until Polar confirms the revoke, then deleted | none |
 | Account id (as Polar's external customer id) and email address; what you type at checkout | Polar, the merchant of record | the customer: until the account is deleted, when Docist deletes it at Polar and asks Polar to anonymise its email and name; orders and payments: Polar's own retention | outside Docist |
+| Connected apps (only with `DOCIST_MCP_REMOTE` on): per Allow, the account, the app, its redirect URI, scope, resource, when connected and last used | database, `oauth_grants` table | until disconnected, unused for 30 days, or the account is deleted | lifetimes fixed in `models.py` |
+| Sign-in code and token hashes of connected apps, with their expiry and use times | database, `oauth_codes` and `oauth_tokens` tables | codes usable 5 min, access tokens 1 h, refresh tokens 30 days; deleted a day after expiry, at once on disconnect | fixed in `models.py` |
+| App registrations: the app's declared name, redirect URIs, secret hash, dates (nothing about a person) | database, `oauth_clients` table | unapproved: 24 h; approved: until `DOCIST_DATA_RETENTION_DAYS` after its last grant ended | `DOCIST_DATA_RETENTION_DAYS` (approved apps) |
 | Daily usage counts per hashed IP or per user | database, `usage` table | `DOCIST_DATA_RETENTION_DAYS` after the day (default 90) | `DOCIST_DATA_RETENTION_DAYS` |
 | Raw client IPs and emails in throttles | worker memory | at least the throttle window; until restart at worst | `DOCIST_RATE_WINDOW` (POST limiter only) |
 | Uploaded files | per-request temp directory | until the request ends | none |
@@ -269,6 +272,43 @@ retention. Deleting the account deletes the Polar customer whose external id
 is the account's id and asks Polar to anonymise its email and name
 (`utils/billing.py`, `delete_customer` with `anonymize=True`).
 
+## Connected apps: the remote connector's sign-in
+
+Only while `DOCIST_MCP_REMOTE` is on (off by default, `app.py:282`) can an
+AI assistant's app sign in to a Docist account; `/privacy` shows its
+Connected apps section only then. Nothing writes these tables yet: the
+connector's sign-in routes are still to come, and until then all four stay
+empty. What they hold, and the lifetimes the sign-in follows
+(`OAUTH_TTL`, `OAUTH_EXPIRED_KEPT`, `OAUTH_UNAPPROVED_TTL`,
+`models.py:338-350`; constants, no env var):
+
+**Grants.** One `oauth_grants` row per Allow (`models.py:384-412`): the
+user id, the app (`client_pk`), the redirect URI the Allow sent the person
+back to, scope, resource, `created_at` and `last_used_at`. `last_used_at` is
+stamped at each refresh and call; a grant unused for 30 days counts as
+disconnected. A disconnected, revoked or reset grant is deleted with its
+codes and tokens, not kept as a revoked row.
+
+**Codes and tokens.** `oauth_codes` and `oauth_tokens` rows
+(`models.py:415-452`) hold only the sha256 of each code or token, never the
+raw value, with its grant, expiry and use time (a code also keeps its
+redirect URI and PKCE challenge; a token its kind, resource and scope). A code
+is usable for 5 minutes, an access token for 1 hour, a refresh token for 30
+days from its issue, each refresh issuing a new one. Expired rows are
+deleted a day after they expire.
+
+**App registrations.** `oauth_clients` rows (`models.py:353-381`): the client
+id, the sha256 of a confidential app's secret, the auth method, the name the
+app declared, its redirect URIs, and `created_at`, `approved_at`,
+`last_authorize_at` and `last_grant_at`. They describe an app, not a person.
+One no Allow has approved is deleted after 24 hours; an approved one once it
+has had no live grant for `DOCIST_DATA_RETENTION_DAYS` (default 90).
+
+**Order.** Every transaction that deletes from more than one of these
+tables takes them tokens, codes, grants, then clients
+(`CONNECTOR_DELETE_ORDER`, `utils/retention.py:48`), after the tables of
+`DELETE_ORDER` when it touches those too, so no two of them deadlock.
+
 ## Deleting an account
 
 The account page's **Delete my account** (`POST /account/delete`, password
@@ -281,15 +321,19 @@ typed again) and `flask --app app delete-user EMAIL` run the same function,
    deletes the Polar customer (anonymised). If Polar refuses either, nothing
    is deleted. With billing off, a user with any subscription row is refused.
 3. One transaction deletes the user's `api_keys`, `email_tokens` and `u:<id>`
-   `usage` rows (in the cleanup's `DELETE_ORDER`), its
-   `billing_subscriptions` row, then the `users` row. Sessions and API keys
-   stop working with it.
+   `usage` rows (in the cleanup's `DELETE_ORDER`), its connected apps'
+   `oauth_tokens`, `oauth_codes` and `oauth_grants` rows
+   (`utils/connector_data.py`, `remove_user_connector_data`), its
+   `billing_subscriptions` row, then the `users` row. Sessions, API keys and
+   connected apps stop working with it.
 4. After the commit it removes the user's results in `output/` and Packet
    Builder entries in `staging/` (by the user's owner tag), best effort; what
    it misses expires on the usual schedule.
 
 What stays: `usage` rows under a hashed IP (no user id; the cleanup removes
-them), results and staged files made while signed out (they belong to the
+them), the `oauth_clients` registrations of apps the user had connected (they
+hold nothing about the user; each one's `last_grant_at` is stamped so its
+own deletion rule counts from then), results and staged files made while signed out (they belong to the
 browser session), `billing_webhook_events` and `billing_pending_revokes`
 (no user id), throttle memory until its window passes, mail already sent,
 server logs, the visitor's browser storage, and Polar's orders and payments.

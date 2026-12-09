@@ -77,6 +77,10 @@ Launch settings (the same list as DEPLOYMENT.md's "Launch settings" table):
                                    tokens and revoked API keys are deleted
                                    this many days on (default 90; 0 turns
                                    the cleanup off; utils/retention.py)
+    DOCIST_MCP_REMOTE              the remote connector for AI assistants
+                                   (default off). For now it only shows
+                                   /privacy's Connected apps section; its
+                                   sign-in tables stay empty. Leave it off
 
 Email settings (DOCIST_EMAIL_*, DOCIST_SMTP_*, DOCIST_RESEND_API_KEY) are
 read by utils/mailer.py; DOCIST_BASE_URL, the public origin, only by
@@ -274,6 +278,8 @@ app.config['LEGAL_DRAFT'] = _env_flag('DOCIST_LEGAL_DRAFT', default=True)
 app.config['LEGAL_EFFECTIVE_DATE'] = os.environ.get('DOCIST_LEGAL_EFFECTIVE_DATE', '').strip()
 # Old usage rows, spent email tokens and revoked keys (utils/retention.py).
 app.config['DATA_RETENTION_DAYS'] = _env_days('DOCIST_DATA_RETENTION_DAYS', 90)
+# The remote connector's switch, off by default (models.py's OAuth tables).
+app.config['MCP_REMOTE'] = _env_flag('DOCIST_MCP_REMOTE')
 
 # Polar billing (utils/billing.py): the DOCIST_POLAR_* settings and the price.
 billing.init_app(app)

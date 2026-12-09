@@ -79,7 +79,7 @@ Settings added for the launch are in [Launch settings](#launch-settings) below.
 Every setting added for the launch, in one place; `app.py`'s docstring lists
 the same ones. Each is read once at start: change it and restart. The
 defaults keep the site as it is, the legal pages marked as drafts and billing
-off, with one exception: the cleanup of old records is on at 90 days, so the
+and the remote connector off, with one exception: the cleanup of old records is on at 90 days, so the
 first deploy that has it deletes rows past that age within the hour.
 
 | Variable | Default | Purpose |
@@ -93,6 +93,7 @@ first deploy that has it deletes rows past that age within the hour.
 | `DOCIST_POLAR_SERVER` | `sandbox` | `sandbox` (`https://sandbox-api.polar.sh`, test cards) or `production` (`https://api.polar.sh`, real payments). Any other value keeps billing off and logs a warning. The sandbox runs only on a test copy, never on the public site: with it on, a test card buys a paid plan, and startup logs a warning saying so. |
 | `DOCIST_PRICE_MONTHLY` | `$4` | The price `/pricing` shows while billing is on. Display only: Polar charges what the product says, so keep the two equal. While billing is off no price is shown. |
 | `DOCIST_DATA_RETENTION_DAYS` | `90` | Daily usage rows, used or expired email tokens, and API keys revoked more than this many days ago are deleted, at most once an hour per worker on the back of incoming requests (see [Old rows](#old-rows)). `0` turns the cleanup off and keeps them forever. Active keys, live tokens and user rows are never touched. `/privacy` states the number, or says the cleanup is off. A negative or non-numeric value logs a warning and falls back to `90`. |
+| `DOCIST_MCP_REMOTE` | off | The remote connector that lets an AI assistant's app sign in to a Docist account. Its sign-in tables (`oauth_clients`, `oauth_grants`, `oauth_codes`, `oauth_tokens`) exist either way and stay empty while it is off. In this version turning it on only adds the Connected apps section to `/privacy`, since the connector's routes are not built yet: leave it off. |
 
 The refund window is not a setting: it is 14 days, a constant in
 `routes/legal.py`, so the published refund rule changes only with the code.

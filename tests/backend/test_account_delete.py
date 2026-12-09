@@ -7,6 +7,7 @@ the webhook is shown here through a seam (the order of lock, Polar calls and
 commit); test_account_delete_postgres.py shows it on a real Postgres.
 """
 import json
+import re
 import types
 from datetime import date, timedelta
 
@@ -18,6 +19,7 @@ import app as flask_app_module
 from billing_helpers import (AlreadyCanceled, NotFound, billing_off,  # noqa: F401
                              billing_on, fake_polar)
 from conftest import login
+from test_connector_data import connect_app, connector_counts
 from models import (ApiKey, BillingSubscription, EmailToken, ProcessedWebhook, Usage,
                     User, db, utcnow)
 from routes import auth as auth_routes
@@ -70,8 +72,9 @@ def _stage_entry(client, stage_id, owner, subject):
 
 
 def populate(client, user, tag, subscription_status=None, **subscription):
-    """Give ``user`` a key, tokens, usage, a result, a staged file and,
-    optionally, a subscription row. Returns the raw API key."""
+    """Give ``user`` a key, tokens, usage, a connected app (grant, codes and
+    tokens), a result, a staged file and, optionally, a subscription row.
+    Returns the raw API key."""
     def _work():
         db_user = db.session.get(User, user.id)
         raw, _key = ApiKey.issue(db_user, f'key {tag}')
@@ -90,6 +93,7 @@ def populate(client, user, tag, subscription_status=None, **subscription):
         return raw, user_owner_tag(user.id)
 
     raw, owner = _db(_work)
+    connect_app(user.id, tag)
     (client.output_dir / f'{owner}{"0" * 32}_{tag}-merged.pdf').write_bytes(b'%PDF')
     _stage_entry(client, STAGE_IDS[tag], owner, f'u:{user.id}')
     return raw
@@ -106,7 +110,7 @@ def counts(user_id):
             'billing_subscriptions':
                 db.session.query(BillingSubscription).filter_by(user_id=user_id).count(),
         }
-    return _db(_work)
+    return {**_db(_work), **connector_counts(user_id)}
 
 
 def files_of(client, user_id):
@@ -632,7 +636,7 @@ class TestSignUpAgain:
 # --------------------------------------------------------------------------
 # The tables populate() fills for a user. A new table with a foreign key to
 # users.id has to be filled here and emptied by account_deletion.
-POPULATED = {'api_keys', 'email_tokens', 'billing_subscriptions'}
+POPULATED = {'api_keys', 'email_tokens', 'billing_subscriptions', 'oauth_grants'}
 
 
 def _user_linked_tables():
@@ -646,6 +650,29 @@ def _user_linked_tables():
                 if fk['referred_table'] == 'users' and fk['referred_columns'] == ['id']:
                     linked.setdefault(table, []).extend(fk['constrained_columns'])
         return linked
+    return _db(_walk)
+
+
+def _dangling():
+    """``{(table, column): n}`` for every foreign key whose value names no
+    row in its parent table. SQLite here does not enforce foreign keys, so
+    this is what catches a child row (a token of a deleted grant) left
+    behind, as Postgres would refuse it."""
+    def _walk():
+        inspector = inspect(db.engine)
+        found = {}
+        for table in inspector.get_table_names():
+            for fk in inspector.get_foreign_keys(table):
+                for column, parent_column in zip(fk['constrained_columns'],
+                                                 fk['referred_columns']):
+                    parent = fk['referred_table']
+                    n = db.session.execute(text(
+                        f'SELECT COUNT(*) FROM "{table}" WHERE "{column}" IS NOT NULL '
+                        f'AND "{column}" NOT IN (SELECT "{parent_column}" FROM "{parent}")'
+                    )).scalar()
+                    if n:
+                        found[(table, column)] = n
+        return found
     return _db(_walk)
 
 
@@ -672,7 +699,77 @@ def test_schema_walk_guard(billing_on, fake_polar, victim, outbox):
 
     left = {table: _rows_for(table, columns, victim.id) for table, columns in linked.items()}
     assert set(left.values()) == {0}, left
+    # Nor any row below them: a grant's codes and tokens went with it.
+    assert _dangling() == {}
     assert counts(victim.id)['usage'] == 0   # usage names the user by subject, not a key
+
+
+def test_the_guard_sees_tokens_left_behind_by_a_deleted_grant(client, victim):
+    ids = connect_app(victim.id, 'a')
+    assert _dangling() == {}
+    _db(lambda: (db.session.execute(text('DELETE FROM oauth_grants WHERE id = :g'),
+                                    {'g': ids['grant']}), db.session.commit()))
+    assert _dangling() == {('oauth_codes', 'grant_id'): 2, ('oauth_tokens', 'grant_id'): 2}
+
+
+# --------------------------------------------------------------------------
+# The connector's rows: in the one transaction, before the users row
+# --------------------------------------------------------------------------
+def test_connector_rows_go_in_order_inside_the_transaction(billing_on, fake_polar, victim,
+                                                           outbox):
+    populate(billing_on, victim, 'a', subscription_status='active')
+    steps = []
+
+    def record(conn, cursor, statement, *args):
+        word = statement.lstrip().split()[0].upper()
+        if word in ('DELETE', 'UPDATE') and 'billing_webhook' not in statement:
+            table = re.search(r'(?:FROM|UPDATE)\s+"?(\w+)', statement).group(1)
+            steps.append(f'{word} {table}')
+
+    def on_commit(_session):
+        steps.append('commit')
+
+    engine = _db(lambda: db.engine)
+    event.listen(engine, 'before_cursor_execute', record)
+    event.listen(db.session, 'after_commit', on_commit)
+    try:
+        _delete(billing_on)
+    finally:
+        event.remove(engine, 'before_cursor_execute', record)
+        event.remove(db.session, 'after_commit', on_commit)
+    start = steps.index('DELETE api_keys')
+    assert steps[start:start + 10] == [
+        'DELETE api_keys', 'DELETE email_tokens', 'DELETE usage',
+        'DELETE oauth_tokens', 'DELETE oauth_codes', 'DELETE oauth_grants',
+        'UPDATE oauth_clients', 'DELETE billing_subscriptions', 'DELETE users', 'commit']
+    assert set(counts(victim.id).values()) == {0}
+
+
+def test_a_failure_after_the_connector_rows_rolls_them_back(billing_on, fake_polar, victim,
+                                                            outbox, monkeypatch):
+    populate(billing_on, victim, 'a', subscription_status='active')
+    before = counts(victim.id)
+    assert before['oauth_tokens'] == 2
+    real = account_deletion.remove_user_connector_data
+
+    def then_fail(user, counts_=None):
+        real(user, counts_)
+        raise OperationalError('DELETE', {}, Exception('database is gone'))
+
+    monkeypatch.setattr(account_deletion, 'remove_user_connector_data', then_fail)
+    assert _delete(billing_on).headers['Location'] == '/account'
+    assert counts(victim.id) == before
+    assert 'account was not deleted' in _flashes(billing_on)[0]
+
+
+def test_connector_files_without_an_after_commit_step_refuse_the_deletion(
+        client, victim, outbox, monkeypatch):
+    # The connector keeps no files yet. Should it return any, the deletion
+    # refuses rather than commit with nothing to remove them afterwards.
+    monkeypatch.setattr(account_deletion, 'remove_user_connector_data',
+                        lambda user, counts_=None: ['files/x'])
+    _delete(client)
+    assert counts(victim.id)['users'] == 1
 
 
 # --------------------------------------------------------------------------
