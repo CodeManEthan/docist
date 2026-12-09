@@ -36,12 +36,10 @@ def free_port():
         return sock.getsockname()[1]
 
 
-@pytest.fixture(scope='session')
-def docist(tmp_path_factory):
-    """``{'url': ..., 'keys': {'good', 'limited', 'revoked'}}`` for a live server."""
-    work = tmp_path_factory.mktemp('docist-server')
+def _run_docist(work, extra_env, port=None):
+    """Start the app in a child process; yields ``(url, keys)``."""
     keys_path = work / 'keys.json'
-    port = free_port()
+    port = port or free_port()
     env = dict(os.environ)
     env.update({
         'DATABASE_URL': f"sqlite:///{work / 'docist.db'}",
@@ -51,6 +49,7 @@ def docist(tmp_path_factory):
         'DOCIST_MAX_UPLOAD_MB': str(SERVER_UPLOAD_MB),
         'DOCIST_API_ANONYMOUS': '0',
     })
+    env.update(extra_env)
     env.pop('FLASK_DEBUG', None)
     log = open(work / 'server.log', 'wb')
     proc = subprocess.Popen(
@@ -73,7 +72,7 @@ def docist(tmp_path_factory):
                 raise RuntimeError('Docist did not start:\n'
                                    + (work / 'server.log').read_text(errors='replace'))
             time.sleep(0.2)
-        yield {'url': url, 'keys': json.loads(keys_path.read_text())}
+        yield url, json.loads(keys_path.read_text())
     finally:
         proc.terminate()
         try:
@@ -81,6 +80,42 @@ def docist(tmp_path_factory):
         except subprocess.TimeoutExpired:
             proc.kill()
         log.close()
+
+
+@pytest.fixture(scope='session')
+def docist(tmp_path_factory):
+    """``{'url': ..., 'keys': {'good', 'limited', 'revoked'}}`` for a live server."""
+    work = tmp_path_factory.mktemp('docist-server')
+    for url, keys in _run_docist(work, {}):
+        yield {'url': url, 'keys': keys}
+
+
+@pytest.fixture(scope='session')
+def docist_remote(tmp_path_factory):
+    """A live server with the remote MCP endpoint on, behind a reverse proxy.
+
+    ``{'public': <the proxy's URL, which is DOCIST_BASE_URL>, 'internal': <the
+    app's own URL>, 'password': ..., 'emails': {...}}``. The public URL uses
+    ``localhost`` and the app listens on ``127.0.0.1``, and the proxy claims
+    https, so a URL built from the request would not match.
+    """
+    import proxy
+
+    work = tmp_path_factory.mktemp('docist-remote')
+    proxy_port = free_port()
+    public = f'http://localhost:{proxy_port}'
+    env = {'DOCIST_MCP_REMOTE': '1', 'DOCIST_BASE_URL': public,
+           'DOCIST_TRUSTED_PROXIES': '1', 'DOCIST_MAX_UPLOAD_MB': '10'}
+    app_port = free_port()
+    server = proxy.start('127.0.0.1', app_port, proxy_port)
+    try:
+        for url, _keys in _run_docist(work, env, port=app_port):
+            yield {'public': public, 'internal': url,
+                   'password': 'correct horse battery staple',
+                   'emails': {name: f'{name}@example.test'
+                              for name in ('good', 'limited', 'revoked')}}
+    finally:
+        server.shutdown()
 
 
 @pytest.fixture
