@@ -17,7 +17,9 @@ read from the running app's config, so they follow the env vars below.
 | API key hash, prefix, label, dates | database, `api_keys` table | active keys: until the operator deletes the row; revoked keys: `DOCIST_DATA_RETENTION_DAYS` after revoking (default 90) | `DOCIST_DATA_RETENTION_DAYS` (revoked keys only) |
 | Email verify / reset token hashes | database, `email_tokens` table | usable 48 h / 1 h; deleted `DOCIST_DATA_RETENTION_DAYS` after use or expiry (default 90) | lifetimes fixed in `models.py`; deletion by `DOCIST_DATA_RETENTION_DAYS` |
 | Subscription id, status, period end, end date, last event time | database, `billing_subscriptions` table | until the operator deletes the row | none |
-| Account id (as Polar's external customer id); what you type at checkout | Polar, the merchant of record | Polar's own retention | outside Docist |
+| Handled webhook ids and event types (no personal data) | database, `billing_webhook_events` table | until the operator deletes the row | none |
+| Polar subscription ids still to be revoked, with retry counts (no user id, no email) | database, `billing_pending_revokes` table | until Polar confirms the revoke, then deleted | none |
+| Account id (as Polar's external customer id) and email address; what you type at checkout | Polar, the merchant of record | Polar's own retention | outside Docist |
 | Daily usage counts per hashed IP or per user | database, `usage` table | `DOCIST_DATA_RETENTION_DAYS` after the day (default 90) | `DOCIST_DATA_RETENTION_DAYS` |
 | Raw client IPs and emails in throttles | worker memory | at least the throttle window; until restart at worst | `DOCIST_RATE_WINDOW` (POST limiter only) |
 | Uploaded files | per-request temp directory | until the request ends | none |
@@ -241,13 +243,27 @@ that period's end, when it ends or ended, and the time of the newest event
 applied. It holds no card details, address or email. No env var controls how
 long a row is kept; it stays until the operator deletes it.
 
-**What Polar receives from Docist.** Checkout and the customer portal send
-Polar the account's id as the external customer id, and nothing else about
-the user (`utils/billing.py`, `create_checkout_url` and `create_portal_url`).
-No email is sent: the email, name, card and billing address a subscriber
-types at checkout go to Polar directly and never pass through Docist. Polar,
-as merchant of record, keeps its customer, order and payment records under
-its own retention.
+**Handled webhooks.** `billing_webhook_events` (`models.py`,
+`ProcessedWebhook`): the `webhook-id` of each Polar event handled, its event
+type and when it arrived, so a redelivery is not applied twice. No user id,
+email or other personal data. Kept until the operator deletes the rows.
+
+**Pending revokes.** `billing_pending_revokes` (`models.py`,
+`BillingPendingRevoke`): the Polar subscription id of a subscription still
+charging after its account is gone, whose revoke at Polar failed, with the
+retry count, the last failure's kind (an exception class name) and times. No
+user id, email or other personal data. The hourly retry
+(`utils/billing.py`, `retry_pending_revokes`) deletes the row once Polar
+confirms the revoke.
+
+**What Polar receives from Docist.** Checkout gets or creates the account's
+Polar customer, sending the account's id as the external customer id and the
+account's email address (`utils/billing.py`, `_account_customer_id`); the
+checkout and the customer portal then name that customer (`create_checkout_url`,
+`create_portal_url`). The name, card and billing address a subscriber types
+at checkout go to Polar directly and never pass through Docist. Polar, as
+merchant of record, keeps its customer, order and payment records under its
+own retention.
 
 ## Email sends
 
@@ -267,8 +283,12 @@ single-use token (`routes/auth.py:181-216`).
   (`utils/mailer.py:36`, `111-135`). Resend then holds the address and the
   message under its own retention.
 
+Every email ends with one footer line saying how to stop all email from
+Docist (delete the account) and the contact address (`utils/mailer.py`,
+`footer`).
+
 **Also logged.** A failed send logs the recipient address
-(`utils/mailer.py:164`).
+(`utils/mailer.py`, `send`).
 
 **How long.** Outside Docist: the log host's retention for `console`, the
 mail server's or Resend's for the others.
@@ -299,4 +319,4 @@ served from `static/fonts/` (`templates/_head.html` preloads one,
 other host when a page loads; `tests/backend/test_no_third_party_requests.py`
 checks every page. The only outbound calls the server
 makes with personal data are the email send above and, with billing on, the
-account id sent to Polar (Billing, above).
+account id and email address sent to Polar (Billing, above).

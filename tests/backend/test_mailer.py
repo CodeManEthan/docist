@@ -8,7 +8,7 @@ import app as flask_app_module
 from utils import mailer
 
 _ENV = (
-    "DOCIST_EMAIL_BACKEND", "DOCIST_BASE_URL", "DOCIST_EMAIL_FROM",
+    "DOCIST_EMAIL_BACKEND", "DOCIST_BASE_URL", "DOCIST_EMAIL_FROM", "DOCIST_CONTACT_EMAIL",
     "DOCIST_SMTP_HOST", "DOCIST_SMTP_PORT", "DOCIST_SMTP_USER",
     "DOCIST_SMTP_PASSWORD", "DOCIST_SMTP_TLS", "DOCIST_RESEND_API_KEY",
 )
@@ -157,7 +157,8 @@ class TestResend:
         assert captured["headers"]["user-agent"] == "docist-mailer/1.0"
         assert captured["body"] == {
             "from": "Docist <no-reply@localhost>", "to": ["a@x.io"],
-            "subject": "Subj", "text": "Body",
+            "subject": "Subj",
+            "text": "Body\n\n--\nTo stop all email from Docist, delete your Docist account.\n",
         }
         assert captured["timeout"] == 10
 
@@ -204,3 +205,43 @@ class TestRefusalsAndFailures:
         clean_env.setenv("DOCIST_EMAIL_BACKEND", "pigeon")
         assert mailer.get_sender() is None
         assert mailer.send("a@x.io", "S", "B") is False
+
+
+class TestFooter:
+    """Every email ends with how to stop all email from Docist and where to
+    write."""
+
+    def test_every_send_carries_the_footer(self, caplog):
+        with caplog.at_level(logging.WARNING, logger="utils.mailer"):
+            assert mailer.send("a@x.io", "Hello", "the link: http://x/verify/abc\n")
+        assert "the link: http://x/verify/abc\n\n--\nTo stop all email from Docist, " \
+               "delete your Docist account." in caplog.text
+
+    def test_names_the_contact_address_from_the_app(self):
+        app = flask_app_module.app
+        saved = app.config.get("CONTACT_EMAIL")
+        app.config["CONTACT_EMAIL"] = "support@docist.example"
+        try:
+            with app.app_context():
+                assert mailer.footer() == (
+                    "--\nTo stop all email from Docist, delete your Docist account. "
+                    "Questions: support@docist.example\n")
+        finally:
+            app.config["CONTACT_EMAIL"] = saved
+
+    def test_without_an_app_context_reads_the_same_setting(self, clean_env):
+        clean_env.setenv("DOCIST_CONTACT_EMAIL", " support@docist.example ")
+        assert mailer.footer().endswith("Questions: support@docist.example\n")
+
+    def test_no_contact_line_when_unset(self):
+        assert "Questions" not in mailer.footer()
+
+    def test_smtp_body_carries_it(self, clean_env, fake_smtp):
+        clean_env.setenv("DOCIST_EMAIL_BACKEND", "smtp")
+        clean_env.setenv("DOCIST_BASE_URL", "https://docist.example")
+        clean_env.setenv("DOCIST_SMTP_HOST", "smtp.example")
+        clean_env.setenv("DOCIST_CONTACT_EMAIL", "support@docist.example")
+        assert mailer.send("a@x.io", "Subj", "Body text") is True
+        (msg,) = fake_smtp.instances[0].sent
+        assert msg.get_content().rstrip().endswith(
+            "delete your Docist account. Questions: support@docist.example")

@@ -17,128 +17,10 @@ import app as flask_app_module
 from models import BillingSubscription, User, db
 from utils import billing
 
-PRODUCT = 'prod-monthly-0001'
-SECRET = 'polar_whs_test_secret'
-ORIGIN = 'https://docist.example'
-CHECKOUT_URL = 'https://sandbox.polar.sh/checkout/abc'
-PORTAL_URL = 'https://sandbox.polar.sh/portal/xyz'
-SETTINGS = ('POLAR_SERVER', 'POLAR_ACCESS_TOKEN', 'POLAR_PRODUCT_ID',
-            'POLAR_WEBHOOK_SECRET', 'PRICE_MONTHLY')
-ENV_NAMES = ('DOCIST_POLAR_SERVER', 'DOCIST_POLAR_ACCESS_TOKEN', 'DOCIST_POLAR_PRODUCT_ID',
-             'DOCIST_POLAR_WEBHOOK_SECRET', 'DOCIST_PRICE_MONTHLY')
-
-
-def _db(fn):
-    with flask_app_module.app.app_context():
-        return fn()
-
-
-def _user(user_id):
-    return _db(lambda: db.session.get(User, user_id))
-
-
-def _add_row(user_id, **fields):
-    def _add():
-        db.session.add(BillingSubscription(user_id=user_id, **fields))
-        db.session.commit()
-    _db(_add)
-
-
-class AlreadyCanceled(Exception):
-    """Stands in for the SDK's AlreadyCanceledSubscription (403)."""
-
-
-class NotFound(Exception):
-    """Stands in for the SDK's ResourceNotFound (404)."""
-
-
-class Locked(Exception):
-    """Stands in for the SDK's SubscriptionLocked (409)."""
-
-
-class FakePolar:
-    """Stands in for the SDK client; records every call. ``fail`` is an
-    exception (or exception class) every call raises."""
-
-    def __init__(self, fail=None):
-        self.calls = []
-        self.fail = fail
-        self.checkouts = types.SimpleNamespace(create=self._checkout)
-        self.customer_sessions = types.SimpleNamespace(create=self._session)
-        self.subscriptions = types.SimpleNamespace(revoke=self._revoke)
-        self.customers = types.SimpleNamespace(delete_external=self._delete_customer)
-
-    def __call__(self):
-        return self
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def _record(self, name, *args, **kwargs):
-        if self.fail is not None:
-            raise self.fail
-        self.calls.append((name, args, kwargs))
-
-    def _checkout(self, **kwargs):
-        self._record('checkout', **kwargs)
-        return types.SimpleNamespace(url=CHECKOUT_URL)
-
-    def _session(self, **kwargs):
-        self._record('session', **kwargs)
-        return types.SimpleNamespace(customer_portal_url=PORTAL_URL)
-
-    def _revoke(self, subscription_id):
-        self._record('revoke', subscription_id)
-        return types.SimpleNamespace(id=subscription_id, status='canceled')
-
-    def _delete_customer(self, external_id, anonymize=False):
-        self._record('delete_customer', external_id, anonymize=anonymize)
-
-
-def _configure(**overrides):
-    values = dict(POLAR_SERVER='sandbox', POLAR_ACCESS_TOKEN='polar_oat_test',
-                  POLAR_PRODUCT_ID=PRODUCT, POLAR_WEBHOOK_SECRET=SECRET,
-                  PRICE_MONTHLY='$4')
-    values.update(overrides)
-    flask_app_module.app.config.update(values)
-
-
-@pytest.fixture
-def billing_on(client, monkeypatch):
-    app = flask_app_module.app
-    saved = {key: app.config.get(key) for key in SETTINGS}
-    monkeypatch.setenv('DOCIST_BASE_URL', ORIGIN)
-    _configure()
-    try:
-        yield client
-    finally:
-        app.config.update(saved)
-
-
-@pytest.fixture
-def billing_off(client, monkeypatch):
-    """Every billing setting unset, as on a fresh deploy."""
-    app = flask_app_module.app
-    saved = {key: app.config.get(key) for key in SETTINGS}
-    monkeypatch.delenv('DOCIST_BASE_URL', raising=False)
-    app.config.update(POLAR_SERVER='sandbox', POLAR_ACCESS_TOKEN='', POLAR_PRODUCT_ID='',
-                      POLAR_WEBHOOK_SECRET='', PRICE_MONTHLY='$4')
-    try:
-        yield client
-    finally:
-        app.config.update(saved)
-
-
-@pytest.fixture
-def fake_polar(monkeypatch):
-    fake = FakePolar()
-    monkeypatch.setattr(billing, 'polar_client', fake)
-    monkeypatch.setattr(billing, 'sdk_errors', lambda: types.SimpleNamespace(
-        AlreadyCanceledSubscription=AlreadyCanceled, ResourceNotFound=NotFound))
-    return fake
+from billing_helpers import (  # noqa: F401 (fixtures)
+    CHECKOUT_URL, ENV_NAMES, ORIGIN, PORTAL_URL, PRODUCT, SETTINGS, AlreadyCanceled,
+    FakePolar, Invalid, Locked, NotFound, _add_row, _configure, _db, _user, billing_off,
+    billing_on, fake_polar)
 
 
 # --------------------------------------------------------------------------
@@ -272,8 +154,10 @@ class TestRealClient:
         assert names.AlreadyCanceledSubscription.__name__ == 'AlreadyCanceledSubscription'
         assert names.ResourceNotFound.__name__ == 'ResourceNotFound'
         polar = sdk.Polar('t', environment='sandbox')
+        assert names.HTTPValidationError.__name__ == 'HTTPValidationError'
         for service, method in (('checkouts', 'create'), ('customer_sessions', 'create'),
-                                ('subscriptions', 'revoke'), ('customers', 'delete_external')):
+                                ('subscriptions', 'revoke'), ('customers', 'delete_external'),
+                                ('customers', 'get_external'), ('customers', 'create')):
             assert callable(getattr(getattr(polar, service), method)), (service, method)
 
     @pytest.fixture
@@ -341,6 +225,26 @@ class TestRealClient:
         assert request.method == 'DELETE'
         assert request.url.path == '/v1/customers/external/42'
         assert request.url.host == 'sandbox-api.polar.sh'
+
+    def test_customer_lookup_and_create_through_the_real_sdk(self, billing_on, offline):
+        from polar.v2026_10 import errors
+        user = types.SimpleNamespace(id=42, email='payer@x.io')
+        offline.answers.extend([
+            (404, self._error('ResourceNotFound')),
+            (422, {'detail': [{'loc': ['body', 'email'], 'msg': 'taken',
+                               'type': 'value_error'}]}),
+            (404, self._error('ResourceNotFound')),
+        ])
+        with flask_app_module.app.app_context():
+            with billing.polar_client() as polar:
+                with pytest.raises(errors.ResourceNotFound):
+                    billing._account_customer_id(polar, user)
+        lookup, create, again = offline.seen
+        assert (lookup.method, lookup.url.path) == ('GET', '/v1/customers/external/42')
+        assert (create.method, create.url.path) == ('POST', '/v1/customers/')
+        import json as _json
+        assert _json.loads(create.content) == {'email': 'payer@x.io', 'external_id': '42'}
+        assert (again.method, again.url.path) == ('GET', '/v1/customers/external/42')
 
     def test_no_client_while_billing_is_off(self, billing_off):
         with flask_app_module.app.app_context():
@@ -467,19 +371,63 @@ class TestPricingOn:
 # Checkout
 # --------------------------------------------------------------------------
 class TestCheckout:
-    def test_creates_a_checkout_by_user_id_and_redirects(self, billing_on, fake_polar,
+    def test_creates_the_customer_then_a_checkout_for_it(self, billing_on, fake_polar,
                                                          make_user, login):
-        user = make_user()
+        user = make_user(email='payer@x.io')
         login(billing_on, user)
         response = billing_on.post('/billing/checkout')
         assert response.status_code == 303
         assert response.headers['Location'] == CHECKOUT_URL
-        assert fake_polar.calls == [('checkout', (), {
-            'products': [PRODUCT],
-            'external_customer_id': str(user.id),
-            'success_url': f'{ORIGIN}/account?checkout_id={{CHECKOUT_ID}}',
-        })]
+        assert fake_polar.calls == [
+            ('get_customer', (str(user.id),), {}),
+            ('create_customer', (), {'email': 'payer@x.io', 'external_id': str(user.id)}),
+            ('checkout', (), {
+                'products': [PRODUCT],
+                'customer_id': f'cus_{user.id}',
+                'success_url': f'{ORIGIN}/account?checkout_id={{CHECKOUT_ID}}',
+            }),
+        ]
         assert _user(user.id).plan == 'free'   # only a webhook changes it
+
+    def test_an_existing_customer_is_reused(self, billing_on, fake_polar, make_user, login):
+        user = make_user()
+        fake_polar.known[str(user.id)] = 'cus_existing'
+        login(billing_on, user)
+        assert billing_on.post('/billing/checkout').status_code == 303
+        assert fake_polar.names() == ['get_customer', 'checkout']
+        assert fake_polar.calls[-1][2]['customer_id'] == 'cus_existing'
+
+    def test_a_create_that_raced_another_finds_its_customer(self, billing_on, fake_polar,
+                                                            make_user, login, monkeypatch):
+        user = make_user()
+        real_create = fake_polar.customers.create
+
+        def raced(**kwargs):
+            real_create(**kwargs)      # the other request's create landed first
+            raise Invalid('external id already in use')
+        monkeypatch.setattr(fake_polar.customers, 'create', raced)
+        login(billing_on, user)
+        assert billing_on.post('/billing/checkout').status_code == 303
+        assert fake_polar.names() == ['get_customer', 'create_customer', 'get_customer',
+                                      'checkout']
+        assert fake_polar.calls[-1][2]['customer_id'] == f'cus_{user.id}'
+
+    def test_a_refused_create_makes_no_checkout(self, billing_on, fake_polar, make_user,
+                                                login):
+        # Another Polar customer already has this email: Polar refuses the
+        # create, and no customer carries this account's id.
+        fake_polar.script['create_customer'] = [Invalid('email in use')]
+        login(billing_on, make_user())
+        response = billing_on.post('/billing/checkout', follow_redirects=True)
+        assert 'Billing isn&#39;t available right now' in response.get_data(as_text=True)
+        assert 'checkout' not in fake_polar.names()
+
+    def test_a_failed_lookup_makes_no_checkout(self, billing_on, fake_polar, make_user, login):
+        fake_polar.script['get_customer'] = [RuntimeError('timeout')]
+        login(billing_on, make_user())
+        response = billing_on.post('/billing/checkout')
+        assert response.headers['Location'] == '/pricing'
+        assert fake_polar.names() == ['get_customer']
 
     def test_return_link_never_comes_from_the_request_host(self, billing_on, fake_polar,
                                                            make_user, login, monkeypatch):
@@ -490,14 +438,19 @@ class TestCheckout:
             sess['epoch'] = user.session_epoch
         response = billing_on.post('/billing/checkout', base_url='http://evil.example')
         assert response.status_code == 303
-        assert fake_polar.calls[0][2]['success_url'] == \
+        assert fake_polar.calls[-1][2]['success_url'] == \
             'https://docist.example/account?checkout_id={CHECKOUT_ID}'
 
-    def test_sends_no_email(self, billing_on, fake_polar, make_user, login):
+    def test_the_checkout_names_only_the_customer(self, billing_on, fake_polar, make_user,
+                                                  login):
+        # No email and no external id on the checkout itself: Polar matches a
+        # checkout's typed email to a customer before its external id, so the
+        # checkout is tied to the account's own customer by that customer's id.
         login(billing_on, make_user())
         billing_on.post('/billing/checkout')
-        kwargs = fake_polar.calls[0][2]
-        assert not any('email' in key for key in kwargs)
+        name, _args, kwargs = fake_polar.calls[-1]
+        assert name == 'checkout'
+        assert set(kwargs) == {'products', 'customer_id', 'success_url'}
 
     def test_guest_is_sent_to_sign_in(self, billing_on, fake_polar):
         response = billing_on.post('/billing/checkout')
@@ -627,6 +580,22 @@ class TestAccountLine:
                              ends_at=datetime(2026, 11, 2))
         assert 'ended on <strong>2026-11-02</strong>' in page
 
+    @pytest.mark.parametrize('status', ['past_due', 'unpaid'])
+    def test_payment_failed_says_update_your_card(self, billing_on, make_user, login,
+                                                  status):
+        page = self._account(billing_on, make_user, login, status=status,
+                             current_period_end=datetime(2027, 1, 1))
+        assert 'Payment failed: update your card.' in page
+        assert 'Your paid plan stays on while Polar retries the card' in page
+        assert 'Manage billing' in page
+        assert 'renews on' not in page
+
+    def test_payment_failed_without_billing_on_has_no_button(self, billing_off, make_user,
+                                                            login):
+        page = self._account(billing_off, make_user, login, status='past_due')
+        assert 'Payment failed: update your card.' in page
+        assert 'Manage billing' not in page
+
     def test_nothing_without_a_row(self, billing_on, make_user, login):
         page = self._account(billing_on, make_user, login)
         assert 'Subscription:' not in page
@@ -678,6 +647,11 @@ class TestRowReading:
                                 now=self.NOW) == ('ended', past)
         assert billing.describe(self._row(status='revoked', ends_at=past),
                                 now=self.NOW) == ('ended', past)
+
+    @pytest.mark.parametrize('status', ['past_due', 'unpaid'])
+    def test_describe_a_failed_payment(self, status):
+        row = self._row(status=status, current_period_end=datetime(2027, 1, 1))
+        assert billing.describe(row, now=self.NOW) == ('payment_failed', None)
 
 
 # --------------------------------------------------------------------------

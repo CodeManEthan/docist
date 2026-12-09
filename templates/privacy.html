@@ -56,6 +56,13 @@
             <p>Everything else in your account is kept until the account is deleted. There is no delete button yet: email {% include "_contact.html" %} to have your account, keys and usage removed.</p>
         </section>
 
+        <section class="account-section" id="payments">
+            <h2>Payments</h2>
+            <p>The paid plan is sold by Polar (polar.sh), the merchant of record. When you start a checkout, Docist gives Polar your account number and your email address, so Polar can keep your subscription with your account. What you type at checkout, such as your card, name and billing address, goes to Polar, not to Docist. Polar keeps its own records of your orders and payments, as a seller must for tax law, under its own privacy policy.</p>
+            <p>Docist keeps your subscription's Polar id, its status and its renewal or end date, to show them on your account page and to set your plan. It also keeps the ids of the payment notices Polar has sent, so none is handled twice; they say nothing about you.</p>
+            <p>If a subscription is still charging after its account is gone, Docist cancels it at Polar, and while Polar has not yet confirmed that, keeps only the subscription's Polar id, nothing about you, to try again every hour.</p>
+        </section>
+
         <section class="account-section" id="email">
             <h2>Email</h2>
             {% if email_backend == 'resend' %}
@@ -65,7 +72,7 @@
             {% else %}
             <p>This server doesn't send email yet. Verification and password-reset messages, including your address and the link, are written to the server's log instead.</p>
             {% endif %}
-            <p>Docist sends no newsletters or marketing email.</p>
+            <p>Docist sends no newsletters or marketing email, only email about your account, and every email it sends ends by saying how to stop all of it: delete your account. Payment receipts come from Polar.</p>
         </section>
 
         <section class="account-section" id="browser">

@@ -58,6 +58,8 @@
             <p>Subscription: renews on <strong>{{ billing_date.strftime('%Y-%m-%d') if billing_date else 'the next billing date' }}</strong>.</p>
             {% elif billing_kind == 'ends' %}
             <p>Subscription: ends on <strong>{{ billing_date.strftime('%Y-%m-%d') if billing_date else 'the end of the period' }}</strong>. It won't renew.</p>
+            {% elif billing_kind == 'payment_failed' %}
+            <p class="login-error"><strong>Payment failed: update your card.</strong> Your paid plan stays on while Polar retries the card. If every retry fails, the account goes back to the free plan.{% if billing_enabled %} Update the card with Manage billing below.{% endif %}</p>
             {% elif billing_kind == 'ended' %}
             <p>Subscription: ended{% if billing_date %} on <strong>{{ billing_date.strftime('%Y-%m-%d') }}</strong>{% endif %}.</p>
             {% endif %}

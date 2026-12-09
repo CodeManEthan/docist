@@ -10,7 +10,9 @@ The backend comes from ``DOCIST_EMAIL_BACKEND``:
     resend   one HTTPS POST to the Resend API, no SDK
 
 ``send()`` never raises: every failure is logged and returns False, so a
-broken sender can never fail a signup or a reset request.
+broken sender can never fail a signup or a reset request. It ends every email
+with one footer line: how to stop all email from Docist (delete the account)
+and the contact address.
 
 Links in emails are built from ``DOCIST_BASE_URL``, read through
 ``utils.public_url.base_url()``, and never from the request Host header, since
@@ -27,7 +29,7 @@ import smtplib
 import urllib.request
 from email.message import EmailMessage
 
-from flask import has_request_context, request
+from flask import current_app, has_app_context, has_request_context, request
 
 from utils import public_url
 
@@ -147,8 +149,38 @@ def get_sender():
     return _BACKENDS.get(backend())
 
 
+def contact_address():
+    """The contact address (``DOCIST_CONTACT_EMAIL``), or '' when unset.
+
+    Read from the app config like every page that names it; ``send`` can run
+    on a thread with no app context, and then reads the same setting from
+    the environment.
+    """
+    if has_app_context():
+        return (current_app.config.get('CONTACT_EMAIL') or '').strip()
+    return (os.environ.get('DOCIST_CONTACT_EMAIL') or '').strip()
+
+
+def footer():
+    """The line at the end of every Docist email: how to stop all of them,
+    and where to write. Docist sends only account email, so stopping it all
+    means deleting the account."""
+    contact = contact_address()
+    line = 'To stop all email from Docist, delete your Docist account.'
+    if contact:
+        line += f' Questions: {contact}'
+    return f'--\n{line}\n'
+
+
+def with_footer(text):
+    """``text`` with :func:`footer` after it, separated by a blank line."""
+    return f'{text.rstrip()}\n\n{footer()}'
+
+
 def send(to, subject, text):
-    """Send one plain-text email. Never raises; returns True on success."""
+    """Send one plain-text email, with the footer every Docist email carries.
+    Never raises; returns True on success."""
+    text = with_footer(text)
     name = backend()
     sender = get_sender()
     if sender is None:

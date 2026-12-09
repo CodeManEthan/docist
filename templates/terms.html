@@ -19,7 +19,18 @@
 
         <section class="account-section" id="what">
             <h2>What Docist is</h2>
-            <p>Docist is a document toolkit: it merges, converts, splits, stamps, protects and OCRs files in your browser or through its API. Docist has no billing: it does not take payments, and plans other than free are set by the operator.</p>
+            <p>Docist is a document toolkit: it merges, converts, splits, stamps, protects and OCRs files in your browser or through its API.</p>
+        </section>
+
+        <section class="account-section" id="plans">
+            <h2>Plans and payment</h2>
+            <p>Docist has a free plan and one paid plan, billed monthly. Payments go through Polar (polar.sh), the merchant of record: Polar sells you the subscription, takes the payment, handles sales tax and sends the receipts. Docist never sees your card.</p>
+            <ul>
+                <li>The paid plan gives {% if limit_paid %}{{ limit_paid }} operations a day{% else %}no daily limit{% endif %}, uploads up to {{ max_upload_mb_paid }} MB in Merge, Convert and the Packet Builder, and the full Word engine, which keeps a document's layout.</li>
+                <li>It renews every month until you cancel. You cancel from your account page (Manage billing), and the paid plan lasts to the end of the month you have paid for.</li>
+                <li>If a payment fails, your paid plan stays on while Polar retries the card, and your account page tells you to update it. If every retry fails, the subscription ends and the account goes back to the free plan. Your account, files and API keys stay.</li>
+                <li>Your Docist account is tied to your subscription by its account number, never by email address.</li>
+            </ul>
         </section>
 
         <section class="account-section" id="limits">
