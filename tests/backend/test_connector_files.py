@@ -648,12 +648,14 @@ def test_a_listing_that_fails_deletes_nothing_and_is_logged(client, make_user, m
         assert FilesJanitor(interval=300).maybe_sweep(app.config, app.logger) is None
     assert 'connector file cleanup failed' in caplog.text
     assert 'cannot list' in caplog.text
+    # Put the real listdir back before reading the folder here: before Python 3.13,
+    # Path.iterdir calls os.listdir, so _on_disk would hit the injected failure.
+    monkeypatch.setattr(files.os, 'listdir', real)
     # Nothing went: not the settled row, not the expired one, not the orphan.
     assert sorted(row[0] for row in _rows()) == sorted([settled, expired])
     assert _on_disk(client) == sorted([settled, expired, orphan.name])
 
     # The next run that can read the folder finds every file still there.
-    monkeypatch.setattr(files.os, 'listdir', real)
     counts = _db(lambda: files.sweep(app.config))
     assert counts == {'expired': 1, 'lost': 0, 'orphans': 1}
     assert [row[0] for row in _rows()] == [settled]
