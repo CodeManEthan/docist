@@ -358,7 +358,9 @@ def test_privacy_says_the_deletion_is_logged_by_number(client, monkeypatch, back
 
 def test_privacy_says_what_the_browser_keeps_and_for_how_long(client):
     text = _text(_body(client, "/privacy"))
-    assert "your paper size, whether you turned the walkthrough off, and Packet Builder drafts" in text
+    assert ("your paper size, whether you turned the walkthrough off, whether the Packet Builder "
+            "shows a list or a grid and its tile size, and Packet Builder drafts") in text
+    assert "What your browser stores (Packet Builder drafts and view, paper size, walkthrough)." in text
     assert ("While the walkthrough runs, its place is kept in the tab's session storage, "
             "which goes when you close the tab.") in text
     assert "walkthrough progress" not in text

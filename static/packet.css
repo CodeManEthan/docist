@@ -599,7 +599,7 @@
 
     .pk-gcell .pk-gpill,
     .pk-gtile .pk-ggrip,
-    .pk-gplus {
+    .pk-gtile .pk-gplus {
         opacity: 1;
     }
 }
@@ -1482,8 +1482,14 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     max-width: 1600px;
 }
 
-.pk-tool-grow {
-    flex: 1 1 0;
+/* The slider and the switch stay together at the toolbar's right end,
+   and wrap as one when the toolbar runs out of room. */
+.pk-viewtools {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-left: auto;
 }
 
 .pk-viewsw {
@@ -1651,8 +1657,10 @@ button.pk-gc-row:focus-visible .pk-gc-t {
 }
 
 .pk-gsub b {
+    overflow: hidden;
     color: var(--ink-soft);
     font-weight: 600;
+    text-overflow: ellipsis;
 }
 
 .pk-gsmall .pk-gtype,
@@ -1774,6 +1782,16 @@ button.pk-gc-row:focus-visible .pk-gc-t {
 
 .pk-gfirst .pk-ggrip {
     right: calc(var(--pn) * 28px + 20px);
+}
+
+/* A small tile has no room to inset the pill: it keeps to the right edge,
+   clear of the checkbox, as on every other tile. */
+.pk-gsmall .pk-gfirst .pk-gpill {
+    right: 0;
+}
+
+.pk-gsmall .pk-gfirst .pk-ggrip {
+    right: calc(var(--pn) * 28px + 4px);
 }
 
 .pk-gfirst .pk-check {
@@ -2168,6 +2186,15 @@ button.pk-gc-row:focus-visible .pk-gc-t {
 @media (max-width: 640px) {
     .pk-grid {
         column-gap: 12px;
+    }
+
+    /* A 12 px gap can't hold the + pill: it sits inside the sheet's edge. */
+    .pk-gplus {
+        right: 14px;
+    }
+
+    .pk-gplus.pk-gplus-start {
+        left: 14px;
     }
 
     .pk-gpanel-head .pk-hint {

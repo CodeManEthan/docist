@@ -52,16 +52,17 @@
                 <button type="button" class="pk-btn pk-quiet" id="pkAddSection">Add section</button>
                 <button type="button" class="pk-btn pk-quiet" id="pkAllPages" aria-pressed="false">All pages</button>
                 <button type="button" class="pk-btn pk-quiet" id="pkClear">Clear packet</button>
-                <span class="pk-tool-grow"></span>
-                <label class="pk-zoom" id="pkZoom" title="Tile size" hidden>
-                    <span class="pk-zs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
-                    <input type="range" id="pkTile" min="110" max="340" step="10" value="180" aria-label="Tile size">
-                    <span class="pk-zl" aria-hidden="true"><i></i></span>
-                    <output class="pk-hint pk-zout" id="pkTileOut" for="pkTile"></output>
-                </label>
-                <span class="pk-viewsw" role="group" aria-label="View">
-                    <button type="button" class="pk-btn pk-quiet" id="pkViewList" aria-pressed="true">List</button>
-                    <button type="button" class="pk-btn pk-quiet" id="pkViewGrid" aria-pressed="false">Grid</button>
+                <span class="pk-viewtools">
+                    <label class="pk-zoom" id="pkZoom" title="Tile size" hidden>
+                        <span class="pk-zs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                        <input type="range" id="pkTile" min="110" max="340" step="10" value="180" aria-label="Tile size">
+                        <span class="pk-zl" aria-hidden="true"><i></i></span>
+                        <output class="pk-hint pk-zout" id="pkTileOut" for="pkTile"></output>
+                    </label>
+                    <span class="pk-viewsw" role="group" aria-label="View">
+                        <button type="button" class="pk-btn pk-quiet" id="pkViewList" aria-pressed="true">List</button>
+                        <button type="button" class="pk-btn pk-quiet" id="pkViewGrid" aria-pressed="false">Grid</button>
+                    </span>
                 </span>
             </div>
             <div class="pk-layout">

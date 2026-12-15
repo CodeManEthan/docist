@@ -1471,7 +1471,7 @@ function initPacket() {
             + '<button type="button" class="pk-gopen" data-act="open" data-fkey="' + key + ':open" title="' + escapeHtml(tip) + '" aria-label="Preview ' + escapeHtml(what) + ', '
             + (ready ? plural(n, 'page') : escapeHtml(errText || text || status)) + ', ' + position + inSec + '">'
             + '<span class="pk-paper">' + face + '</span>'
-            + '<span class="pk-gcap"><span class="pk-gdot" aria-hidden="true"></span><span class="pk-gnum">' + filePos + '</span><span class="pk-gname">' + escapeHtml(name) + '</span></span>'
+            + '<span class="pk-gcap"><span class="pk-gdot" aria-hidden="true"></span><span class="pk-gnum">' + filePos + '</span><span class="pk-gname">' + breakableName(name) + '</span></span>'
             + '<span class="pk-gsub">' + sub + '</span></button>'
             + (acts.length ? '<span class="pk-gacts">' + acts.map(a => '<button type="button" class="pk-btn pk-small" data-act="' + a + '"'
                 + (a === 'readd' ? ' aria-label="Re-add ' + escapeHtml(name) + '"' : '') + '>' + { retry: 'Retry', readd: 'Re-add', remove: 'Remove' }[a] + '</button>').join('') + '</span>' : '')
@@ -1485,6 +1485,13 @@ function initPacket() {
             + '</div>';
     }
     // Cover, contents and divider pages: generated tiles at their plan places.
+    // A one-word name that must break breaks before its extension, not
+    // mid-word; a name with spaces breaks at a space as usual.
+    function breakableName(name) {
+        const dot = name.lastIndexOf('.');
+        return dot > 0 && !/\s/.test(name) ? escapeHtml(name.slice(0, dot)) + '<wbr>' + escapeHtml(name.slice(dot)) : escapeHtml(name);
+    }
+
     function gridGenHtml(kind, section, plan, nums, ctx) {
         const key = kind === 'cover' ? 'g:cover' : kind === 'contents' ? 'g:contents' : 'g:div:' + section.id;
         const what = { cover: 'cover page', contents: 'contents page' }[kind] || 'divider page of ' + PM.sectionName(section);
@@ -1499,7 +1506,7 @@ function initPacket() {
             + '<button type="button" class="pk-gopen pk-ggen-open" data-act="open" data-fkey="' + key + ':open" aria-label="' + verb + ' ' + escapeHtml(what) + (where ? ', ' + escapeHtml(where) : '') + '">'
             + '<span class="pk-paper">' + face + '</span>'
             + '<span class="pk-gcap"><span class="pk-gdot" aria-hidden="true"></span><span class="pk-gname">' + escapeHtml(name) + '</span></span>'
-            + '<span class="pk-gsub"><span>generated</span>' + (where ? '<b>' + escapeHtml(where) + '</b>' : '') + '</span></button>'
+            + '<span class="pk-gsub"><span class="pk-gtype">generated</span>' + (where ? '<b>' + escapeHtml(where) + '</b>' : '') + '</span></button>'
             + '<span class="pk-gpill"><button type="button" class="pk-ibtn pk-remove" data-act="genremove" data-fkey="' + key + ':remove" aria-label="Remove ' + escapeHtml(what) + '" title="Remove">' + ICON.x + '</button></span>'
             + '</div>';
     }

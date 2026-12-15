@@ -216,3 +216,111 @@ pages" off: every number disappears at once. Change the position, change
 the start, and move a page by its handle: the numbers move and relabel at
 once, with no wait. Reload: the numbers come back with the draft.
 - [ ] Pass
+
+## K16 Grid view
+Add 15 PDFs and arrange them into three sections (5, 7 and 3 files), with
+a cover and a divider on the third section. Press Grid at the right end of
+the toolbar, then reload.
+**Expect:** the page opens on the list until Grid is pressed, and on the
+grid after the reload (List likewise sticks). The tiles are page sheets in
+packet order with no heading rows between sections; a file of two or more
+pages has two sheets fanned behind it. Each tile's caption has a dot in its
+section's colour, its number and its name, with a line in that colour under
+it; each section's first tile (the divider in the third) wears a folder tab
+with the section name, its file count and a … menu, and the legend over the
+grid names every section in its colour. Delete two sections: one section
+shows no tab, dot or legend, and the caption lines turn grey (Undo twice
+to bring the sections back). All pages is
+not shown in grid view and is back in the list.
+- [ ] Pass
+
+Move the Tile size slider to 110, 180 and 340 on a 1920 px window.
+**Expect:** the readout says "9 a row", "6 a row" and "3 a row"; the tiles
+resize at once, and at 340 the thumbnails are sharp. Below 160 the type and
+page count leave the sub line; below 150 Show pages moves into the tile's …
+menu. A reload keeps the size.
+- [ ] Pass
+
+From a tab's … menu choose Rename, clear the name and Save; then press Add
+section in the toolbar.
+**Expect:** the Rename section dialog saves an empty name as "Untitled
+section" (Ctrl/Cmd-Z puts the old one back in one step); Cancel and Esc
+change nothing. Add section adds a tab at the end and opens the same
+dialog with "Section 4" selected. The tab's menu also has Insert at the
+start…, which opens the + entries for the section's first place.
+- [ ] Pass
+
+Drag tiles with the mouse. Set the slider so a section boundary falls
+mid-row (120 on a 1920 px window).
+**Expect:**
+- Within a section a file goes before or after any of its files.
+- Pass over the last file of a section from its left and drop: the file
+  stays in that section, at its end, and the placeholder shows in that
+  section's colour while you hold it. Pass over the next section's first
+  file from its right and drop: the file joins that section at its start
+  (placeholder in its colour), and the announcement ends ", in <section>".
+- Dropped right after a divider, a file starts that section; dropped just
+  before it, it ends the section before.
+- Drag the last tile to the top of the grid (on a window short enough that
+  the page scrolls, it scrolls up): first place is taken by pointing over
+  the first file's tile, or left of it over the cover.
+- Drag a section's only file out: an empty tile ("No files yet…") appears
+  for its section, and dropping back onto it puts the file back with no
+  Undo step. A trailing empty section's tile is reached from either side
+  and by pointing past it. Pick a file up and put it down where it was:
+  Undo stays as it was and nothing is announced.
+- The ghost never goes before the cover or after the "Drop files here or
+  Add files" tile.
+- Tick three files and drag one: they move together in packet order. Tick
+  every file of one section and drag them: that section's empty tile
+  shows, and only that section's (a section left with a file shows none).
+- Drop a file from the desktop at the start of the grid, at a section
+  boundary, on the cover, on the end tile and past the last tile: a
+  vertical bar shows where it lands first (on the cover, before the first
+  section's first file), and the new file lands there.
+- [ ] Pass
+
+On a file of two or more pages press Show pages.
+**Expect:** a pages panel opens under the tile's row with a notch at the
+tile, and its Show pages reads Hide pages. Tick a page: the bulk bar's
+Rotate and the page's … menu leave the panel open. Move a page to another
+file with its … menu (Later, Move to position…): the panel follows the
+page to the file it lands in. Esc with pages ticked closes the panel,
+drops its pages from the selection and leaves anything else ticked
+selected; focus returns to Show pages. A click outside the panel closes it.
+- [ ] Pass
+
+In the list, collapse a section, switch to the grid, tick a file in that
+section and a page in a panel, then switch back to the list.
+**Expect:** the file in the collapsed section and the page leave the
+selection; the rest stays ticked.
+- [ ] Pass
+
+Add a corrupt PDF and a `.zip`.
+**Expect:** their tiles keep their places with the status text on a
+red-edged sheet; Retry, Re-add and Remove, whichever apply, are in the
+tile's … menu and, at 160 px and wider, on the sheet too.
+- [ ] Pass
+
+Keyboard only: Tab to a tile.
+**Expect:** its grip, checkbox, Show pages, … and ✕ show while it has
+focus. Left and Right go to the previous and next tile, Up and Down to the
+tile above or below, Home and End to the first (the cover) and last tile.
+Space on the grip picks the tile up: Left and Right step one place, and at
+a section boundary the first step only changes its section ("Moved … to
+position 5 of 15, in Supporting documents."); Up and Down move it one row,
+and at the top row it goes to the first file's place or says "… is already
+in the first row."; Space drops as one undo step, Esc puts it back.
+- [ ] Pass
+
+On a phone at 390 px (or a 390 px window).
+**Expect:** the page opens on the list; the List / Grid switch and, in the
+grid, the slider show. The grid starts at 110 with 3 a row, and each
+tile's grip, …, ✕ and + show without hover. A press on the grip then a
+drag moves the tile; a long press elsewhere starts selection mode.
+- [ ] Pass
+
+Run K1, K3 and K4 again in grid view.
+**Expect:** each passes as it does in the list, with tiles for cards and
+the pages panel for expanded pages.
+- [ ] Pass
