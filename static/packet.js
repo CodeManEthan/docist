@@ -3481,6 +3481,22 @@ function initPacket() {
             el.classList.remove('pk-msel');
         });
     }
+    // The count badge on the dragged copy. Sortable draws that copy on the
+    // first pointer move, after onStart, by cloning the item into <body>,
+    // so the count is set on the copy when it appears.
+    let badgeWatch = null;
+    function badgeTheCopy(n) {
+        if (badgeWatch) { badgeWatch.disconnect(); badgeWatch = null; }
+        if (n < 2 || typeof MutationObserver === 'undefined') return;
+        badgeWatch = new MutationObserver(() => {
+            const copy = document.querySelector('body > .pk-dragging');
+            if (!copy) return;
+            copy.dataset.count = n;
+            badgeWatch.disconnect();
+            badgeWatch = null;
+        });
+        badgeWatch.observe(document.body, { childList: true });
+    }
     function sortOptions(extra) {
         const opts = {
             animation: reduceMotion ? 0 : 150,
@@ -3515,7 +3531,7 @@ function initPacket() {
             onStart(evt) {
                 closeMenu(false);
                 const n = ui.sel.has(evt.item.dataset.key) ? ui.sel.size : 1;
-                if (n > 1) evt.item.dataset.count = n;
+                badgeTheCopy(n);
             },
         };
         return Object.assign(opts, extra);
