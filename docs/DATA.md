@@ -234,8 +234,10 @@ Not stored by the server, but written by Docist's pages:
   names, stage ids, sizes and hashes (`static/packet-model.js:1337-1358`,
   `1419-1426`). Pruned on load to the 10 newest and to
   `DOCIST_STAGING_MAX_HOURS` (`static/packet-model.js:1455-1468`,
-  `static/packet.js:2665`).
+  `static/packet.js:3489`).
 - The chosen paper size, `docist.paper` (`static/paper.js`).
+- The Packet Builder's view, `docist.packet.view` (`list` or `grid`), and
+  its grid tile size in pixels, `docist.packet.tile` (`static/packet.js:380-382`).
 - Whether the visitor chose "Don't show again" for the walkthrough,
   `docist.walkthrough.dismissed` (`static/walkthrough.js:12`).
 - In `sessionStorage`, gone when the tab closes: the walkthrough's current

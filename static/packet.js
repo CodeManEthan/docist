@@ -374,6 +374,232 @@ function dropTarget(y, layout) {
     return { slot: { section: sec.id, index: sec.count }, line: last ? last.bottom + 10 : sec.start, open: null };
 }
 
+// ---- The grid view's pure parts ----
+
+// The view a browser that hasn't picked one opens on.
+const DEFAULT_VIEW = 'list';
+const VIEW_KEY = 'docist.packet.view';
+const TILE_KEY = 'docist.packet.tile';
+const TILE = { min: 110, max: 340, step: 10, wide: 180, narrow: 110 };
+
+// The stored view, or the default when nothing valid is stored.
+function storedView(raw) {
+    return raw === 'list' || raw === 'grid' ? raw : DEFAULT_VIEW;
+}
+
+// The stored tile size clamped to the slider's range and rounded to a
+// step; with nothing stored, 110 on a narrow window and 180 otherwise.
+function tileSize(raw, narrow) {
+    const n = raw == null || raw === '' ? NaN : Number(raw);
+    if (!Number.isFinite(n)) return narrow ? TILE.narrow : TILE.wide;
+    const stepped = TILE.min + Math.round((n - TILE.min) / TILE.step) * TILE.step;
+    return Math.max(TILE.min, Math.min(TILE.max, stepped));
+}
+
+// The thumbnail width a tile asks for: 160 while the column's rendered
+// width in device pixels is 160 or less, else 320 (the thumb endpoint's top).
+function gridThumbWidth(columnPx, dpr) {
+    return columnPx * (dpr || 1) <= 160 ? 160 : 320;
+}
+
+// Columns and their width from a grid's computed grid-template-columns
+// ("183.5px 183.5px ..."), or null when it isn't a resolved track list.
+function gridTracks(template) {
+    const widths = String(template || '').trim().split(/\s+/).map(parseFloat).filter(Number.isFinite);
+    return widths.length ? { cols: widths.length, width: widths[0] } : null;
+}
+
+// Section colours, in order. Each is light enough on the page (--paper,
+// #07070a) for the dot, the underline and the tab band, and `text` is the
+// tab's text on it. None is red, so a colour never reads as a state.
+const SECTION_COLOURS = [
+    { name: 'amber', colour: '#f2b13a', text: '#1c1405' },
+    { name: 'cornflower', colour: '#7ea6ff', text: '#0a1226' },
+    { name: 'mint', colour: '#5fd3a0', text: '#05190f' },
+    { name: 'lavender', colour: '#b79cff', text: '#150c2e' },
+    { name: 'lime', colour: '#b5d85a', text: '#141a05' },
+    { name: 'sky', colour: '#5cc8e6', text: '#04171d' },
+    { name: 'orchid', colour: '#e690d6', text: '#24081e' },
+    { name: 'sand', colour: '#cdb894', text: '#1b160c' },
+];
+
+// A section's colour, by its id: section sN takes colour (N - 1) mod 8, so
+// moving, renaming or deleting a section never recolours another.
+function sectionColour(sectionId) {
+    const m = /^s(\d+)$/.exec(String(sectionId));
+    const n = m ? Math.max(1, Number(m[1])) : 1;
+    return SECTION_COLOURS[(n - 1) % SECTION_COLOURS.length];
+}
+
+// The grid as drawn is a run of cells in packet order:
+//   {kind: 'file', section, index}   a file tile; index counts its section's
+//                                    items without the ones being moved
+//   {kind: 'folded', section, count} a folded section
+//   {kind: 'empty', section}         a section with no drawn file
+//   {kind: 'divider', section}       a section's divider page
+//   {kind: 'gen'}                    the cover or contents page
+//   {kind: 'end'}                    the "Drop files here" tile
+// A gap q (0 to cells.length) sits before cells[q]. What a cell offers a
+// drop on each side of it, as {slot, open} or null:
+function cellOffer(cell, side) {
+    if (!cell) return null;
+    const at = (index, open) => ({ slot: { section: cell.section, index }, open: open || null });
+    switch (cell.kind) {
+    case 'file': return at(side === 'after' ? cell.index + 1 : cell.index);
+    case 'divider': return side === 'after' ? at(0) : null;
+    case 'empty': return at(0);
+    case 'folded': return at(side === 'after' ? cell.count : 0, cell.section);
+    default: return null;
+    }
+}
+
+// Where a drop at gap `q` lands. `side` says which cell it was placed
+// against: 'after' leans on cells[q - 1], 'before' on cells[q]. The rule:
+// the leaned-on cell's offer on its side of the gap wins; when it offers
+// nothing, the other cell's offer on its side of the gap is taken; when
+// neither offers one, null (only before the first section's divider).
+// Returns {slot: {section, index}, open} where open names a folded section
+// to open, or null.
+function gridSlot(cells, q, side) {
+    const before = cells[q - 1];
+    const after = cells[q];
+    if (side === 'after') return cellOffer(before, 'after') || cellOffer(after, 'before');
+    return cellOffer(after, 'before') || cellOffer(before, 'after');
+}
+
+// The grid's cells a drag can be placed against: SortableJS's `draggable`.
+const GRID_TARGETS = '.pk-gtile, .pk-gdiv, .pk-gempty';
+
+// The gap and side gridSlot reads for a placeholder that SortableJS puts
+// beside one of the grid's children. `drawn` lists the children in order:
+// 'target' for a cell a drag can be placed against (a file, divider, empty
+// or folded tile), 'cell' for one it can't (cover, contents, end), and null
+// for a child that is not one of the cells (a moved tile, wherever MultiDrag
+// leaves it, or a hidden reserve tile). `k` is the child the placeholder
+// goes beside and `after` says it goes after it; k = -1 is the grid itself,
+// read as after the last target cell. The rule: the gap is the
+// placeholder's among the cells drawn without the moved tiles. Beside a
+// cell it is the gap on that side of the cell. Beside a moved tile it is
+// the gap that tile sits in, leaning the way SortableJS placed it: after
+// leans on the cell before the gap, before on the cell after it. Returns
+// {q, side}, or null with no target cell to place after.
+function gridGap(drawn, k, after) {
+    if (k === -1) {
+        let n = 0;
+        let last = -1;
+        drawn.forEach(d => {
+            if (!d) return;
+            if (d === 'target') last = n;
+            n++;
+        });
+        return last === -1 ? null : { q: last + 1, side: 'after' };
+    }
+    let q = 0;
+    for (let i = 0; i < k; i++) if (drawn[i]) q++;
+    if (drawn[k] && after) q++;
+    return { q, side: after ? 'after' : 'before' };
+}
+
+function isSectionCell(cell) {
+    return !!cell && cell.kind !== 'gen' && cell.kind !== 'end';
+}
+
+// Cells grouped into the rows they are drawn in, by their boxes' tops.
+function gridRows(cells) {
+    const rows = [];
+    cells.forEach((cell, i) => {
+        const row = rows[rows.length - 1];
+        if (row && Math.abs(cell.top - row.top) < 1) {
+            row.cells.push(i);
+            row.bottom = Math.max(row.bottom, cell.bottom);
+        } else {
+            rows.push({ top: cell.top, bottom: cell.bottom, cells: [i] });
+        }
+    });
+    return rows;
+}
+
+// Where a file dropped from the desktop at (x, y) lands. Each cell carries
+// its box (left, top, right, bottom). The row is the first whose bottom,
+// plus half the gap to the next row, is below y; above every row is the
+// first and below every row the last. In that row the cell leaned on is the
+// one that spans x, else the nearest by x, and the drop goes before it when
+// x is left of its middle, else after it. A cover, contents or end tile
+// hands the lean to the nearest section cell. When the slot is null (before
+// the first section's divider) the drop takes the gap after that divider,
+// so a drop always lands. Returns {slot, open, bar}, bar being {x, top,
+// bottom} for a vertical insertion bar half a gap beside the gap used, as
+// tall as the row; with no section cell drawn, slot and bar are null.
+function gridDropTarget(x, y, cells) {
+    const none = { slot: null, open: null, bar: null };
+    const list = cells || [];
+    const first = list.findIndex(isSectionCell);
+    if (first === -1) return none;
+    let last = list.length - 1;
+    while (!isSectionCell(list[last])) last--;
+    const rows = gridRows(list);
+    let r = rows.findIndex((row, k) => {
+        const next = rows[k + 1];
+        const edge = next ? (row.bottom + next.top) / 2 : Infinity;
+        return y < edge;
+    });
+    if (r === -1) r = rows.length - 1;
+    const inRow = rows[r].cells;
+    let i = inRow.find(k => x >= list[k].left && x < list[k].right);
+    if (i == null) {
+        const dist = k => (x < list[k].left ? list[k].left - x : x - list[k].right);
+        i = inRow.reduce((best, k) => (dist(k) < dist(best) ? k : best), inRow[0]);
+    }
+    let side = x < (list[i].left + list[i].right) / 2 ? 'before' : 'after';
+    if (list[i].kind === 'gen') { i = first; side = 'before'; }
+    else if (list[i].kind === 'end') { i = last; side = 'after'; }
+    let q = side === 'after' ? i + 1 : i;
+    let hit = gridSlot(list, q, side);
+    if (!hit) {
+        // Before the first section's divider: its start, after the divider.
+        side = 'after';
+        q = i + 1;
+        hit = gridSlot(list, q, side) || { slot: null, open: null };
+    }
+    const k = side === 'after' ? q - 1 : q;
+    const cell = list[k];
+    const row = rows.find(rw => rw.cells.includes(k));
+    // Half the column gap, read from the first row that has two cells.
+    const pair = rows.find(rw => rw.cells.length > 1);
+    const half = pair ? Math.max(0, list[pair.cells[1]].left - list[pair.cells[0]].right) / 2 : 13;
+    const bar = { x: side === 'after' ? cell.right + half : cell.left - half, top: row.top, bottom: row.bottom };
+    return { slot: hit.slot, open: hit.open, bar };
+}
+
+// Where a picked-up tile goes one row up (dir < 0) or down (dir > 0).
+// `cells` is the grid as drawn with the held tile at `from` (file indexes
+// counted with it), `cols` the grid's column count. The target is the cell
+// straight above or below, clamped to the first and last section cells;
+// the tile goes after it going down and before it going up, so it lands
+// straight below or above its old place, by the gridSlot rule over the
+// cells without the held tile. Onto the first section's divider going up,
+// it takes the slot after the divider. null when it can't move: already in
+// the first or last row, or the slot is where the tile already is.
+function gridRowDest(cells, from, cols, dir) {
+    const held = cells[from];
+    if (!held || !(cols >= 1)) return null;
+    const first = cells.findIndex(isSectionCell);
+    let last = cells.length - 1;
+    while (last >= 0 && !isSectionCell(cells[last])) last--;
+    if (first === -1) return null;
+    const target = Math.max(first, Math.min(last, from + (dir < 0 ? -cols : cols)));
+    if (target === from) return null;
+    const rest = cells.filter((c, k) => k !== from).map(c => (
+        held.kind === 'file' && c.kind === 'file' && c.section === held.section && c.index > held.index
+            ? Object.assign({}, c, { index: c.index - 1 }) : c));
+    const t = target > from ? target - 1 : target;
+    let hit = dir < 0 ? gridSlot(rest, t, 'before') : gridSlot(rest, t + 1, 'after');
+    if (!hit && dir < 0) hit = gridSlot(rest, t + 1, 'after');
+    if (!hit) return null;
+    if (held.kind === 'file' && hit.slot.section === held.section && hit.slot.index === held.index) return null;
+    return hit;
+}
+
 // The focus key after section `deletedId` of `before` was deleted, giving
 // `after` (focus stays with what was acted on). While headings show,
 // the section that took its contents keeps focus on its menu. With one
@@ -538,6 +764,12 @@ function initPacket() {
         try { return store && store.getItem('docist.paper') === 'a4' ? 'a4' : 'letter'; } catch (e) { return 'letter'; }
     })();
 
+    // The grid view's two browser settings. The narrow-window rule for the
+    // grid (tighter gaps, a smaller starting size) keys on this one query.
+    const narrowMq = window.matchMedia ? matchMedia('(max-width: 640px)') : null;
+    const readStore = key => { try { return store ? store.getItem(key) : null; } catch (e) { return null; } };
+    const writeStore = (key, value) => { try { if (store) store.setItem(key, value); } catch (e) { /* kept for this page load */ } };
+
     // ---- State ----
     let S = PM.emptyState(initialPaper);
     const files = new Map();            // hash -> File, while this page has it
@@ -559,6 +791,10 @@ function initPacket() {
         flashKey: null,
         insertAt: null,                 // slot for files chosen from a "+" menu
         reAdd: null,                    // item id whose Re-add button opened the picker
+        view: storedView(readStore(VIEW_KEY)),          // 'list' or 'grid'
+        tile: tileSize(readStore(TILE_KEY), !!(narrowMq && narrowMq.matches)),
+        thumbW: 160,                    // the grid's thumbnail width (gridThumbWidth)
+        panel: null,                    // item id whose pages the grid's panel shows
     };
 
     // ---- Live regions and toast ----
@@ -829,14 +1065,29 @@ function initPacket() {
         });
         return out;
     }
+    // In grid view a desktop drop reads both coordinates against the
+    // tiles' boxes, and the line is a vertical bar beside the gap.
+    function gridDrop(e) {
+        return $('#pkWork').hidden || !$('#pkGrid') ? null : gridDropTarget(e.clientX, e.clientY, gridCells(null, true).cells);
+    }
     document.addEventListener('dragover', e => {
         if (!hasFiles(e)) return;
         e.preventDefault();
         main.classList.add('pk-dragover');
-        const { line } = dropTarget(e.clientY, dropLayout());
         const mr = main.getBoundingClientRect();
-        const top = line == null ? $('#pkList').getBoundingClientRect().top : line;
-        dropline.style.top = (top - mr.top) + 'px';
+        const hit = ui.view === 'grid' ? gridDrop(e) : null;
+        dropline.classList.toggle('pk-dropline-v', !!(hit && hit.bar));
+        if (hit && hit.bar) {
+            dropline.style.top = (hit.bar.top - mr.top) + 'px';
+            dropline.style.left = (hit.bar.x - mr.left) + 'px';
+            dropline.style.height = (hit.bar.bottom - hit.bar.top) + 'px';
+        } else {
+            const { line } = dropTarget(e.clientY, dropLayout());
+            const top = line == null ? $('#pkList').getBoundingClientRect().top : line;
+            dropline.style.top = (top - mr.top) + 'px';
+            dropline.style.left = '';
+            dropline.style.height = '';
+        }
         dropline.hidden = false;
     });
     document.addEventListener('dragleave', e => {
@@ -847,7 +1098,8 @@ function initPacket() {
         e.preventDefault();
         dropline.hidden = true;
         main.classList.remove('pk-dragover');
-        const { slot, open } = dropTarget(e.clientY, dropLayout());
+        const hit = ui.view === 'grid' ? gridDrop(e) : null;
+        const { slot, open } = hit || dropTarget(e.clientY, dropLayout());
         if (open) ui.collapsed.delete(open);
         addFileList(e.dataTransfer.files, slot);
     });
@@ -1174,6 +1426,358 @@ function initPacket() {
             + '</span></div>';
     }
 
+    // ---- The grid view ----
+    // One CSS grid of tiles in packet order, its tile size from the slider.
+    function gridClasses() {
+        return (ui.tile < 160 ? ' pk-gsmall' : '') + (ui.tile < 150 ? ' pk-gtiny' : '');
+    }
+    const ICON = {
+        grip: '<svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true" focusable="false"><g fill="currentColor"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></g></svg>',
+        more: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><g fill="currentColor"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></g></svg>',
+        x: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+        down: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    };
+    // Which of Retry, Re-add and Remove a file that isn't ready offers,
+    // by the list card's rules.
+    function statusActs(item, status, err, row) {
+        const acts = [];
+        if (item.kind === 'blank') return acts;
+        if (status === 'failed' && files.has(item.hash) && row && row.reason !== 'type' && row.reason !== 'csrf') acts.push('retry');
+        if (status === 'expired' || (status === 'stale' && !files.has(item.hash)) || ['expired', 'stale', 'out_of_range', 'unreadable'].includes(err)) acts.push('readd');
+        if (status === 'failed' || status === 'expired') acts.push('remove');
+        return acts;
+    }
+    // A section's colour as inline custom properties ('' with one section),
+    // plus `extra` declarations.
+    function secStyle(sectionId, show, extra) {
+        const c = show ? sectionColour(sectionId) : null;
+        const css = (c ? '--sec:' + c.colour + ';--sec-ink:' + c.text + ';' : '') + (extra || '');
+        return css ? ' style="' + css + '"' : '';
+    }
+    // The folder tab on a section's first tile: its name as a heading, its
+    // file count and its menu.
+    function gridTabHtml(section, count) {
+        const name = PM.sectionName(section);
+        return '<span class="pk-gtab" title="' + escapeHtml(name + ', ' + plural(count, 'file')) + '">'
+            + '<h2 class="pk-gtab-name">' + escapeHtml(name) + '</h2><span class="pk-gtab-cnt">' + count + '</span>'
+            + '<button type="button" class="pk-gtab-btn" data-act="secmenu" data-fkey="s:' + section.id + ':menu" aria-haspopup="menu" aria-label="Section actions for ' + escapeHtml(name) + '" title="Section actions">' + ICON.more + '</button></span>';
+    }
+    function gridTileHtml(entry, filePos, fileCount, plan, cnt, nums, ctx) {
+        const { item, section, i } = entry;
+        const key = 'c:' + item.id;
+        const info = plan.items[item.id];
+        const isBlank = item.kind === 'blank';
+        const row = rowOf(item);
+        const status = statusOf(item);
+        const name = isBlank ? 'Blank page' : item.label;
+        const what = isBlank ? 'blank page' : name;
+        const refs = isBlank ? [] : PM.itemRefs(item, cnt);
+        const n = isBlank ? 1 : refs.length;
+        const ready = isBlank || status === 'ready';
+        const held = ui.grab && ui.grab.key === key;
+        const err = ui.buildErrors.get(item.id);
+        const text = statusText(status, row, S.packet.options.paper, !isBlank && files.has(item.hash));
+        const errText = err ? itemCodeText(err) : '';
+        const bad = status === 'failed' || status === 'expired' || !!err;
+        const type = isBlank ? 'NEW' : ((row && row.type) || PM.fileType(item.label) || 'file').toUpperCase();
+        const first = nums.at.get(item.id + ':0');
+        let face;
+        if (isBlank) face = sheet(0, '', 'pk-sheet-blank', numberHtml(nums, first, true), drawnShape(nums, first));
+        else if (status === 'ready' && refs.length) face = sheet(refs[0].rot, imgTag(row, refs[0].src, ui.thumbW, pageName(item, refs[0])), '', numberHtml(nums, first, true));
+        else face = '<span class="pk-sheet pk-sheet-wait pk-gwait pk-' + S.packet.options.paper + '"><span class="pk-gwait-text">' + escapeHtml(errText || text || status) + '</span></span>';
+        const showPages = !isBlank && status === 'ready' && n > 1;
+        const panelOpen = !isBlank && status === 'ready' && ui.panel === item.id;
+        const acts = statusActs(item, status, err, row);
+        const sub = '<span class="pk-gtype">' + escapeHtml(type) + '</span>'
+            + (info ? '<b>' + rangeText(info) + '</b>' : '')
+            + (ready ? '<span class="pk-gcount">' + plural(n, 'page') + '</span>' : '');
+        const tip = name + (ready ? ' · ' + plural(n, 'page') : '') + (row && row.bytes && status === 'ready' ? ' · ' + formatMb(row.bytes) : '');
+        const position = 'file ' + filePos + ' of ' + fileCount;
+        const inSec = ctx.showSections ? ', in ' + PM.sectionName(section) : '';
+        const cls = 'pk-gcell pk-gtile' + (n > 1 && ready ? ' pk-gmulti' : '') + (ctx.tab ? ' pk-gfirst' : '') + (showPages ? ' pk-ghasshow' : '')
+            + (selected(key) ? ' pk-sel' : '') + (held ? ' pk-held' : '') + (bad ? ' pk-gbad' : '') + (panelOpen ? ' pk-gpanelopen' : '');
+        return '<div class="' + cls + '" data-item="' + item.id + '" data-key="' + key + '" data-section="' + section.id + '"' + secStyle(section.id, ctx.showSections) + '>'
+            + (ctx.tab ? gridTabHtml(section, ctx.count) : '')
+            + '<span class="pk-handle pk-ggrip" role="application" tabindex="0" data-fkey="' + key + ':handle" aria-roledescription="drag handle" aria-label="Move ' + escapeHtml(what) + ', ' + position
+            + '. Space picks it up, arrow keys move it, Space drops." title="Drag to move">' + ICON.grip + '</span>'
+            + '<input type="checkbox" class="pk-check" data-fkey="' + key + ':check"' + (selected(key) ? ' checked' : '') + ' aria-label="Select ' + escapeHtml(what) + '">'
+            + '<button type="button" class="pk-gopen" data-act="open" data-fkey="' + key + ':open" title="' + escapeHtml(tip) + '" aria-label="Preview ' + escapeHtml(what) + ', '
+            + (ready ? plural(n, 'page') : escapeHtml(errText || text || status)) + ', ' + position + inSec + '">'
+            + '<span class="pk-paper">' + face + '</span>'
+            + '<span class="pk-gcap"><span class="pk-gdot" aria-hidden="true"></span><span class="pk-gnum">' + filePos + '</span><span class="pk-gname">' + breakableName(name) + '</span></span>'
+            + '<span class="pk-gsub">' + sub + '</span></button>'
+            + (acts.length ? '<span class="pk-gacts">' + acts.map(a => '<button type="button" class="pk-btn pk-small" data-act="' + a + '"'
+                + (a === 'readd' ? ' aria-label="Re-add ' + escapeHtml(name) + '"' : '') + '>' + { retry: 'Retry', readd: 'Re-add', remove: 'Remove' }[a] + '</button>').join('') + '</span>' : '')
+            + '<span class="pk-gpill">'
+            + (showPages ? '<button type="button" class="pk-ibtn pk-gshow" data-act="expand" data-fkey="' + key + ':expand" aria-expanded="' + panelOpen + '"' + (panelOpen ? ' aria-controls="pkPanel"' : '')
+                + ' aria-label="' + (panelOpen ? 'Hide' : 'Show') + ' pages of ' + escapeHtml(name) + '" title="' + (panelOpen ? 'Hide' : 'Show') + ' pages">' + ICON.down + '</button>' : '')
+            + '<button type="button" class="pk-ibtn" data-act="menu" data-fkey="' + key + ':menu" aria-haspopup="menu" aria-label="Move ' + escapeHtml(what) + '" title="Move">' + ICON.more + '</button>'
+            + '<button type="button" class="pk-ibtn pk-remove" data-act="remove" data-fkey="' + key + ':remove" aria-label="Remove ' + escapeHtml(what) + '" title="Remove">' + ICON.x + '</button></span>'
+            + (ctx.packetFirst ? '<button type="button" class="pk-gplus pk-gplus-start" data-act="plus" data-section="' + section.id + '" data-index="0" data-fkey="' + key + ':plusstart" aria-haspopup="menu" aria-label="Insert at the start of the packet">+</button>' : '')
+            + '<button type="button" class="pk-gplus" data-act="plus" data-section="' + section.id + '" data-index="' + (i + 1) + '" data-fkey="' + key + ':plus" aria-haspopup="menu" aria-label="Insert after ' + escapeHtml(what) + '">+</button>'
+            + '</div>';
+    }
+    // Cover, contents and divider pages: generated tiles at their plan places.
+    // A one-word name that must break breaks before its extension, not
+    // mid-word; a name with spaces breaks at a space as usual.
+    function breakableName(name) {
+        const dot = name.lastIndexOf('.');
+        return dot > 0 && !/\s/.test(name) ? escapeHtml(name.slice(0, dot)) + '<wbr>' + escapeHtml(name.slice(dot)) : escapeHtml(name);
+    }
+
+    function gridGenHtml(kind, section, plan, nums, ctx) {
+        const key = kind === 'cover' ? 'g:cover' : kind === 'contents' ? 'g:contents' : 'g:div:' + section.id;
+        const what = { cover: 'cover page', contents: 'contents page' }[kind] || 'divider page of ' + PM.sectionName(section);
+        const name = { cover: 'Cover page', contents: 'Contents page' }[kind] || 'Divider';
+        const where = genWhere(kind, section && section.id, plan);
+        const face = kind === 'contents' ? contentsSheet(plan, 0)
+            : genSheet(kind, section, '', kind === 'divider' ? numberHtml(nums, plan.pages.findIndex(p => p.kind === 'divider' && p.section === section.id), true) : '');
+        const verb = kind === 'contents' ? 'Preview' : 'Edit';
+        const cls = kind === 'divider' ? 'pk-gcell pk-gdiv' + (ctx.tab ? ' pk-gfirst' : '') : 'pk-gcell pk-ggen';
+        return '<div class="' + cls + '" data-key="' + key + '"' + (section ? ' data-section="' + section.id + '"' + secStyle(section.id, ctx.showSections) : '') + '>'
+            + (ctx.tab ? gridTabHtml(section, ctx.count) : '')
+            + '<button type="button" class="pk-gopen pk-ggen-open" data-act="open" data-fkey="' + key + ':open" aria-label="' + verb + ' ' + escapeHtml(what) + (where ? ', ' + escapeHtml(where) : '') + '">'
+            + '<span class="pk-paper">' + face + '</span>'
+            + '<span class="pk-gcap"><span class="pk-gdot" aria-hidden="true"></span><span class="pk-gname">' + escapeHtml(name) + '</span></span>'
+            + '<span class="pk-gsub"><span class="pk-gtype">generated</span>' + (where ? '<b>' + escapeHtml(where) + '</b>' : '') + '</span></button>'
+            + '<span class="pk-gpill"><button type="button" class="pk-ibtn pk-remove" data-act="genremove" data-fkey="' + key + ':remove" aria-label="Remove ' + escapeHtml(what) + '" title="Remove">' + ICON.x + '</button></span>'
+            + '</div>';
+    }
+    // A section with no file drawn: a dashed sheet a drop fills. `reserve`
+    // draws the hidden one every section with files keeps for a drag.
+    function gridEmptyHtml(section, ctx, reserve) {
+        return '<div class="pk-gcell pk-gempty' + (ctx.tab ? ' pk-gfirst' : '') + '" data-section="' + section.id + '"' + secStyle(section.id, ctx.showSections, reserve ? 'display:none' : '') + '>'
+            + (ctx.tab ? gridTabHtml(section, 0) : '')
+            + '<span class="pk-paper"><span class="pk-sheet pk-gempty-sheet pk-' + S.packet.options.paper + '"><span>No files yet. Drag files here, or use Move to section.</span></span></span>'
+            + '<span class="pk-gcap"><span class="pk-gdot" aria-hidden="true"></span><span class="pk-gname">' + escapeHtml(ctx.showSections ? PM.sectionName(section) : 'Empty') + '</span></span>'
+            + '</div>';
+    }
+    // The pages panel: the file `ui.panel` names, while it is a ready file.
+    function panelFile() {
+        const found = ui.panel ? PM.findItem(S.packet, ui.panel) : null;
+        return found && found.item.kind === 'file' && statusOf(found.item) === 'ready' ? found : null;
+    }
+    // Its page tiles, as the expanded card draws them, floating over the
+    // grid under the file's row (placePanel puts it there).
+    function gridPanelHtml(plan, nums, cnt) {
+        const found = panelFile();
+        if (!found) return '';
+        const { item, section } = found;
+        const row = rowOf(item);
+        const refs = PM.itemRefs(item, cnt);
+        const name = escapeHtml(item.label);
+        return '<div class="pk-gpanel" id="pkPanel" role="region" aria-label="Pages of ' + name + '" data-panel="' + item.id + '"' + secStyle(section.id, S.packet.sections.length > 1) + '>'
+            + '<span class="pk-gpanel-notch" aria-hidden="true"></span>'
+            + '<div class="pk-gpanel-head"><span class="pk-gpanel-title">Pages of <b>' + name + '</b></span>'
+            + '<span class="pk-hint">' + plural(refs.length, 'page') + '. Drag to reorder, or use a page’s … menu to move it to another file.</span>'
+            + '<button type="button" class="pk-ibtn pk-gpanel-close" data-act="panelclose" data-fkey="panel:close" aria-label="Close pages of ' + name + '" title="Close pages of ' + name + '">' + ICON.x + '</button></div>'
+            + '<div class="pk-pages" data-item="' + item.id + '" role="group" aria-label="Pages of ' + name + '">'
+            + refs.map((ref, index) => tileHtml(item, row, ref, index, plan, nums)).join('') + '</div></div>';
+    }
+    // Under the open file's row, as wide as the grid's tracks, the notch
+    // over the file. The list grows when the panel runs past its end.
+    function placePanel() {
+        const panel = $('#pkPanel');
+        const grid = $('#pkGrid');
+        list.style.paddingBottom = '';
+        if (!panel || !grid) return;
+        const tile = grid.querySelector(':scope > [data-item="' + ui.panel + '"]');
+        if (!tile) { panel.hidden = true; return; }
+        const lr = list.getBoundingClientRect();
+        const gr = grid.getBoundingClientRect();
+        const tr = tile.getBoundingClientRect();
+        const width = gr.width - (parseFloat(getComputedStyle(grid).paddingRight) || 0);
+        const top = tr.bottom - lr.top + 12;
+        panel.style.top = top + 'px';
+        panel.style.left = (gr.left - lr.left) + 'px';
+        panel.style.width = width + 'px';
+        panel.style.setProperty('--notch', Math.max(18, Math.min(width - 18, tr.left + tr.width / 2 - gr.left)) + 'px');
+        const over = top + panel.offsetHeight + 16 - lr.height;
+        if (over > 0) list.style.paddingBottom = over + 'px';
+    }
+    // Close the panel: its page keys leave the selection, since nothing
+    // draws them now. `light` closes it without a render, for a press
+    // outside, so the press still reaches what it was aimed at.
+    function dropPanel() {
+        const id = ui.panel;
+        ui.panel = null;
+        const before = ui.sel.size;
+        Array.from(ui.sel).forEach(k => { if (k[0] === 'p' && k.split(':')[1] === id) ui.sel.delete(k); });
+        if (ui.anchor && ui.anchor[0] === 'p' && ui.anchor.split(':')[1] === id) ui.anchor = null;
+        if (before && !ui.sel.size) ui.selecting = false;
+    }
+    function closePanel(light) {
+        const id = ui.panel;
+        if (!id) return;
+        const panel = $('#pkPanel');
+        const hadFocus = !!panel && panel.contains(document.activeElement);
+        dropPanel();
+        if (light) {
+            if (panel) panel.remove();
+            list.style.paddingBottom = '';
+            const btn = list.querySelector('[data-fkey="c:' + id + ':expand"]');
+            if (btn) showPagesLabel(btn, false);
+            const tile = list.querySelector('#pkGrid > [data-item="' + id + '"]');
+            if (tile) tile.classList.remove('pk-gpanelopen');
+            app.classList.toggle('pk-selecting', ui.selecting || ui.sel.size > 0);
+            renderBulk();
+            return;
+        }
+        if (hadFocus) ui.focusKey = panelReturnKey(id);
+        render();
+    }
+    // Focus after the panel closes: its Show pages button, or the tile's …
+    // menu when the tile is too small for that button.
+    function panelReturnKey(id) {
+        const btn = list.querySelector('[data-fkey="c:' + id + ':expand"]');
+        return btn && btn.offsetParent ? 'c:' + id + ':expand' : 'c:' + id + ':menu';
+    }
+    function showPagesLabel(btn, open) {
+        const name = describeItem(btn.closest('[data-item]').dataset.item);
+        btn.setAttribute('aria-expanded', String(open));
+        btn.setAttribute('aria-label', (open ? 'Hide' : 'Show') + ' pages of ' + name);
+        btn.setAttribute('title', open ? 'Hide pages' : 'Show pages');
+        if (open) btn.setAttribute('aria-controls', 'pkPanel'); else btn.removeAttribute('aria-controls');
+    }
+    function gridHtml(plan, nums, cnt, order) {
+        const showSections = S.packet.sections.length > 1;
+        const fileCount = order.length;
+        let filePos = 0;
+        const out = [];
+        if (S.packet.cover) out.push(gridGenHtml('cover', null, plan, nums, {}));
+        if (S.packet.options.contents) out.push(gridGenHtml('contents', null, plan, nums, {}));
+        S.packet.sections.forEach(section => {
+            const entries = order.filter(e => e.section === section);
+            const base = { showSections, count: entries.length };
+            let tab = showSections;
+            if (section.divider) {
+                out.push(gridGenHtml('divider', section, plan, nums, Object.assign({}, base, { tab })));
+                tab = false;
+            }
+            entries.forEach(e => {
+                out.push(gridTileHtml(e, ++filePos, fileCount, plan, cnt, nums, Object.assign({}, base, { tab, packetFirst: filePos === 1 })));
+                tab = false;
+            });
+            out.push(gridEmptyHtml(section, Object.assign({}, base, { tab }), entries.length > 0));
+        });
+        out.push('<div class="pk-gcell pk-gend"><button type="button" class="pk-gend-btn" data-act="addend" data-fkey="g:end"><b aria-hidden="true">+</b>Drop files here<br>or Add files</button></div>');
+        const legend = showSections
+            ? '<div class="pk-glegend"><span class="pk-sr">Section colours: </span>' + S.packet.sections.map(sec => '<span class="pk-gleg"' + secStyle(sec.id, true) + '><i aria-hidden="true"></i>' + escapeHtml(PM.sectionName(sec)) + '</span>').join('') + '</div>'
+            : '';
+        return legend + '<div class="pk-grid' + gridClasses() + (showSections ? ' pk-gsections' : '') + '" id="pkGrid" style="--tile:' + ui.tile + 'px">' + out.join('') + '</div>'
+            + gridPanelHtml(plan, nums, cnt);
+    }
+    // A tab runs on over the next tile's top edge when that tile is in the
+    // same row and has no tab of its own.
+    function widenTabs() {
+        const grid = $('#pkGrid');
+        if (!grid) return;
+        grid.querySelectorAll('.pk-gtab').forEach(tab => {
+            const cell = tab.parentElement;
+            let next = cell.nextElementSibling;
+            while (next && next.style.display === 'none') next = next.nextElementSibling;
+            tab.classList.toggle('pk-gwide', !!next && next.offsetTop === cell.offsetTop && !next.querySelector('.pk-gtab') && !next.classList.contains('pk-gend'));
+        });
+    }
+    // The grid as drawn, as gridSlot's cells, with their elements: hidden
+    // reserve tiles and the tiles `skip` names (the ones being moved) left
+    // out, so a file's index counts its section without them. `boxes` adds
+    // each cell's box for gridDropTarget.
+    function gridCells(skip, boxes) {
+        const grid = $('#pkGrid');
+        const cells = [];
+        const els = [];
+        if (!grid) return { cells, els };
+        const seen = new Map();
+        Array.from(grid.children).forEach(el => {
+            if (el.style.display === 'none' || (skip && skip.has(el.dataset.key))) return;
+            const section = el.dataset.section;
+            let cell;
+            if (el.classList.contains('pk-gtile')) {
+                const index = seen.get(section) || 0;
+                seen.set(section, index + 1);
+                cell = { kind: 'file', section, index };
+            } else if (el.classList.contains('pk-gdiv')) cell = { kind: 'divider', section };
+            else if (el.classList.contains('pk-gempty')) cell = { kind: 'empty', section };
+            else if (el.classList.contains('pk-ggen')) cell = { kind: 'gen' };
+            else if (el.classList.contains('pk-gend')) cell = { kind: 'end' };
+            else return;
+            if (boxes) {
+                const r = el.getBoundingClientRect();
+                Object.assign(cell, { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+            }
+            cells.push(cell);
+            els.push(el);
+        });
+        return { cells, els };
+    }
+    // Columns and their width as drawn, or null outside the grid view.
+    function gridLayout() {
+        const grid = ui.view === 'grid' ? $('#pkGrid') : null;
+        return grid ? gridTracks(getComputedStyle(grid).gridTemplateColumns) : null;
+    }
+    // After a render, a slider move or a resize: the tile size, the small
+    // classes, the "N a row" readout, and the thumbnail width, which
+    // re-renders only when it changes (`measureOnly`: says so and doesn't).
+    function fitGrid(measureOnly) {
+        const grid = $('#pkGrid');
+        if (!grid) return false;
+        grid.style.setProperty('--tile', ui.tile + 'px');
+        grid.classList.toggle('pk-gsmall', ui.tile < 160);
+        grid.classList.toggle('pk-gtiny', ui.tile < 150);
+        widenTabs();
+        placePanel();
+        const tracks = gridLayout();
+        if (!tracks) return false;
+        const out = $('#pkTileOut');
+        const words = tracks.cols + ' a row';
+        out.textContent = words;
+        $('#pkTile').setAttribute('aria-valuetext', words);
+        const want = gridThumbWidth(tracks.width, window.devicePixelRatio);
+        if (want === ui.thumbW) return false;
+        ui.thumbW = want;
+        if (!measureOnly) render();
+        return true;
+    }
+    const HOWTO = {
+        list: $('#pkMain .pk-howto') ? $('#pkMain .pk-howto').textContent : '',
+        grid: 'Click a tile to preview it. Drag a tile to move it, or use the \u2026 menu. Drop files anywhere in the grid. Ctrl- or Shift-click, or tick the boxes, to select several.',
+    };
+    function renderViewControls() {
+        const grid = ui.view === 'grid';
+        $('#pkViewList').setAttribute('aria-pressed', String(!grid));
+        $('#pkViewGrid').setAttribute('aria-pressed', String(grid));
+        $('#pkZoom').hidden = !grid;
+        // The grid works with files; page work has the pages panel.
+        $('#pkAllPages').hidden = grid;
+        $('#pkTile').value = String(ui.tile);
+        const howto = $('#pkMain .pk-howto');
+        if (howto) howto.textContent = HOWTO[ui.view];
+    }
+    // The selection never holds what the current view doesn't draw: after
+    // a view switch, drop every key with no element in the list.
+    function pruneHidden() {
+        let dropped = false;
+        Array.from(ui.sel).forEach(k => {
+            if (list.querySelector('[data-key="' + k + '"]')) return;
+            ui.sel.delete(k);
+            dropped = true;
+            if (ui.anchor === k) ui.anchor = null;
+        });
+        if (ui.anchor && !ui.sel.has(ui.anchor) && !list.querySelector('[data-key="' + ui.anchor + '"]')) ui.anchor = null;
+        if (!ui.sel.size) ui.selecting = false;
+        return dropped;
+    }
+    function setView(view) {
+        if (view === ui.view) return;
+        ui.view = view;
+        ui.panel = null;
+        writeStore(VIEW_KEY, view);
+        render();
+        if (pruneHidden()) render();
+        say(view === 'grid' ? 'Showing the grid.' : 'Showing the list.');
+    }
+
     function render() {
         const active = document.activeElement;
         const keepFocus = ui.focusKey || (active && list.contains(active) && active.dataset.fkey) || null;
@@ -1196,7 +1800,10 @@ function initPacket() {
         $('#pkWork').hidden = order.length === 0;
 
         const sectionCount = S.packet.sections.length;
-        list.innerHTML = (S.packet.cover ? flagCardHtml('cover', null, plan, nums) : '')
+        if (ui.panel && !panelFile()) dropPanel();
+        app.classList.toggle('pk-gridview', ui.view === 'grid');
+        if (ui.view === 'grid') list.innerHTML = gridHtml(plan, nums, cnt, order);
+        else list.innerHTML = (S.packet.cover ? flagCardHtml('cover', null, plan, nums) : '')
             + (S.packet.options.contents ? flagCardHtml('contents', null, plan, nums) : '')
             + S.packet.sections.map((section, n) => {
                 const entries = order.filter(e => e.section === section);
@@ -1220,7 +1827,11 @@ function initPacket() {
         $('#pkRedo').disabled = !S.future.length;
         $('#pkClear').disabled = !order.length;
         $('#pkAllPages').setAttribute('aria-pressed', String(ui.allPages));
+        renderViewControls();
 
+        // The first measure of a new grid may pick the other image size.
+        if (ui.view === 'grid' && fitGrid(true)) list.innerHTML = gridHtml(plan, nums, cnt, order);
+        placePanel();
         loadImages(list);
         bindSortables();
         if (keepFocus) {
@@ -1330,8 +1941,16 @@ function initPacket() {
     }
 
     // ---- Selection ----
+    // The selectors that differ between the views: a file's card or tile,
+    // and the opener focus lands on.
+    function fileSel() {
+        return ui.view === 'grid' ? '#pkGrid > .pk-gtile' : '.pk-items > .pk-card';
+    }
+    function openerSel() {
+        return ui.view === 'grid' ? '.pk-gopen' : '.pk-open';
+    }
     function viewKeys(kind) {
-        return Array.from(list.querySelectorAll(kind === 'p' ? '.pk-tile' : '.pk-items > .pk-card')).map(el => el.dataset.key);
+        return Array.from(list.querySelectorAll(kind === 'p' ? '.pk-tile' : fileSel())).map(el => el.dataset.key);
     }
     function selKind() {
         const first = ui.sel.values().next().value;
@@ -1342,6 +1961,7 @@ function initPacket() {
         PM.pageOrder(S.packet, counts()).forEach(p => valid.add('p:' + p.item + ':' + p.index));
         Array.from(ui.sel).forEach(k => { if (!valid.has(k)) ui.sel.delete(k); });
         Array.from(ui.expanded).forEach(id => { if (!valid.has('c:' + id)) ui.expanded.delete(id); });
+        if (ui.panel && !panelFile()) dropPanel();
         Array.from(ui.collapsed).forEach(id => { if (!PM.findSection(S.packet, id)) ui.collapsed.delete(id); });
         if (!ui.sel.size) ui.selecting = false;
     }
@@ -1399,13 +2019,17 @@ function initPacket() {
         const next = PM.moveItems(S.packet, ids, dest);
         if (next === S.packet) return false;
         showItemSection(next, ids[0]);
+        const was = PM.findItem(S.packet, ids[0]);
+        const now = PM.findItem(next, ids[0]);
+        // A move that changes the first file's section names the section.
+        const inSec = next.sections.length > 1 && was && now && was.section.id !== now.section.id ? ', in ' + PM.sectionName(now.section) : '';
         const text = (ids.length === 1 ? 'Moved ' + describeItem(ids[0]) : 'Moved ' + plural(ids.length, 'file'));
         // Set before the render that uses them, so no stale focus target
         // is left for a later render to jump to.
         ui.focusKey = 'c:' + ids[0] + (live ? ':handle' : ':menu');
         ui.flashKey = 'c:' + ids[0];
         if (live) { S = PM.replacePacket(S, next); render(); } else change(next);
-        say(text + ' to ' + itemPosition(ids[0]) + '.', !!live);
+        say(text + ' to ' + itemPosition(ids[0]) + inSec + '.', !!live);
         return true;
     }
     function movePagesTo(targets, dest, live, focusPart) {
@@ -1418,7 +2042,7 @@ function initPacket() {
         const landed = order[first];
         if (landed) {
             showItemSection(S.packet, landed.item);
-            ui.expanded.add(landed.item);
+            if (ui.view === 'grid') ui.panel = landed.item; else ui.expanded.add(landed.item);
             ui.focusKey = keyFor(landed) + ':' + (focusPart || 'menu');
             ui.flashKey = keyFor(landed);
         }
@@ -1518,7 +2142,24 @@ function initPacket() {
             { id: 'end', text: 'Move to end' },
             { id: 'position', text: 'Move to position…' },
         ].concat(S.packet.sections.length > 1 ? [{ id: 'tosection', text: 'Move to section…' }] : [])
-            .concat(fileCard(key) ? [{ id: 'rename', text: 'Rename…', note: 'Its name in the contents and bookmarks' }] : []), 'Move ' + name);
+            .concat(fileCard(key) ? [{ id: 'rename', text: 'Rename…', note: 'Its name in the contents and bookmarks' }] : [])
+            .concat(gridMenuExtras(key)), 'Move ' + name);
+    }
+    // In grid view a tile's … menu also holds Show pages when the tile is
+    // too small for its button, and the status actions of a file that
+    // isn't ready.
+    function gridMenuExtras(key) {
+        const grid = ui.view === 'grid' ? $('#pkGrid') : null;
+        const found = grid && key[0] === 'c' ? PM.findItem(S.packet, key.slice(2)) : null;
+        if (!found) return [];
+        const out = [];
+        if (grid.classList.contains('pk-gtiny') && grid.querySelector('[data-key="' + key + '"] .pk-gshow')) {
+            out.push({ id: 'act:expand', text: ui.panel === found.item.id ? 'Hide pages' : 'Show pages' });
+        }
+        const status = statusOf(found.item);
+        statusActs(found.item, status, ui.buildErrors.get(found.item.id), rowOf(found.item))
+            .forEach(a => out.push({ id: 'act:' + a, text: { retry: 'Retry', readd: 'Re-add', remove: 'Remove' }[a] }));
+        return out;
     }
     // The sections to move `keys` (cards or pages) to: each goes to the end
     // of the section chosen. Cards already all in a section can't go there.
@@ -1566,13 +2207,24 @@ function initPacket() {
             found.section.divider
                 ? { id: 'nodivider', text: 'Remove divider page' }
                 : { id: 'divider', text: 'Add divider page', note: 'Its title, large and centred' },
+        ].concat(ui.view === 'grid' ? [{ id: 'insertstart', text: 'Insert at the start…' }] : []).concat([
             { id: 'delete', text: 'Delete section', note: 'Its contents move to ' + PM.sectionName(into) },
-        ], 'Section ' + PM.sectionName(found.section));
+        ]), 'Section ' + PM.sectionName(found.section));
     }
     function sectionAction(sectionId, choice) {
         const found = PM.findSection(S.packet, sectionId);
         if (!found) return;
         const name = PM.sectionName(found.section);
+        if (choice === 'rename' && ui.view === 'grid') {
+            openSectionRename(sectionId, list.querySelector('[data-fkey="s:' + sectionId + ':menu"]'));
+            return;
+        }
+        if (choice === 'insertstart') {
+            const opener = list.querySelector('[data-fkey="s:' + sectionId + ':menu"]');
+            menuTarget = { kind: 'plus', slot: { section: sectionId, index: 0 } };
+            if (opener) openMenu(opener, plusEntries(S.packet, sectionId), 'Insert at the start of ' + name);
+            return;
+        }
         if (choice === 'rename') {
             const input = list.querySelector('[data-fkey="s:' + sectionId + ':name"]');
             if (input) { input.focus(); input.select(); }
@@ -1611,7 +2263,7 @@ function initPacket() {
         }
     }
     function focusFirstCard() {
-        const el = list.querySelector('.pk-open') || $('#pkAddFiles');
+        const el = list.querySelector(openerSel()) || $('#pkAddFiles');
         if (el && !$('#pkWork').hidden) el.focus();
         else $('#pkEmptyAdd').focus();
     }
@@ -1655,6 +2307,8 @@ function initPacket() {
         if (choice === 'position') { openMoveDialog(target.key ? [target.key] : null, opener); return; }
         if (choice === 'tosection') { sectionChooser(opener, [target.key]); return; }
         if (choice === 'rename') { openRenameForm(target.key.slice(2), opener); return; }
+        if (choice === 'act:expand') { showPagesToggle(target.key.slice(2)); return; }
+        if (choice.startsWith('act:')) { itemAct(choice.slice(4), target.key.slice(2)); return; }
         stepMove(target.key, choice, false);
     });
 
@@ -1727,8 +2381,9 @@ function initPacket() {
         const key = holder ? holder.dataset.key : null;
         const itemId = holder ? holder.dataset.item : null;
         e.stopPropagation();
-        const sectionEl = control.closest('.pk-section');
+        const sectionEl = control.closest('[data-section]');
         if (act === 'plus') { plusMenu(control); return; }
+        if (act === 'addend') { pickFiles(null); return; }
         if (act === 'menu') { moveMenu(control, key); return; }
         if (act === 'secmenu') { sectionMenu(control, sectionEl.dataset.section); return; }
         if (act === 'collapse') { toggleSection(sectionEl.dataset.section); return; }
@@ -1741,12 +2396,28 @@ function initPacket() {
             else openPreviewAtPage({ item: itemId, index: Number(holder.dataset.index) }, control);
             return;
         }
-        if (act === 'expand') {
-            if (ui.expanded.has(itemId)) ui.expanded.delete(itemId); else ui.expanded.add(itemId);
-            ui.focusKey = key + ':expand';
+        if (act === 'expand') { showPagesToggle(itemId); return; }
+        if (act === 'panelclose') { closePanel(false); return; }
+        itemAct(act, itemId);
+    });
+    // Show pages: the list expands the card; the grid opens its panel.
+    function showPagesToggle(itemId) {
+        if (ui.view === 'grid') {
+            if (ui.panel === itemId) { closePanel(false); return; }
+            if (ui.panel) dropPanel();
+            ui.panel = itemId;
+            ui.focusKey = 'c:' + itemId + ':expand';
             render();
+            const panel = $('#pkPanel');
+            if (panel) panel.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
             return;
-        }
+        } else if (ui.expanded.has(itemId)) ui.expanded.delete(itemId);
+        else ui.expanded.add(itemId);
+        ui.focusKey = 'c:' + itemId + ':expand';
+        render();
+    }
+    // Remove, Retry and Re-add, from a card or tile button or a … menu.
+    function itemAct(act, itemId) {
         if (act === 'remove') {
             const name = describeItem(itemId);
             change(PM.removeItems(S.packet, [itemId]));
@@ -1764,7 +2435,7 @@ function initPacket() {
             return;
         }
         if (act === 'readd') { pickFiles(null, itemId); }
-    });
+    }
     list.addEventListener('change', e => {
         if (e.target.classList.contains('pk-sec-name')) { commitRename(e.target); return; }
         if (!e.target.classList.contains('pk-check')) return;
@@ -1822,7 +2493,7 @@ function initPacket() {
     function removeGenerated(key) {
         if (key === 'g:contents') {
             // Focus goes to the first file card, as after removing a card.
-            const card = list.querySelector('.pk-items > .pk-card');
+            const card = list.querySelector(fileSel());
             if (card) ui.focusKey = card.dataset.key + ':open';
             change(PM.setOption(S.packet, 'contents', false));
             showToast('Removed the contents page.', true);
@@ -1838,7 +2509,9 @@ function initPacket() {
         const sectionId = key.slice('g:div:'.length);
         const found = PM.findSection(S.packet, sectionId);
         if (!found) return;
-        ui.focusKey = 's:' + sectionId + ':plus';
+        // The list's insert button at the section's start; the grid has
+        // none, so its tab menu, which moves to the section's next tile.
+        ui.focusKey = 's:' + sectionId + (ui.view === 'grid' ? ':menu' : ':plus');
         change(PM.setDivider(S.packet, sectionId, false));
         showToast('Removed the divider page of ' + PM.sectionName(found.section) + '.', true);
     }
@@ -1846,7 +2519,7 @@ function initPacket() {
     function focusNear(removedId) {
         // A file card: the cover card is not one, and it stays drawn (in the
         // hidden workspace) after the last file goes.
-        const card = list.querySelector('.pk-items > .pk-card');
+        const card = list.querySelector(fileSel());
         if (card) ui.focusKey = card.dataset.key + ':open';
         render();
         if (!card) $('#pkEmptyAdd').focus();
@@ -1868,8 +2541,17 @@ function initPacket() {
             }
             return;
         }
-        if (t.classList.contains('pk-handle')) { handleKey(e, t); return; }
-        if ((t.classList.contains('pk-open') || t.classList.contains('pk-tile-open')) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (t.classList.contains('pk-handle')) handleKey(e, t);
+        // Esc inside the pages panel closes it, and only that: the
+        // selection outside it stays.
+        if (e.key === 'Escape' && !e.defaultPrevented && ui.panel && !ui.grab && menu.hidden && t.closest('#pkPanel')) {
+            e.preventDefault();
+            e.stopPropagation();
+            closePanel(false);
+            return;
+        }
+        if (t.classList.contains('pk-handle')) return;
+        if ((t.classList.contains('pk-open') || t.classList.contains('pk-tile-open') || t.classList.contains('pk-gopen')) && !e.ctrlKey && !e.metaKey && !e.altKey) {
             arrowNav(e, t);
         }
     });
@@ -1908,6 +2590,12 @@ function initPacket() {
             if (el && !document.activeElement.closest('#pkList')) el.focus();
             return;
         }
+        if (ui.view === 'grid' && ui.grab.key[0] === 'c' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault();
+            e.stopPropagation();
+            gridRowMove(ui.grab.key.slice(2), e.key === 'ArrowUp' ? -1 : 1);
+            return;
+        }
         const where = { ArrowUp: 'earlier', ArrowLeft: 'earlier', ArrowDown: 'later', ArrowRight: 'later', Home: 'start', End: 'end' }[e.key];
         if (!where) return;
         e.preventDefault();
@@ -1918,6 +2606,17 @@ function initPacket() {
             ui.focusKey = newKey + ':handle';
             render();
         }
+    }
+    // A held grid tile one row up or down, by gridRowDest over the grid as
+    // drawn; each step is live, as the arrow steps are.
+    function gridRowMove(id, dir) {
+        const { cells, els } = gridCells(null);
+        const from = els.findIndex(el => el.dataset.key === 'c:' + id);
+        const tracks = gridLayout();
+        const hit = from === -1 || !tracks ? null : gridRowDest(cells, from, tracks.cols, dir);
+        if (!hit) { say(describeItem(id) + ' is already in the ' + (dir < 0 ? 'first' : 'last') + ' row.', true); return; }
+        if (hit.open) ui.collapsed.delete(hit.open);
+        moveItemsTo([id], hit.slot, true);
     }
     function grabName(key) {
         return key[0] === 'c' ? describeItem(key.slice(2)) : 'page ' + pageLabel({ item: key.split(':')[1], index: Number(key.split(':')[2]) });
@@ -1937,13 +2636,17 @@ function initPacket() {
     });
     function arrowNav(e, el) {
         const tile = el.classList.contains('pk-tile-open');
-        const all = Array.from(list.querySelectorAll(tile ? '.pk-tile-open' : '.pk-open'));
+        // Page tiles and grid tiles sit in rows: Up and Down go by geometry.
+        const rows = tile || el.classList.contains('pk-gopen');
+        const all = Array.from(list.querySelectorAll(tile ? '.pk-tile-open' : rows ? '#pkGrid .pk-gopen' : '.pk-open'));
         const i = all.indexOf(el);
         let j = -1;
         if (e.key === 'ArrowLeft') j = i - 1;
         else if (e.key === 'ArrowRight') j = i + 1;
+        else if (e.key === 'Home') j = 0;
+        else if (e.key === 'End') j = all.length - 1;
         else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-            if (!tile) j = i + (e.key === 'ArrowUp' ? -1 : 1);
+            if (!rows) j = i + (e.key === 'ArrowUp' ? -1 : 1);
             else {
                 // The tile in the row above or below, nearest by x.
                 const r = el.getBoundingClientRect();
@@ -1964,6 +2667,17 @@ function initPacket() {
         if (all[j]) all[j].focus();
     }
 
+    // A press outside the pages panel closes it, unless it is on the
+    // file's Show pages button or in what acts on the panel's pages: the
+    // menu, a dialog, the bulk bar or the toast.
+    document.addEventListener('pointerdown', e => {
+        if (!ui.panel || !e.target.closest) return;
+        const panel = $('#pkPanel');
+        if (!panel || panel.contains(e.target)) return;
+        if (e.target.closest('[data-fkey="c:' + ui.panel + ':expand"], #pkMenu, dialog[open], #pkBulk, #pkToast')) return;
+        closePanel(true);
+    });
+
     // ---- Touch: long press enters selection mode ----
     let press = null;
     list.addEventListener('pointerdown', e => {
@@ -1972,8 +2686,8 @@ function initPacket() {
         // next tap.
         suppressClick = false;
         if (e.pointerType !== 'touch') return;
-        const opener = e.target.closest('.pk-open, .pk-tile-open');
-        if (!opener || e.target.closest('.pk-handle') || opener.closest('.pk-card-flag')) return;
+        const opener = e.target.closest('.pk-open, .pk-tile-open, .pk-gopen');
+        if (!opener || e.target.closest('.pk-handle') || opener.closest('.pk-card-flag, .pk-ggen, .pk-gdiv, .pk-gempty, .pk-gend')) return;
         const key = opener.closest('[data-key]').dataset.key;
         press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => {
             press = null;
@@ -1990,7 +2704,7 @@ function initPacket() {
         press = null;
     };
     ['pointermove', 'pointerup', 'pointercancel'].forEach(t => list.addEventListener(t, cancelPress));
-    list.addEventListener('contextmenu', e => { if (e.target.closest('.pk-open, .pk-tile-open') && coarse) e.preventDefault(); });
+    list.addEventListener('contextmenu', e => { if (e.target.closest('.pk-open, .pk-tile-open, .pk-gopen') && coarse) e.preventDefault(); });
 
     // ---- Bulk bar ----
     $('#pkBulk').addEventListener('click', e => {
@@ -2038,11 +2752,25 @@ function initPacket() {
         const n = S.packet.sections.length + 1;
         const next = PM.addSection(S.packet, 'Section ' + n);
         const added = next.sections[next.sections.length - 1];
+        if (ui.view === 'grid') {
+            ui.focusKey = 's:' + added.id + ':menu';
+            change(next, 'Added ' + added.title + '. Name it, then use Move to section on the files that belong in it.');
+            openSectionRename(added.id, list.querySelector('[data-fkey="s:' + added.id + ':menu"]'));
+            return;
+        }
         ui.focusKey = 's:' + added.id + ':name';
         change(next, 'Added ' + added.title + '. Type its name, then use Move to section on the files that belong in it.');
         const input = list.querySelector('[data-fkey="s:' + added.id + ':name"]');
         if (input) input.select();
     });
+    $('#pkViewList').addEventListener('click', () => setView('list'));
+    $('#pkViewGrid').addEventListener('click', () => setView('grid'));
+    $('#pkTile').addEventListener('input', e => {
+        ui.tile = tileSize(e.target.value, false);
+        writeStore(TILE_KEY, String(ui.tile));
+        fitGrid();
+    });
+    window.addEventListener('resize', () => { if (ui.view === 'grid') fitGrid(); });
     $('#pkAllPages').addEventListener('click', () => {
         ui.allPages = !ui.allPages;
         ui.focusKey = null;
@@ -2075,7 +2803,7 @@ function initPacket() {
             fkey = b.dataset.gen + ':open';
             if (b.dataset.gen.startsWith('g:div:')) section = b.dataset.gen.slice('g:div:'.length);
         } else {
-            fkey = 's:' + section + ':name';
+            fkey = 's:' + section + (ui.view === 'grid' ? ':menu' : ':name');
             section = null;
         }
         if (section && ui.collapsed.has(section)) { ui.collapsed.delete(section); render(); }
@@ -2173,9 +2901,37 @@ function initPacket() {
     let renameItem = null;
     const renameNote = () => printNote($('#pkRenamePrint'), [$('#pkRenameLabel').value]);
     $('#pkRenameLabel').addEventListener('input', renameNote);
+    let renamingSection = null;
+    // The dialog has two forms: a file's name (required, 200 characters) and,
+    // in grid view, a section's title (may be empty, 120 characters).
+    function renameMode(section) {
+        const input = $('#pkRenameLabel');
+        input.required = !section;
+        input.maxLength = section ? PM.TEXT_MAX.section : PM.TEXT_MAX.label;
+        $('#pkRenameHead').textContent = section ? 'Rename section' : 'Rename';
+        $('#pkRenameHint').textContent = section
+            ? 'Its title on its divider page, in the contents and in the bookmarks.'
+            : 'The name this file has in the contents page and the bookmarks. The file itself is unchanged.';
+    }
+    function openSectionRename(sectionId, opener) {
+        const found = PM.findSection(S.packet, sectionId);
+        if (!found) return;
+        renameItem = null;
+        renamingSection = sectionId;
+        genOpenerKey = opener ? opener.dataset.fkey : 's:' + sectionId + ':menu';
+        genFocusKey = null;
+        renameMode(true);
+        $('#pkRenameLabel').value = found.section.title || '';
+        renameNote();
+        renameDialog.showModal();
+        $('#pkRenameLabel').focus();
+        $('#pkRenameLabel').select();
+    }
     function openRenameForm(itemId, opener) {
         const found = PM.findItem(S.packet, itemId);
         if (!found || found.item.kind !== 'file') return;
+        renamingSection = null;
+        renameMode(false);
         renameItem = itemId;
         genOpenerKey = opener && opener.dataset.fkey;
         genFocusKey = null;
@@ -2187,6 +2943,14 @@ function initPacket() {
     }
     $('#pkRenameForm').addEventListener('submit', e => {
         e.preventDefault();
+        if (renamingSection) {
+            const sectionId = renamingSection;
+            const next = PM.renameSection(S.packet, sectionId, $('#pkRenameLabel').value);
+            genFocusKey = 's:' + sectionId + ':menu';
+            renameDialog.close();
+            if (next !== S.packet) change(next, 'Renamed the section to ' + PM.sectionName(PM.findSection(next, sectionId).section) + '.');
+            return;
+        }
         const next = PM.setLabel(S.packet, renameItem, $('#pkRenameLabel').value);
         genFocusKey = 'c:' + renameItem + ':menu';
         renameDialog.close();
@@ -2416,7 +3180,7 @@ function initPacket() {
     // its card, then the nearest card that remains.
     function previewReturn(pv) {
         const find = fkey => list.querySelector('[data-fkey="' + fkey + '"]');
-        if (!pv) return list.querySelector('.pk-open');
+        if (!pv) return list.querySelector(openerSel());
         let el = pv.openerKey ? find(pv.openerKey) : null;
         if (el) return el;
         if (pv.openerItem) {
@@ -2431,7 +3195,7 @@ function initPacket() {
                 if (el) return el;
             }
         }
-        return list.querySelector('.pk-open');
+        return list.querySelector(openerSel());
     }
     function currentPage() {
         const pv = ui.preview;
@@ -2619,6 +3383,64 @@ function initPacket() {
         }
         return { keys, index };
     }
+    // The grid's one Sortable. Every position SortableJS offers goes
+    // through gridSlot: onMove refuses one with no slot and keeps the slot
+    // of the one it allows, so `pending` is always where the ghost is, and
+    // onEnd moves the files there (a drop that changes nothing records
+    // nothing). The position is the placeholder's gap among the cells drawn
+    // without the moved tiles (gridGap), wherever MultiDrag leaves the
+    // other ticked tiles.
+    function gridSortable(grid) {
+        let pending = null;
+        let moving = new Set();
+        const opts = sortOptions({
+            group: 'pk-grid',
+            draggable: GRID_TARGETS,
+            handle: coarse ? '.pk-ggrip' : null,
+            filter: 'input, .pk-ibtn, .pk-plus, .pk-gplus, .pk-gtab-btn, .pk-btn, .pk-gdiv, .pk-gempty',
+            onMove(evt) {
+                const { cells, els } = gridCells(moving);
+                // Each child as gridGap reads it: the other ticked tiles
+                // MultiDrag leaves drawn are moved tiles, not cells.
+                const kids = Array.from(grid.children);
+                const drawn = kids.map(el => (!els.includes(el) ? null : el.matches(GRID_TARGETS) ? 'target' : 'cell'));
+                const gap = gridGap(drawn, evt.related === grid ? -1 : kids.indexOf(evt.related), evt.willInsertAfter);
+                const hit = gap && gridSlot(cells, gap.q, gap.side);
+                if (!hit) return false;
+                pending = hit;
+                const colour = S.packet.sections.length > 1 ? sectionColour(hit.slot.section) : null;
+                evt.dragged.style.setProperty('--drop', colour ? colour.colour : 'var(--accent)');
+                return true;
+            },
+            onEnd(evt) {
+                const hit = pending;
+                const keys = Array.from(moving);
+                pending = null;
+                moving = new Set();
+                const ids = keys.filter(k => k[0] === 'c').map(k => k.slice(2));
+                if (!hit || !ids.length) { render(); return; }
+                if (hit.open) ui.collapsed.delete(hit.open);
+                if (!moveItemsTo(PM.itemOrder(S.packet).map(e => e.item.id).filter(id => ids.includes(id)), hit.slot, false)) render();
+            },
+        });
+        const baseStart = opts.onStart;
+        opts.onStart = evt => {
+            baseStart(evt);
+            pending = null;
+            // The dragged copy lives on the body: give it the grid's text size.
+            document.body.style.setProperty('--pk-gfont', getComputedStyle(grid).fontSize);
+            const key = evt.item.dataset.key;
+            moving = new Set(ui.sel.has(key) ? Array.from(ui.sel).filter(k => k[0] === 'c') : [key]);
+            // A section whose every drawn file is moving shows its reserve
+            // empty tile, so it keeps a cell to drop back into.
+            S.packet.sections.forEach(sec => {
+                const tiles = Array.from(grid.querySelectorAll(':scope > .pk-gtile[data-section="' + sec.id + '"]'));
+                const reserve = grid.querySelector(':scope > .pk-gempty[data-section="' + sec.id + '"]');
+                if (tiles.length && reserve && tiles.every(el => moving.has(el.dataset.key))) reserve.style.display = '';
+            });
+        };
+        return new Sortable(grid, opts);
+    }
     function bindSortables() {
         sortables.forEach(s => s.destroy());
         sortables = [];
@@ -2636,6 +3458,8 @@ function initPacket() {
                 },
             })));
         });
+        const grid = $('#pkGrid');
+        if (grid) sortables.push(gridSortable(grid));
         list.querySelectorAll('.pk-pages').forEach(el => {
             sortables.push(new Sortable(el, sortOptions({
                 group: 'pk-pages',
@@ -2708,6 +3532,17 @@ if (typeof module !== 'undefined' && module.exports) {
         resultName,
         plusEntries,
         dropTarget,
+        DEFAULT_VIEW,
+        storedView,
+        tileSize,
+        gridThumbWidth,
+        gridTracks,
+        SECTION_COLOURS,
+        sectionColour,
+        gridSlot,
+        gridGap,
+        gridDropTarget,
+        gridRowDest,
         sectionDeleteFocus,
         createPending,
         itemCodeText,

@@ -64,6 +64,10 @@ function ffmpeg(...a) {
 
 async function openBuilder(browser, viewport) {
     const page = await browser.newPage({ viewport: viewport || VIEW, deviceScaleFactor: SCALE, acceptDownloads: true });
+    // The media show the list: pin it, whatever the default or a stored choice.
+    await page.addInitScript(() => {
+        try { localStorage.setItem('docist.packet.view', 'list'); } catch (e) { /* storage blocked */ }
+    });
     await page.goto(BASE + '/packet');
     await page.addStyleTag({ content: CAPTURE_CSS });
     await page.evaluate(svg => {

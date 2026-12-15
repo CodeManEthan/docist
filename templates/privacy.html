@@ -101,7 +101,7 @@
                 <li>Your email address in the sign-in throttle's memory, until its window passes or the server restarts.</li>
                 <li>Emails already sent to you, and the server log, under the email provider's and the host's own retention. The deletion is logged by account number only{% if email_backend == 'console' %}, except that this server writes its emails to the log instead of sending them (see Email below), so the deletion email there carries your address{% endif %}.</li>
                 <li>Your orders and payment history at Polar, which as merchant of record keeps them under its own terms and the law (for example for tax).</li>
-                <li>What your browser stores (Packet Builder drafts, paper size, walkthrough). Clear this site's data in your browser to remove them.</li>
+                <li>What your browser stores (Packet Builder drafts and view, paper size, walkthrough). Clear this site's data in your browser to remove them.</li>
             </ul>
             <p>{% if email_backend != 'console' %}You get one last email confirming the deletion. {% endif %}You can sign up again later with the same address; it will be a new, empty account.</p>
         </section>
@@ -127,7 +127,7 @@
 
         <section class="account-section" id="browser">
             <h2>In your browser</h2>
-            <p>Besides the sign-in cookie, the pages save a few things in your browser's local storage: your paper size, whether you turned the walkthrough off, and Packet Builder drafts (file names and layout, cleared after <span data-retention="drafts">{{ kept_for(staging_max_seconds) }}</span>). Clearing your browser's site data removes them. While the walkthrough runs, its place is kept in the tab's session storage, which goes when you close the tab.</p>
+            <p>Besides the sign-in cookie, the pages save a few things in your browser's local storage: your paper size, whether you turned the walkthrough off, whether the Packet Builder shows a list or a grid and its tile size, and Packet Builder drafts (file names and layout, cleared after <span data-retention="drafts">{{ kept_for(staging_max_seconds) }}</span>). Clearing your browser's site data removes them. While the walkthrough runs, its place is kept in the tab's session storage, which goes when you close the tab.</p>
         </section>
 
         <section class="account-section" id="logs">

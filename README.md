@@ -62,6 +62,7 @@ With `DOCIST_LANDING=1`, `/` serves a landing page that leads with the Packet Bu
 Drop in files of any kind Docist can read (PDFs, Word, Markdown, images, spreadsheets and the rest of the merge formats) and arrange them into one PDF. No account needed; a build costs one operation.
 
 - **Pages, not just files.** Each file becomes a card; **All pages** expands every file into its pages, so you can drag one page out of a file and put it anywhere in the packet.
+- **List or grid.** Work in the list of cards, or switch to a grid of page sheets in packet order, each in its section's colour, with a slider for the tile size. The browser remembers the view and the size.
 - **Drag, keyboard or touch.** Drag cards and pages by the grip, or pick one up with Space or Enter on its grip and move it with the arrow keys. The `…` menu moves things too. Select several with Ctrl or Shift, or with a long press on a phone.
 - **Sections, cover and dividers.** Group files into sections, add a cover page with a title and subtitle, and open a section with a divider page that carries its title.
 - **Linked contents page.** An optional contents page after the cover lists each section and file with its page number, each line a link to that page.

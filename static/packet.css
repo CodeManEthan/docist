@@ -596,6 +596,12 @@
     .pk-check {
         opacity: 1;
     }
+
+    .pk-gcell .pk-gpill,
+    .pk-gtile .pk-ggrip,
+    .pk-gtile .pk-gplus {
+        opacity: 1;
+    }
 }
 
 /* ---- Drag feedback (SortableJS classes set in packet.js) ---- */
@@ -1469,4 +1475,748 @@ button.pk-gc-row:focus-visible .pk-gc-t {
 
 .pk-bulk [hidden] {
     display: none;
+}
+
+/* ---- The grid view: one unbroken grid of paper-stack tiles ---- */
+.pk-wrap.pk-gridview {
+    max-width: 1600px;
+}
+
+/* The slider and the switch stay together at the toolbar's right end,
+   and wrap as one when the toolbar runs out of room. */
+.pk-viewtools {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.pk-viewsw {
+    display: inline-flex;
+}
+
+.pk-viewsw .pk-btn:first-child {
+    border-radius: 10px 0 0 10px;
+}
+
+.pk-viewsw .pk-btn:last-child {
+    margin-left: -1px;
+    border-radius: 0 10px 10px 0;
+}
+
+.pk-zoom {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--tint);
+    color: var(--muted);
+}
+
+.pk-zoom input {
+    width: 160px;
+    accent-color: var(--accent);
+}
+
+.pk-zs {
+    display: grid;
+    grid-template-columns: repeat(3, 4px);
+    gap: 2px;
+}
+
+.pk-zs i {
+    width: 4px;
+    height: 5px;
+    border-radius: 1px;
+    background: currentColor;
+}
+
+.pk-zl i {
+    display: block;
+    width: 14px;
+    height: 17px;
+    border: 2px solid currentColor;
+    border-radius: 2px;
+}
+
+.pk-zout {
+    min-width: 52px;
+    white-space: nowrap;
+}
+
+.pk-grid {
+    --tile: 180px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
+    gap: 44px 26px;
+    padding: 34px 16px 12px 0;
+    font-size: calc(11px + (var(--tile) - 110px) * 0.018);
+}
+
+.pk-gtile {
+    position: relative;
+    min-width: 0;
+}
+
+.pk-gopen {
+    display: block;
+    width: 100%;
+    padding: 0 10px 0 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.pk-paper {
+    position: relative;
+    display: block;
+    margin: 2px 0 14px;
+    transition: transform 0.15s ease;
+}
+
+.pk-paper .pk-sheet {
+    z-index: 2;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 1px 1px rgba(0, 0, 0, 0.4), 0 6px 10px -2px rgba(0, 0, 0, 0.55), 0 18px 30px -10px rgba(0, 0, 0, 0.75);
+}
+
+.pk-gmulti .pk-paper::before,
+.pk-gmulti .pk-paper::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 2px;
+}
+
+.pk-gmulti .pk-paper::before {
+    z-index: 1;
+    background: #dcdce2;
+    transform: translate(5px, 5px) rotate(1.2deg);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 4px 10px -2px rgba(0, 0, 0, 0.6);
+}
+
+.pk-gmulti .pk-paper::after {
+    z-index: 0;
+    background: #b9b9c3;
+    transform: translate(9px, 9px) rotate(2.2deg);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3), 0 6px 14px -2px rgba(0, 0, 0, 0.7);
+}
+
+.pk-gtile:hover .pk-paper {
+    transform: translateY(-3px);
+}
+
+.pk-gcap {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45em;
+    margin-top: 0.75em;
+    padding-bottom: 0.45em;
+    border-bottom: 2px solid var(--sec, var(--line-strong));
+    line-height: 1.3;
+}
+
+.pk-gnum {
+    flex: none;
+    color: var(--muted);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.pk-gname {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    color: var(--ink);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.pk-gopen:hover .pk-gname {
+    color: var(--sec, var(--ink));
+}
+
+.pk-gsub {
+    display: flex;
+    gap: 0.5em;
+    margin-top: 0.4em;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: max(11px, 0.86em);
+    white-space: nowrap;
+}
+
+.pk-gsub b {
+    overflow: hidden;
+    color: var(--ink-soft);
+    font-weight: 600;
+    text-overflow: ellipsis;
+}
+
+.pk-gsmall .pk-gtype,
+.pk-gsmall .pk-gcount {
+    display: none;
+}
+
+.pk-gsmall .pk-gopen {
+    padding-right: 8px;
+}
+
+.pk-gcell {
+    position: relative;
+    min-width: 0;
+}
+
+.pk-gdot {
+    flex: none;
+    width: 0.62em;
+    height: 0.62em;
+    margin-top: 0.34em;
+    border-radius: 50%;
+    background: var(--sec);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sec) 22%, transparent);
+}
+
+.pk-grid:not(.pk-gsections) .pk-gdot {
+    display: none;
+}
+
+.pk-gfirst .pk-gcap,
+.pk-gempty .pk-gcap {
+    border-bottom-width: 3px;
+}
+
+/* Controls: hidden by opacity only, so they stay in the tab order, and
+   shown on hover, on focus anywhere in the tile and on touch. */
+.pk-gpill {
+    position: absolute;
+    z-index: 6;
+    top: -6px;
+    right: 0;
+    display: flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 0 10px 10px 0;
+    background: rgba(20, 20, 26, 0.94);
+    box-shadow: 0 0 0 1px var(--line-strong), 0 8px 18px -6px #000;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+
+.pk-ggen .pk-gpill,
+.pk-gdiv .pk-gpill {
+    border-radius: 10px;
+}
+
+.pk-gpill .pk-ibtn {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    color: #d6d6de;
+}
+
+.pk-gtile {
+    --pn: 2;
+    container-type: inline-size;
+}
+
+.pk-gtile.pk-ghasshow {
+    --pn: 3;
+}
+
+.pk-gtiny .pk-gtile.pk-ghasshow {
+    --pn: 2;
+}
+
+.pk-gtiny .pk-gshow {
+    display: none;
+}
+
+/* The grip sits at the pill's left end; it comes first in the tile so the
+   tab order matches the list card's. */
+.pk-ggrip {
+    position: absolute;
+    z-index: 6;
+    top: -6px;
+    right: calc(var(--pn) * 28px + 4px);
+    min-width: 24px;
+    min-height: 32px;
+    border-radius: 10px 0 0 10px;
+    background: rgba(20, 20, 26, 0.94);
+    box-shadow: 0 0 0 1px var(--line-strong), 0 8px 18px -6px #000;
+    color: #d6d6de;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+
+.pk-gtile .pk-check {
+    position: absolute;
+    z-index: 4;
+    top: 8px;
+    left: 6px;
+    width: 18px;
+    height: 18px;
+    box-sizing: content-box;
+    padding: 3px;
+}
+
+.pk-gfirst .pk-gpill,
+.pk-gfirst .pk-ggrip {
+    top: 8px;
+}
+
+.pk-gfirst .pk-gpill {
+    right: 16px;
+}
+
+.pk-gfirst .pk-ggrip {
+    right: calc(var(--pn) * 28px + 20px);
+}
+
+/* A small tile has no room to inset the pill: it keeps to the right edge,
+   clear of the checkbox, as on every other tile. */
+.pk-gsmall .pk-gfirst .pk-gpill {
+    right: 0;
+}
+
+.pk-gsmall .pk-gfirst .pk-ggrip {
+    right: calc(var(--pn) * 28px + 4px);
+}
+
+.pk-gfirst .pk-check {
+    top: 12px;
+}
+
+.pk-gcell:hover .pk-gpill,
+.pk-gcell:focus-within .pk-gpill,
+.pk-gtile:hover .pk-ggrip,
+.pk-gtile:focus-within .pk-ggrip,
+.pk-gtile:hover .pk-check,
+.pk-gtile:focus-within .pk-check {
+    opacity: 1;
+}
+
+.pk-gfirst:hover .pk-paper {
+    transform: none;
+}
+
+.pk-gplus {
+    position: absolute;
+    z-index: 5;
+    top: 36%;
+    right: -13px;
+    width: 24px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    background: var(--paper);
+    color: var(--muted);
+    font: 600 15px/1 var(--font);
+    transform: translate(50%, -50%);
+    cursor: pointer;
+    opacity: 0;
+}
+
+.pk-gplus.pk-gplus-start {
+    right: auto;
+    left: 0;
+    transform: translate(-50%, -50%);
+}
+
+.pk-gplus:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.pk-gtile:hover .pk-gplus,
+.pk-gtile:focus-within .pk-gplus {
+    opacity: 1;
+}
+
+.pk-gtile.pk-sel .pk-paper .pk-sheet {
+    box-shadow: 0 0 0 3px var(--accent), 0 6px 10px -2px rgba(0, 0, 0, 0.55);
+}
+
+.pk-gtile.pk-held .pk-paper {
+    outline: 2px dashed var(--accent);
+    outline-offset: 5px;
+}
+
+/* The folder tab on a section's first tile. */
+.pk-gtab {
+    position: absolute;
+    z-index: 5;
+    top: -28px;
+    left: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    max-width: calc(100% + 12px);
+    height: 30px;
+    padding: 0 3px 2px 9px;
+    border-radius: 8px 8px 0 0;
+    background: var(--sec);
+    color: var(--sec-ink);
+    font-size: max(12px, 0.85em);
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 -6px 14px -8px rgba(0, 0, 0, 0.8);
+}
+
+.pk-gtab.pk-gwide {
+    max-width: calc(200% + 14px);
+}
+
+.pk-gtab-name {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: inherit;
+    font: inherit;
+    letter-spacing: 0.005em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pk-gtab-cnt {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: rgba(0, 0, 0, 0.17);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.pk-gtab-btn {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.12);
+    color: var(--sec-ink);
+    cursor: pointer;
+}
+
+.pk-gtab-btn:hover {
+    background: rgba(0, 0, 0, 0.26);
+}
+
+.pk-gtab-btn:focus-visible {
+    outline-color: var(--sec-ink);
+}
+
+.pk-gfirst .pk-paper .pk-sheet {
+    border-radius: 0 2px 2px 2px;
+    box-shadow: 0 -3px 0 0 var(--sec), 0 0 0 1px rgba(0, 0, 0, 0.25), 0 6px 10px -2px rgba(0, 0, 0, 0.55), 0 18px 30px -10px rgba(0, 0, 0, 0.75);
+}
+
+.pk-gsmall .pk-gtab {
+    gap: 4px;
+    padding-left: 7px;
+    font-size: 11px;
+}
+
+/* Generated, empty and end tiles. */
+.pk-ggen .pk-paper .pk-sheet,
+.pk-gdiv .pk-paper .pk-sheet {
+    outline: 1px dashed var(--line-strong);
+    outline-offset: 3px;
+}
+
+.pk-ggen .pk-gcap,
+.pk-gdiv .pk-gcap {
+    border-bottom-style: dashed;
+}
+
+.pk-gempty-sheet {
+    display: grid;
+    place-items: center;
+    padding: 12%;
+    border: 2px dashed var(--line-strong);
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted);
+    font-size: max(11px, 0.86em);
+    line-height: 1.4;
+    text-align: center;
+}
+
+.pk-gempty .pk-paper .pk-sheet {
+    box-shadow: none;
+}
+
+.pk-gempty.pk-gfirst .pk-paper .pk-sheet {
+    border-top: 3px solid var(--sec);
+    border-radius: 0 3px 3px 3px;
+}
+
+.pk-gend {
+    display: grid;
+}
+
+.pk-gend-btn {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 6px;
+    min-height: 120px;
+    margin-right: 10px;
+    padding: 10px;
+    border: 2px dashed var(--line-strong);
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: max(11px, 0.9em);
+    text-align: center;
+    cursor: pointer;
+}
+
+.pk-gend-btn b {
+    color: var(--ink);
+    font-size: 1.7em;
+    font-weight: 500;
+    line-height: 1;
+}
+
+.pk-gend-btn:hover {
+    border-color: var(--accent);
+    color: var(--ink);
+}
+
+/* A file that isn't ready: its status on a waiting sheet, with its
+   actions on the sheet from 160 px up. */
+.pk-gwait {
+    display: grid;
+    place-items: center;
+    padding: 10%;
+}
+
+.pk-gwait-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    color: var(--ink-soft);
+    font-size: max(11px, 0.86em);
+    line-height: 1.35;
+    text-align: center;
+}
+
+.pk-gbad .pk-paper .pk-sheet {
+    box-shadow: 0 0 0 2px var(--accent), 0 6px 10px -2px rgba(0, 0, 0, 0.55);
+}
+
+.pk-gacts {
+    position: absolute;
+    z-index: 4;
+    top: 0;
+    left: 0;
+    right: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 8px;
+    transform: translateY(calc((100cqw - 10px) * 0.82));
+}
+
+.pk-gsmall .pk-gacts {
+    display: none;
+}
+
+/* The legend: a dot and name per section, above the grid. */
+.pk-glegend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin: 0 0 6px;
+    color: var(--ink-soft);
+    font-size: 0.82em;
+}
+
+.pk-gleg {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.pk-gleg i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--sec);
+}
+
+/* Dragging in the grid: the placeholder takes the colour of the section
+   the drop would land in; a desktop drop shows a vertical bar. */
+.pk-grid > .pk-ghost {
+    opacity: 0.55;
+}
+
+.pk-grid > .pk-ghost .pk-paper {
+    outline: 3px dashed var(--drop, var(--accent));
+    outline-offset: 5px;
+    border-radius: 3px;
+}
+
+.pk-grid > .pk-ghost .pk-gpill,
+.pk-grid > .pk-ghost .pk-gplus,
+.pk-grid > .pk-ghost .pk-ggrip {
+    opacity: 0;
+}
+
+.pk-gtile.pk-dragging {
+    font-size: var(--pk-gfont, 13px);
+    border-radius: 4px;
+}
+
+.pk-dropline.pk-dropline-v {
+    right: auto;
+    width: 4px;
+    margin-left: -2px;
+}
+
+.pk-dropline.pk-dropline-v span {
+    top: auto;
+    bottom: -28px;
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+
+/* The pages panel: floats over the grid under the open file's row. */
+.pk-gridview #pkList {
+    position: relative;
+}
+
+.pk-gpanel {
+    --sec: var(--line-strong);
+    position: absolute;
+    z-index: 20;
+    border: 1px solid var(--line-strong);
+    border-top: 3px solid var(--sec);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: 0 18px 40px -12px var(--paper), 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
+.pk-gpanel-notch {
+    position: absolute;
+    top: -12px;
+    left: calc(var(--notch, 40px) - 9px);
+    width: 0;
+    height: 0;
+    border-left: 9px solid transparent;
+    border-right: 9px solid transparent;
+    border-bottom: 9px solid var(--sec);
+}
+
+.pk-gpanel-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 10px 0 16px;
+}
+
+.pk-gpanel-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.9em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pk-gpanel-title b {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.pk-gpanel-head .pk-hint {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.8em;
+}
+
+.pk-gpanel .pk-pages {
+    max-height: min(55vh, 520px);
+    overflow: auto;
+    border-top: 0;
+    padding: 12px 16px 16px;
+}
+
+.pk-gtile.pk-gpanelopen .pk-paper .pk-sheet {
+    box-shadow: 0 0 0 2px var(--sec, var(--line-strong)), 0 6px 10px -2px rgba(0, 0, 0, 0.55);
+}
+
+.pk-gtile.pk-gpanelopen.pk-sel .pk-paper .pk-sheet {
+    box-shadow: 0 0 0 3px var(--accent), 0 6px 10px -2px rgba(0, 0, 0, 0.55);
+}
+
+.pk-gpanelopen .pk-gshow svg {
+    transform: rotate(180deg);
+}
+
+@media (max-width: 640px) {
+    .pk-grid {
+        column-gap: 12px;
+    }
+
+    /* A 12 px gap can't hold the + pill: it sits inside the sheet's edge. */
+    .pk-gplus {
+        right: 14px;
+    }
+
+    .pk-gplus.pk-gplus-start {
+        left: 14px;
+    }
+
+    .pk-gpanel-head .pk-hint {
+        display: none;
+    }
+
+    .pk-zoom input {
+        width: 110px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pk-paper {
+        transition: none;
+    }
+
+    .pk-gtile:hover .pk-paper {
+        transform: none;
+    }
+
+    .pk-gpill,
+    .pk-ggrip {
+        transition: none;
+    }
 }
