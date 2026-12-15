@@ -467,6 +467,39 @@ function gridSlot(cells, q, side) {
     return cellOffer(after, 'before') || cellOffer(before, 'after');
 }
 
+// The grid's cells a drag can be placed against: SortableJS's `draggable`.
+const GRID_TARGETS = '.pk-gtile, .pk-gdiv, .pk-gempty';
+
+// The gap and side gridSlot reads for a placeholder that SortableJS puts
+// beside one of the grid's children. `drawn` lists the children in order:
+// 'target' for a cell a drag can be placed against (a file, divider, empty
+// or folded tile), 'cell' for one it can't (cover, contents, end), and null
+// for a child that is not one of the cells (a moved tile, wherever MultiDrag
+// leaves it, or a hidden reserve tile). `k` is the child the placeholder
+// goes beside and `after` says it goes after it; k = -1 is the grid itself,
+// read as after the last target cell. The rule: the gap is the
+// placeholder's among the cells drawn without the moved tiles. Beside a
+// cell it is the gap on that side of the cell. Beside a moved tile it is
+// the gap that tile sits in, leaning the way SortableJS placed it: after
+// leans on the cell before the gap, before on the cell after it. Returns
+// {q, side}, or null with no target cell to place after.
+function gridGap(drawn, k, after) {
+    if (k === -1) {
+        let n = 0;
+        let last = -1;
+        drawn.forEach(d => {
+            if (!d) return;
+            if (d === 'target') last = n;
+            n++;
+        });
+        return last === -1 ? null : { q: last + 1, side: 'after' };
+    }
+    let q = 0;
+    for (let i = 0; i < k; i++) if (drawn[i]) q++;
+    if (drawn[k] && after) q++;
+    return { q, side: after ? 'after' : 'before' };
+}
+
 function isSectionCell(cell) {
     return !!cell && cell.kind !== 'gen' && cell.kind !== 'end';
 }
@@ -3354,31 +3387,25 @@ function initPacket() {
     // through gridSlot: onMove refuses one with no slot and keeps the slot
     // of the one it allows, so `pending` is always where the ghost is, and
     // onEnd moves the files there (a drop that changes nothing records
-    // nothing).
+    // nothing). The position is the placeholder's gap among the cells drawn
+    // without the moved tiles (gridGap), wherever MultiDrag leaves the
+    // other ticked tiles.
     function gridSortable(grid) {
         let pending = null;
         let moving = new Set();
         const opts = sortOptions({
             group: 'pk-grid',
-            draggable: '.pk-gtile, .pk-gdiv, .pk-gempty',
+            draggable: GRID_TARGETS,
             handle: coarse ? '.pk-ggrip' : null,
             filter: 'input, .pk-ibtn, .pk-plus, .pk-gplus, .pk-gtab-btn, .pk-btn, .pk-gdiv, .pk-gempty',
             onMove(evt) {
                 const { cells, els } = gridCells(moving);
-                let q;
-                let side;
-                const k = els.indexOf(evt.related);
-                if (k === -1) {
-                    // Past the last target cell (the pointer on the end tile).
-                    let last = els.length - 1;
-                    while (last >= 0 && !els[last].matches('.pk-gtile, .pk-gdiv, .pk-gempty')) last--;
-                    q = last + 1;
-                    side = 'after';
-                } else {
-                    side = evt.willInsertAfter ? 'after' : 'before';
-                    q = evt.willInsertAfter ? k + 1 : k;
-                }
-                const hit = gridSlot(cells, q, side);
+                // Each child as gridGap reads it: the other ticked tiles
+                // MultiDrag leaves drawn are moved tiles, not cells.
+                const kids = Array.from(grid.children);
+                const drawn = kids.map(el => (!els.includes(el) ? null : el.matches(GRID_TARGETS) ? 'target' : 'cell'));
+                const gap = gridGap(drawn, evt.related === grid ? -1 : kids.indexOf(evt.related), evt.willInsertAfter);
+                const hit = gap && gridSlot(cells, gap.q, gap.side);
                 if (!hit) return false;
                 pending = hit;
                 const colour = S.packet.sections.length > 1 ? sectionColour(hit.slot.section) : null;
@@ -3513,6 +3540,7 @@ if (typeof module !== 'undefined' && module.exports) {
         SECTION_COLOURS,
         sectionColour,
         gridSlot,
+        gridGap,
         gridDropTarget,
         gridRowDest,
         sectionDeleteFocus,

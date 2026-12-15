@@ -274,6 +274,11 @@ mid-row (120 on a 1920 px window).
 - Tick three files and drag one: they move together in packet order. Tick
   every file of one section and drag them: that section's empty tile
   shows, and only that section's (a section left with a file shows none).
+- Tick the first, third and fifth files of a section, drag the first over
+  the third and drop: the three land where the placeholder showed, after
+  the second file, and the placeholder kept that section's colour. Tick
+  two files in different sections and drag one across the boundary: they
+  land in the section whose colour the placeholder showed.
 - Drop a file from the desktop at the start of the grid, at a section
   boundary, on the cover, on the end tile and past the last tile: a
   vertical bar shows where it lands first (on the cover, before the first

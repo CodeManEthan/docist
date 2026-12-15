@@ -281,6 +281,129 @@ test('gridSlot: a trailing empty section is reached from the section before it',
     assert.deepEqual(C.gridSlot(cells, 2, 'after').slot, { section: 's1', index: 2 }, "A's end, leaning after A2");
 });
 
+// ---- gridGap: from the grid's children to gridSlot's gap ----
+
+// The grid's children during a drag of `moved`, with every moved tile left
+// where it was drawn (as MultiDrag leaves the other ticked tiles) and each
+// open section's reserve empty tile at the end of its run, shown only when
+// the section draws no file that stays. Each child is {drawn, cell}: drawn
+// is gridGap's 'target', 'cell' or null, and cell is its gridSlot cell.
+function drawChildren(packet, opts) {
+    const o = opts || {};
+    const moved = o.moved || new Set();
+    const folded = o.folded || new Set();
+    const kids = [];
+    const cell = (drawn, c) => kids.push({ drawn, cell: c });
+    if (o.cover) cell('cell', { kind: 'gen' });
+    if (o.contents) cell('cell', { kind: 'gen' });
+    packet.sections.forEach(sec => {
+        if (folded.has(sec.id) && sec.items.length) {
+            cell('target', { kind: 'folded', section: sec.id, count: sec.items.length });
+            return;
+        }
+        if (sec.divider) cell('target', { kind: 'divider', section: sec.id });
+        let index = 0;
+        sec.items.forEach(it => {
+            if (moved.has(it.id)) cell(null, { kind: 'moved', section: sec.id, id: it.id });
+            else cell('target', { kind: 'file', section: sec.id, index: index++, id: it.id });
+        });
+        cell(index ? null : 'target', { kind: 'empty', section: sec.id });
+    });
+    cell('cell', { kind: 'end' });
+    return kids;
+}
+
+// Where SortableJS puts the placeholder beside child k, worked out on the
+// children themselves: the gap it lands in among the drawn cells, and the
+// cell it leans on, if that child is one.
+function placeholderGap(kids, k, after) {
+    const at = after ? k + 1 : k;
+    const q = kids.slice(0, at).filter(c => c.drawn).length;
+    return { q, beside: kids[k].drawn ? kids[k].cell : null };
+}
+
+test('gridGap: beside a cell, the gap on that side of it', () => {
+    const drawn = ['cell', 'target', null, 'target', 'cell'];
+    assert.deepEqual(C.gridGap(drawn, 1, false), { q: 1, side: 'before' });
+    assert.deepEqual(C.gridGap(drawn, 1, true), { q: 2, side: 'after' });
+    assert.deepEqual(C.gridGap(drawn, 3, false), { q: 2, side: 'before' }, 'the moved child before it is not counted');
+    assert.deepEqual(C.gridGap(drawn, 3, true), { q: 3, side: 'after' });
+});
+
+test('gridGap: the grid itself is after the last target cell', () => {
+    assert.deepEqual(C.gridGap(['cell', 'target', 'target', null, 'cell'], -1, true), { q: 3, side: 'after' });
+    assert.equal(C.gridGap(['cell', null, 'cell'], -1, true), null, 'no target cell drawn');
+});
+
+test('gridGap: beside a ticked tile left drawn, the gap that tile sits in', () => {
+    // Application: Resume, Cover letter, Transcript, References, Portfolio
+    // with Resume, Transcript and Portfolio ticked and Resume dragged; then
+    // Supporting documents (2 files) and Signatures (a divider, 1 file).
+    const p = packetOf([{ files: 5 }, { files: 2 }, { files: 1, divider: true }], { cover: true });
+    const a = p.sections[0].items;
+    const moved = new Set([a[0].id, a[2].id, a[4].id]);
+    const kids = drawChildren(p, { moved, cover: true });
+    const cells = kids.filter(c => c.drawn).map(c => c.cell);
+    const drawn = kids.map(c => c.drawn);
+    const transcript = kids.findIndex(c => c.cell.id === a[2].id);
+    const slot = (k, after) => {
+        const gap = C.gridGap(drawn, k, after);
+        return C.gridSlot(cells, gap.q, gap.side).slot;
+    };
+    // Passing over Transcript from its left puts the placeholder after it,
+    // between Cover letter and References: Application, after Cover letter.
+    assert.deepEqual(slot(transcript, true), { section: 's1', index: 1 });
+    assert.deepEqual(slot(transcript, false), { section: 's1', index: 1 });
+    // Portfolio, the last of Application: after it leans on References
+    // (Application's end), before it on the next section's first file.
+    const portfolio = kids.findIndex(c => c.cell.id === a[4].id);
+    assert.deepEqual(slot(portfolio, true), { section: 's1', index: 2 });
+    assert.deepEqual(slot(portfolio, false), { section: 's2', index: 0 });
+    // Resume, the first cell after the cover.
+    const resume = kids.findIndex(c => c.cell.id === a[0].id);
+    assert.deepEqual(slot(resume, false), { section: 's1', index: 0 });
+    // The last section's end is only reached past the last target cell.
+    assert.deepEqual(C.gridSlot(cells, C.gridGap(drawn, -1, true).q, 'after').slot, { section: 's3', index: 1 });
+});
+
+test('gridGap sweep: the gap is the placeholder\'s among the cells, wherever moved tiles are drawn', () => {
+    let checked = 0;
+    for (const g of generatedGrids()) {
+        // Multi-drags: each section's whole run, and the first and last
+        // drawn files of the packet together.
+        const open = g.packet.sections.filter(s => !g.folded.has(s.id)).flatMap(s => s.items.map(it => it.id));
+        const sets = movedSets(g.packet, g.folded).filter(s => s.size > 1);
+        if (open.length > 1) sets.push(new Set([open[0], open[open.length - 1]]));
+        for (const moved of sets) {
+            const opts = { moved, folded: g.folded, cover: g.cover, contents: g.contents };
+            const kids = drawChildren(g.packet, opts);
+            const cells = kids.filter(c => c.drawn).map(c => c.cell);
+            assert.deepEqual(cells.map(c => c.kind), drawCells(g.packet, opts).map(c => c.kind), 'the drawn cells are the cells');
+            const drawn = kids.map(c => c.drawn);
+            const firstSection = cells.findIndex(c => TARGET.has(c.kind));
+            kids.forEach((kid, k) => {
+                if (kid.drawn === 'cell') return;
+                for (const after of [false, true]) {
+                    const label = JSON.stringify(g.spec) + ' child ' + k + (after ? ' after' : ' before');
+                    const gap = C.gridGap(drawn, k, after);
+                    const want = placeholderGap(kids, k, after);
+                    assert.equal(gap.q, want.q, label + ': the placeholder\'s gap');
+                    if (want.beside) assert.equal(after ? cells[gap.q - 1] : cells[gap.q], want.beside, label + ': leans on the cell it is beside');
+                    const hit = C.gridSlot(cells, gap.q, gap.side);
+                    if (!hit) {
+                        assert.equal(gap.q, firstSection, label + ' refused');
+                        continue;
+                    }
+                    const near = [cells[gap.q - 1], cells[gap.q]].filter(Boolean).map(c => c.section);
+                    assert.ok(near.includes(hit.slot.section), label + ': lands in a section beside the gap, not ' + hit.slot.section);
+                }
+                checked++;
+            });
+        }
+    }
+    assert.ok(checked > 1000, 'swept ' + checked + ' children');
+});
+
 // ---- gridDropTarget ----
 
 // Four columns of 100 px with 26 px gaps, rows 150 px tall with 44 px gaps.
