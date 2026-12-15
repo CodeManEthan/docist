@@ -596,6 +596,12 @@
     .pk-check {
         opacity: 1;
     }
+
+    .pk-gcell .pk-gpill,
+    .pk-gtile .pk-ggrip,
+    .pk-gplus {
+        opacity: 1;
+    }
 }
 
 /* ---- Drag feedback (SortableJS classes set in packet.js) ---- */
@@ -1658,6 +1664,394 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     padding-right: 8px;
 }
 
+.pk-gcell {
+    position: relative;
+    min-width: 0;
+}
+
+.pk-gdot {
+    flex: none;
+    width: 0.62em;
+    height: 0.62em;
+    margin-top: 0.34em;
+    border-radius: 50%;
+    background: var(--sec);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sec) 22%, transparent);
+}
+
+.pk-grid:not(.pk-gsections) .pk-gdot {
+    display: none;
+}
+
+.pk-gfirst .pk-gcap,
+.pk-gempty .pk-gcap {
+    border-bottom-width: 3px;
+}
+
+/* Controls: hidden by opacity only, so they stay in the tab order, and
+   shown on hover, on focus anywhere in the tile and on touch. */
+.pk-gpill {
+    position: absolute;
+    z-index: 6;
+    top: -6px;
+    right: 0;
+    display: flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 0 10px 10px 0;
+    background: rgba(20, 20, 26, 0.94);
+    box-shadow: 0 0 0 1px var(--line-strong), 0 8px 18px -6px #000;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+
+.pk-ggen .pk-gpill,
+.pk-gdiv .pk-gpill {
+    border-radius: 10px;
+}
+
+.pk-gpill .pk-ibtn {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    color: #d6d6de;
+}
+
+.pk-gtile {
+    --pn: 2;
+    container-type: inline-size;
+}
+
+.pk-gtile.pk-ghasshow {
+    --pn: 3;
+}
+
+.pk-gtiny .pk-gtile.pk-ghasshow {
+    --pn: 2;
+}
+
+.pk-gtiny .pk-gshow {
+    display: none;
+}
+
+/* The grip sits at the pill's left end; it comes first in the tile so the
+   tab order matches the list card's. */
+.pk-ggrip {
+    position: absolute;
+    z-index: 6;
+    top: -6px;
+    right: calc(var(--pn) * 28px + 4px);
+    min-width: 24px;
+    min-height: 32px;
+    border-radius: 10px 0 0 10px;
+    background: rgba(20, 20, 26, 0.94);
+    box-shadow: 0 0 0 1px var(--line-strong), 0 8px 18px -6px #000;
+    color: #d6d6de;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+
+.pk-gtile .pk-check {
+    position: absolute;
+    z-index: 4;
+    top: 8px;
+    left: 6px;
+    width: 18px;
+    height: 18px;
+    box-sizing: content-box;
+    padding: 3px;
+}
+
+.pk-gfirst .pk-gpill,
+.pk-gfirst .pk-ggrip {
+    top: 8px;
+}
+
+.pk-gfirst .pk-gpill {
+    right: 16px;
+}
+
+.pk-gfirst .pk-ggrip {
+    right: calc(var(--pn) * 28px + 20px);
+}
+
+.pk-gfirst .pk-check {
+    top: 12px;
+}
+
+.pk-gcell:hover .pk-gpill,
+.pk-gcell:focus-within .pk-gpill,
+.pk-gtile:hover .pk-ggrip,
+.pk-gtile:focus-within .pk-ggrip,
+.pk-gtile:hover .pk-check,
+.pk-gtile:focus-within .pk-check {
+    opacity: 1;
+}
+
+.pk-gfirst:hover .pk-paper {
+    transform: none;
+}
+
+.pk-gplus {
+    position: absolute;
+    z-index: 5;
+    top: 36%;
+    right: -13px;
+    width: 24px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    background: var(--paper);
+    color: var(--muted);
+    font: 600 15px/1 var(--font);
+    transform: translate(50%, -50%);
+    cursor: pointer;
+    opacity: 0;
+}
+
+.pk-gplus.pk-gplus-start {
+    right: auto;
+    left: 0;
+    transform: translate(-50%, -50%);
+}
+
+.pk-gplus:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.pk-gtile:hover .pk-gplus,
+.pk-gtile:focus-within .pk-gplus {
+    opacity: 1;
+}
+
+.pk-gtile.pk-sel .pk-paper .pk-sheet {
+    box-shadow: 0 0 0 3px var(--accent), 0 6px 10px -2px rgba(0, 0, 0, 0.55);
+}
+
+.pk-gtile.pk-held .pk-paper {
+    outline: 2px dashed var(--accent);
+    outline-offset: 5px;
+}
+
+/* The folder tab on a section's first tile. */
+.pk-gtab {
+    position: absolute;
+    z-index: 5;
+    top: -28px;
+    left: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    max-width: calc(100% + 12px);
+    height: 30px;
+    padding: 0 3px 2px 9px;
+    border-radius: 8px 8px 0 0;
+    background: var(--sec);
+    color: var(--sec-ink);
+    font-size: max(12px, 0.85em);
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 -6px 14px -8px rgba(0, 0, 0, 0.8);
+}
+
+.pk-gtab.pk-gwide {
+    max-width: calc(200% + 14px);
+}
+
+.pk-gtab-name {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: inherit;
+    font: inherit;
+    letter-spacing: 0.005em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pk-gtab-cnt {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: rgba(0, 0, 0, 0.17);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.pk-gtab-btn {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.12);
+    color: var(--sec-ink);
+    cursor: pointer;
+}
+
+.pk-gtab-btn:hover {
+    background: rgba(0, 0, 0, 0.26);
+}
+
+.pk-gtab-btn:focus-visible {
+    outline-color: var(--sec-ink);
+}
+
+.pk-gfirst .pk-paper .pk-sheet {
+    border-radius: 0 2px 2px 2px;
+    box-shadow: 0 -3px 0 0 var(--sec), 0 0 0 1px rgba(0, 0, 0, 0.25), 0 6px 10px -2px rgba(0, 0, 0, 0.55), 0 18px 30px -10px rgba(0, 0, 0, 0.75);
+}
+
+.pk-gsmall .pk-gtab {
+    gap: 4px;
+    padding-left: 7px;
+    font-size: 11px;
+}
+
+/* Generated, empty and end tiles. */
+.pk-ggen .pk-paper .pk-sheet,
+.pk-gdiv .pk-paper .pk-sheet {
+    outline: 1px dashed var(--line-strong);
+    outline-offset: 3px;
+}
+
+.pk-ggen .pk-gcap,
+.pk-gdiv .pk-gcap {
+    border-bottom-style: dashed;
+}
+
+.pk-gempty-sheet {
+    display: grid;
+    place-items: center;
+    padding: 12%;
+    border: 2px dashed var(--line-strong);
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted);
+    font-size: max(11px, 0.86em);
+    line-height: 1.4;
+    text-align: center;
+}
+
+.pk-gempty .pk-paper .pk-sheet {
+    box-shadow: none;
+}
+
+.pk-gempty.pk-gfirst .pk-paper .pk-sheet {
+    border-top: 3px solid var(--sec);
+    border-radius: 0 3px 3px 3px;
+}
+
+.pk-gend {
+    display: grid;
+}
+
+.pk-gend-btn {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 6px;
+    min-height: 120px;
+    margin-right: 10px;
+    padding: 10px;
+    border: 2px dashed var(--line-strong);
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: max(11px, 0.9em);
+    text-align: center;
+    cursor: pointer;
+}
+
+.pk-gend-btn b {
+    color: var(--ink);
+    font-size: 1.7em;
+    font-weight: 500;
+    line-height: 1;
+}
+
+.pk-gend-btn:hover {
+    border-color: var(--accent);
+    color: var(--ink);
+}
+
+/* A file that isn't ready: its status on a waiting sheet, with its
+   actions on the sheet from 160 px up. */
+.pk-gwait {
+    display: grid;
+    place-items: center;
+    padding: 10%;
+}
+
+.pk-gwait-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    color: var(--ink-soft);
+    font-size: max(11px, 0.86em);
+    line-height: 1.35;
+    text-align: center;
+}
+
+.pk-gbad .pk-paper .pk-sheet {
+    box-shadow: 0 0 0 2px var(--accent), 0 6px 10px -2px rgba(0, 0, 0, 0.55);
+}
+
+.pk-gacts {
+    position: absolute;
+    z-index: 4;
+    top: 0;
+    left: 0;
+    right: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 8px;
+    transform: translateY(calc((100cqw - 10px) * 0.82));
+}
+
+.pk-gsmall .pk-gacts {
+    display: none;
+}
+
+/* The legend: a dot and name per section, above the grid. */
+.pk-glegend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin: 0 0 6px;
+    color: var(--ink-soft);
+    font-size: 0.82em;
+}
+
+.pk-gleg {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.pk-gleg i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--sec);
+}
+
 @media (max-width: 640px) {
     .pk-grid {
         column-gap: 12px;
@@ -1675,5 +2069,10 @@ button.pk-gc-row:focus-visible .pk-gc-t {
 
     .pk-gtile:hover .pk-paper {
         transform: none;
+    }
+
+    .pk-gpill,
+    .pk-ggrip {
+        transition: none;
     }
 }
