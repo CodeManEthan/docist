@@ -3481,13 +3481,17 @@ function initPacket() {
             el.classList.remove('pk-msel');
         });
     }
-    // The count badge on the dragged copy. Sortable draws that copy on the
-    // first pointer move, after onStart, by cloning the item into <body>,
-    // so the count is set on the copy when it appears.
+    // The count badge on the dragged copy. Sortable clones the item into
+    // <body> as that copy, so a count set on the item never reaches it: the
+    // count is set on the copy, which is already there when onStart runs,
+    // or else when it is added.
     let badgeWatch = null;
     function badgeTheCopy(n) {
         if (badgeWatch) { badgeWatch.disconnect(); badgeWatch = null; }
-        if (n < 2 || typeof MutationObserver === 'undefined') return;
+        if (n < 2) return;
+        const now = document.querySelector('body > .pk-dragging');
+        if (now) { now.dataset.count = n; return; }
+        if (typeof MutationObserver === 'undefined') return;
         badgeWatch = new MutationObserver(() => {
             const copy = document.querySelector('body > .pk-dragging');
             if (!copy) return;
