@@ -1901,8 +1901,16 @@ function initPacket() {
     }
 
     // ---- Selection ----
+    // The selectors that differ between the views: a file's card or tile,
+    // and the opener focus lands on.
+    function fileSel() {
+        return ui.view === 'grid' ? '#pkGrid > .pk-gtile' : '.pk-items > .pk-card';
+    }
+    function openerSel() {
+        return ui.view === 'grid' ? '.pk-gopen' : '.pk-open';
+    }
     function viewKeys(kind) {
-        return Array.from(list.querySelectorAll(kind === 'p' ? '.pk-tile' : '.pk-items > .pk-card')).map(el => el.dataset.key);
+        return Array.from(list.querySelectorAll(kind === 'p' ? '.pk-tile' : fileSel())).map(el => el.dataset.key);
     }
     function selKind() {
         const first = ui.sel.values().next().value;
@@ -2215,7 +2223,7 @@ function initPacket() {
         }
     }
     function focusFirstCard() {
-        const el = list.querySelector('.pk-open') || $('#pkAddFiles');
+        const el = list.querySelector(openerSel()) || $('#pkAddFiles');
         if (el && !$('#pkWork').hidden) el.focus();
         else $('#pkEmptyAdd').focus();
     }
@@ -2445,7 +2453,7 @@ function initPacket() {
     function removeGenerated(key) {
         if (key === 'g:contents') {
             // Focus goes to the first file card, as after removing a card.
-            const card = list.querySelector('.pk-items > .pk-card');
+            const card = list.querySelector(fileSel());
             if (card) ui.focusKey = card.dataset.key + ':open';
             change(PM.setOption(S.packet, 'contents', false));
             showToast('Removed the contents page.', true);
@@ -2461,7 +2469,9 @@ function initPacket() {
         const sectionId = key.slice('g:div:'.length);
         const found = PM.findSection(S.packet, sectionId);
         if (!found) return;
-        ui.focusKey = 's:' + sectionId + ':plus';
+        // The list's insert button at the section's start; the grid has
+        // none, so its tab menu, which moves to the section's next tile.
+        ui.focusKey = 's:' + sectionId + (ui.view === 'grid' ? ':menu' : ':plus');
         change(PM.setDivider(S.packet, sectionId, false));
         showToast('Removed the divider page of ' + PM.sectionName(found.section) + '.', true);
     }
@@ -2469,7 +2479,7 @@ function initPacket() {
     function focusNear(removedId) {
         // A file card: the cover card is not one, and it stays drawn (in the
         // hidden workspace) after the last file goes.
-        const card = list.querySelector('.pk-items > .pk-card');
+        const card = list.querySelector(fileSel());
         if (card) ui.focusKey = card.dataset.key + ':open';
         render();
         if (!card) $('#pkEmptyAdd').focus();
@@ -2501,7 +2511,7 @@ function initPacket() {
             return;
         }
         if (t.classList.contains('pk-handle')) return;
-        if ((t.classList.contains('pk-open') || t.classList.contains('pk-tile-open')) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if ((t.classList.contains('pk-open') || t.classList.contains('pk-tile-open') || t.classList.contains('pk-gopen')) && !e.ctrlKey && !e.metaKey && !e.altKey) {
             arrowNav(e, t);
         }
     });
@@ -2540,6 +2550,12 @@ function initPacket() {
             if (el && !document.activeElement.closest('#pkList')) el.focus();
             return;
         }
+        if (ui.view === 'grid' && ui.grab.key[0] === 'c' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault();
+            e.stopPropagation();
+            gridRowMove(ui.grab.key.slice(2), e.key === 'ArrowUp' ? -1 : 1);
+            return;
+        }
         const where = { ArrowUp: 'earlier', ArrowLeft: 'earlier', ArrowDown: 'later', ArrowRight: 'later', Home: 'start', End: 'end' }[e.key];
         if (!where) return;
         e.preventDefault();
@@ -2550,6 +2566,17 @@ function initPacket() {
             ui.focusKey = newKey + ':handle';
             render();
         }
+    }
+    // A held grid tile one row up or down, by gridRowDest over the grid as
+    // drawn; each step is live, as the arrow steps are.
+    function gridRowMove(id, dir) {
+        const { cells, els } = gridCells(null);
+        const from = els.findIndex(el => el.dataset.key === 'c:' + id);
+        const tracks = gridLayout();
+        const hit = from === -1 || !tracks ? null : gridRowDest(cells, from, tracks.cols, dir);
+        if (!hit) { say(describeItem(id) + ' is already in the ' + (dir < 0 ? 'first' : 'last') + ' row.', true); return; }
+        if (hit.open) ui.collapsed.delete(hit.open);
+        moveItemsTo([id], hit.slot, true);
     }
     function grabName(key) {
         return key[0] === 'c' ? describeItem(key.slice(2)) : 'page ' + pageLabel({ item: key.split(':')[1], index: Number(key.split(':')[2]) });
@@ -2569,13 +2596,17 @@ function initPacket() {
     });
     function arrowNav(e, el) {
         const tile = el.classList.contains('pk-tile-open');
-        const all = Array.from(list.querySelectorAll(tile ? '.pk-tile-open' : '.pk-open'));
+        // Page tiles and grid tiles sit in rows: Up and Down go by geometry.
+        const rows = tile || el.classList.contains('pk-gopen');
+        const all = Array.from(list.querySelectorAll(tile ? '.pk-tile-open' : rows ? '#pkGrid .pk-gopen' : '.pk-open'));
         const i = all.indexOf(el);
         let j = -1;
         if (e.key === 'ArrowLeft') j = i - 1;
         else if (e.key === 'ArrowRight') j = i + 1;
+        else if (e.key === 'Home') j = 0;
+        else if (e.key === 'End') j = all.length - 1;
         else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-            if (!tile) j = i + (e.key === 'ArrowUp' ? -1 : 1);
+            if (!rows) j = i + (e.key === 'ArrowUp' ? -1 : 1);
             else {
                 // The tile in the row above or below, nearest by x.
                 const r = el.getBoundingClientRect();
@@ -2615,8 +2646,8 @@ function initPacket() {
         // next tap.
         suppressClick = false;
         if (e.pointerType !== 'touch') return;
-        const opener = e.target.closest('.pk-open, .pk-tile-open');
-        if (!opener || e.target.closest('.pk-handle') || opener.closest('.pk-card-flag')) return;
+        const opener = e.target.closest('.pk-open, .pk-tile-open, .pk-gopen');
+        if (!opener || e.target.closest('.pk-handle') || opener.closest('.pk-card-flag, .pk-ggen, .pk-gdiv, .pk-gempty, .pk-gend')) return;
         const key = opener.closest('[data-key]').dataset.key;
         press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => {
             press = null;
@@ -2633,7 +2664,7 @@ function initPacket() {
         press = null;
     };
     ['pointermove', 'pointerup', 'pointercancel'].forEach(t => list.addEventListener(t, cancelPress));
-    list.addEventListener('contextmenu', e => { if (e.target.closest('.pk-open, .pk-tile-open') && coarse) e.preventDefault(); });
+    list.addEventListener('contextmenu', e => { if (e.target.closest('.pk-open, .pk-tile-open, .pk-gopen') && coarse) e.preventDefault(); });
 
     // ---- Bulk bar ----
     $('#pkBulk').addEventListener('click', e => {
@@ -2732,7 +2763,7 @@ function initPacket() {
             fkey = b.dataset.gen + ':open';
             if (b.dataset.gen.startsWith('g:div:')) section = b.dataset.gen.slice('g:div:'.length);
         } else {
-            fkey = 's:' + section + ':name';
+            fkey = 's:' + section + (ui.view === 'grid' ? ':menu' : ':name');
             section = null;
         }
         if (section && ui.collapsed.has(section)) { ui.collapsed.delete(section); render(); }
@@ -3109,7 +3140,7 @@ function initPacket() {
     // its card, then the nearest card that remains.
     function previewReturn(pv) {
         const find = fkey => list.querySelector('[data-fkey="' + fkey + '"]');
-        if (!pv) return list.querySelector('.pk-open');
+        if (!pv) return list.querySelector(openerSel());
         let el = pv.openerKey ? find(pv.openerKey) : null;
         if (el) return el;
         if (pv.openerItem) {
@@ -3124,7 +3155,7 @@ function initPacket() {
                 if (el) return el;
             }
         }
-        return list.querySelector('.pk-open');
+        return list.querySelector(openerSel());
     }
     function currentPage() {
         const pv = ui.preview;
