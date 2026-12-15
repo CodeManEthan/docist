@@ -1032,14 +1032,29 @@ function initPacket() {
         });
         return out;
     }
+    // In grid view a desktop drop reads both coordinates against the
+    // tiles' boxes, and the line is a vertical bar beside the gap.
+    function gridDrop(e) {
+        return $('#pkWork').hidden || !$('#pkGrid') ? null : gridDropTarget(e.clientX, e.clientY, gridCells(null, true).cells);
+    }
     document.addEventListener('dragover', e => {
         if (!hasFiles(e)) return;
         e.preventDefault();
         main.classList.add('pk-dragover');
-        const { line } = dropTarget(e.clientY, dropLayout());
         const mr = main.getBoundingClientRect();
-        const top = line == null ? $('#pkList').getBoundingClientRect().top : line;
-        dropline.style.top = (top - mr.top) + 'px';
+        const hit = ui.view === 'grid' ? gridDrop(e) : null;
+        dropline.classList.toggle('pk-dropline-v', !!(hit && hit.bar));
+        if (hit && hit.bar) {
+            dropline.style.top = (hit.bar.top - mr.top) + 'px';
+            dropline.style.left = (hit.bar.x - mr.left) + 'px';
+            dropline.style.height = (hit.bar.bottom - hit.bar.top) + 'px';
+        } else {
+            const { line } = dropTarget(e.clientY, dropLayout());
+            const top = line == null ? $('#pkList').getBoundingClientRect().top : line;
+            dropline.style.top = (top - mr.top) + 'px';
+            dropline.style.left = '';
+            dropline.style.height = '';
+        }
         dropline.hidden = false;
     });
     document.addEventListener('dragleave', e => {
@@ -1050,7 +1065,8 @@ function initPacket() {
         e.preventDefault();
         dropline.hidden = true;
         main.classList.remove('pk-dragover');
-        const { slot, open } = dropTarget(e.clientY, dropLayout());
+        const hit = ui.view === 'grid' ? gridDrop(e) : null;
+        const { slot, open } = hit || dropTarget(e.clientY, dropLayout());
         if (open) ui.collapsed.delete(open);
         addFileList(e.dataTransfer.files, slot);
     });
@@ -1623,6 +1639,38 @@ function initPacket() {
             tab.classList.toggle('pk-gwide', !!next && next.offsetTop === cell.offsetTop && !next.querySelector('.pk-gtab') && !next.classList.contains('pk-gend'));
         });
     }
+    // The grid as drawn, as gridSlot's cells, with their elements: hidden
+    // reserve tiles and the tiles `skip` names (the ones being moved) left
+    // out, so a file's index counts its section without them. `boxes` adds
+    // each cell's box for gridDropTarget.
+    function gridCells(skip, boxes) {
+        const grid = $('#pkGrid');
+        const cells = [];
+        const els = [];
+        if (!grid) return { cells, els };
+        const seen = new Map();
+        Array.from(grid.children).forEach(el => {
+            if (el.style.display === 'none' || (skip && skip.has(el.dataset.key))) return;
+            const section = el.dataset.section;
+            let cell;
+            if (el.classList.contains('pk-gtile')) {
+                const index = seen.get(section) || 0;
+                seen.set(section, index + 1);
+                cell = { kind: 'file', section, index };
+            } else if (el.classList.contains('pk-gdiv')) cell = { kind: 'divider', section };
+            else if (el.classList.contains('pk-gempty')) cell = { kind: 'empty', section };
+            else if (el.classList.contains('pk-ggen')) cell = { kind: 'gen' };
+            else if (el.classList.contains('pk-gend')) cell = { kind: 'end' };
+            else return;
+            if (boxes) {
+                const r = el.getBoundingClientRect();
+                Object.assign(cell, { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+            }
+            cells.push(cell);
+            els.push(el);
+        });
+        return { cells, els };
+    }
     // Columns and their width as drawn, or null outside the grid view.
     function gridLayout() {
         const grid = ui.view === 'grid' ? $('#pkGrid') : null;
@@ -1923,13 +1971,17 @@ function initPacket() {
         const next = PM.moveItems(S.packet, ids, dest);
         if (next === S.packet) return false;
         showItemSection(next, ids[0]);
+        const was = PM.findItem(S.packet, ids[0]);
+        const now = PM.findItem(next, ids[0]);
+        // A move that changes the first file's section names the section.
+        const inSec = next.sections.length > 1 && was && now && was.section.id !== now.section.id ? ', in ' + PM.sectionName(now.section) : '';
         const text = (ids.length === 1 ? 'Moved ' + describeItem(ids[0]) : 'Moved ' + plural(ids.length, 'file'));
         // Set before the render that uses them, so no stale focus target
         // is left for a later render to jump to.
         ui.focusKey = 'c:' + ids[0] + (live ? ':handle' : ':menu');
         ui.flashKey = 'c:' + ids[0];
         if (live) { S = PM.replacePacket(S, next); render(); } else change(next);
-        say(text + ' to ' + itemPosition(ids[0]) + '.', !!live);
+        say(text + ' to ' + itemPosition(ids[0]) + inSec + '.', !!live);
         return true;
     }
     function movePagesTo(targets, dest, live, focusPart) {
@@ -3260,6 +3312,70 @@ function initPacket() {
         }
         return { keys, index };
     }
+    // The grid's one Sortable. Every position SortableJS offers goes
+    // through gridSlot: onMove refuses one with no slot and keeps the slot
+    // of the one it allows, so `pending` is always where the ghost is, and
+    // onEnd moves the files there (a drop that changes nothing records
+    // nothing).
+    function gridSortable(grid) {
+        let pending = null;
+        let moving = new Set();
+        const opts = sortOptions({
+            group: 'pk-grid',
+            draggable: '.pk-gtile, .pk-gdiv, .pk-gempty',
+            handle: coarse ? '.pk-ggrip' : null,
+            filter: 'input, .pk-ibtn, .pk-plus, .pk-gplus, .pk-gtab-btn, .pk-btn, .pk-gdiv, .pk-gempty',
+            onMove(evt) {
+                const { cells, els } = gridCells(moving);
+                let q;
+                let side;
+                const k = els.indexOf(evt.related);
+                if (k === -1) {
+                    // Past the last target cell (the pointer on the end tile).
+                    let last = els.length - 1;
+                    while (last >= 0 && !els[last].matches('.pk-gtile, .pk-gdiv, .pk-gempty')) last--;
+                    q = last + 1;
+                    side = 'after';
+                } else {
+                    side = evt.willInsertAfter ? 'after' : 'before';
+                    q = evt.willInsertAfter ? k + 1 : k;
+                }
+                const hit = gridSlot(cells, q, side);
+                if (!hit) return false;
+                pending = hit;
+                const colour = S.packet.sections.length > 1 ? sectionColour(hit.slot.section) : null;
+                evt.dragged.style.setProperty('--drop', colour ? colour.colour : 'var(--accent)');
+                return true;
+            },
+            onEnd(evt) {
+                const hit = pending;
+                const keys = Array.from(moving);
+                pending = null;
+                moving = new Set();
+                const ids = keys.filter(k => k[0] === 'c').map(k => k.slice(2));
+                if (!hit || !ids.length) { render(); return; }
+                if (hit.open) ui.collapsed.delete(hit.open);
+                if (!moveItemsTo(PM.itemOrder(S.packet).map(e => e.item.id).filter(id => ids.includes(id)), hit.slot, false)) render();
+            },
+        });
+        const baseStart = opts.onStart;
+        opts.onStart = evt => {
+            baseStart(evt);
+            pending = null;
+            // The dragged copy lives on the body: give it the grid's text size.
+            document.body.style.setProperty('--pk-gfont', getComputedStyle(grid).fontSize);
+            const key = evt.item.dataset.key;
+            moving = new Set(ui.sel.has(key) ? Array.from(ui.sel).filter(k => k[0] === 'c') : [key]);
+            // A section whose every drawn file is moving shows its reserve
+            // empty tile, so it keeps a cell to drop back into.
+            S.packet.sections.forEach(sec => {
+                const tiles = Array.from(grid.querySelectorAll(':scope > .pk-gtile[data-section="' + sec.id + '"]'));
+                const reserve = grid.querySelector(':scope > .pk-gempty[data-section="' + sec.id + '"]');
+                if (tiles.length && reserve && tiles.every(el => moving.has(el.dataset.key))) reserve.style.display = '';
+            });
+        };
+        return new Sortable(grid, opts);
+    }
     function bindSortables() {
         sortables.forEach(s => s.destroy());
         sortables = [];
@@ -3277,6 +3393,8 @@ function initPacket() {
                 },
             })));
         });
+        const grid = $('#pkGrid');
+        if (grid) sortables.push(gridSortable(grid));
         list.querySelectorAll('.pk-pages').forEach(el => {
             sortables.push(new Sortable(el, sortOptions({
                 group: 'pk-pages',

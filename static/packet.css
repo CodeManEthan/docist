@@ -2052,6 +2052,44 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     background: var(--sec);
 }
 
+/* Dragging in the grid: the placeholder takes the colour of the section
+   the drop would land in; a desktop drop shows a vertical bar. */
+.pk-grid > .pk-ghost {
+    opacity: 0.55;
+}
+
+.pk-grid > .pk-ghost .pk-paper {
+    outline: 3px dashed var(--drop, var(--accent));
+    outline-offset: 5px;
+    border-radius: 3px;
+}
+
+.pk-grid > .pk-ghost .pk-gpill,
+.pk-grid > .pk-ghost .pk-gplus,
+.pk-grid > .pk-ghost .pk-ggrip {
+    opacity: 0;
+}
+
+.pk-gtile.pk-dragging {
+    font-size: var(--pk-gfont, 13px);
+    border-radius: 4px;
+}
+
+.pk-dropline.pk-dropline-v {
+    right: auto;
+    width: 4px;
+    margin-left: -2px;
+}
+
+.pk-dropline.pk-dropline-v span {
+    top: auto;
+    bottom: -28px;
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+
 /* The pages panel: floats over the grid under the open file's row. */
 .pk-gridview #pkList {
     position: relative;
