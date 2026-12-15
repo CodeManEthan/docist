@@ -1529,7 +1529,7 @@ function initPacket() {
         const about = plural(n, 'file') + (n ? ', ' + files.toLowerCase() : '') + (pages ? ', ' + pages : '');
         const position = 'section ' + ctx.position + ' of ' + ctx.sections;
         const held = ui.grab && ui.grab.key === 'f:' + section.id;
-        return '<div class="pk-gcell pk-gfold' + (held ? ' pk-held' : '') + '" data-key="f:' + section.id + '" data-section="' + section.id + '" data-count="' + n + '"' + secStyle(section.id, true) + '>'
+        return '<div class="pk-gcell pk-gfold' + (held ? ' pk-held' : '') + '" data-key="f:' + section.id + '" data-section="' + section.id + '" data-files="' + n + '"' + secStyle(section.id, true) + '>'
             + gridTabHtml(section, n, true)
             + '<button type="button" class="pk-gfold-face" data-act="collapse" data-fkey="f:' + section.id + ':open" aria-expanded="false" aria-label="Expand ' + escapeHtml(name) + ', ' + about
             + '" title="Expand ' + escapeHtml(name) + '">'
@@ -1790,7 +1790,7 @@ function initPacket() {
                 const index = seen.get(section) || 0;
                 seen.set(section, index + 1);
                 cell = { kind: 'file', section, index };
-            } else if (el.classList.contains('pk-gfold')) cell = { kind: 'folded', section, count: Number(el.dataset.count) };
+            } else if (el.classList.contains('pk-gfold')) cell = { kind: 'folded', section, count: Number(el.dataset.files) };
             else if (el.classList.contains('pk-gdiv')) cell = { kind: 'divider', section };
             else if (el.classList.contains('pk-gempty')) cell = { kind: 'empty', section };
             else if (el.classList.contains('pk-ggen')) cell = { kind: 'gen' };
