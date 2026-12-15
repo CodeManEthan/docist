@@ -1849,7 +1849,8 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     box-shadow: 0 0 0 3px var(--accent), 0 6px 10px -2px rgba(0, 0, 0, 0.55);
 }
 
-.pk-gtile.pk-held .pk-paper {
+.pk-gtile.pk-held .pk-paper,
+.pk-gfold.pk-held .pk-paper {
     outline: 2px dashed var(--accent);
     outline-offset: 5px;
 }
@@ -2340,6 +2341,13 @@ button.pk-gc-row:focus-visible .pk-gc-t {
 .pk-gtile.pk-dragging {
     font-size: var(--pk-gfont, 13px);
     border-radius: 4px;
+}
+
+/* The dragged copy of a folded tile lives on the body, outside the grid
+   that sets its size. */
+.pk-gfold.pk-dragging {
+    --tile: var(--pk-gtile, 180px);
+    font-size: var(--pk-gfont, 13px);
 }
 
 .pk-dropline.pk-dropline-v {

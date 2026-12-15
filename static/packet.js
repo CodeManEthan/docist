@@ -600,6 +600,24 @@ function gridRowDest(cells, from, cols, dir) {
     return hit;
 }
 
+// Where a dragged folded section lands. `cells` is the grid as drawn
+// without its folded tile. The rule: a section drops only at a section
+// boundary, a gap whose two sides belong to different sections, the grid's
+// start and the cover and contents tiles counting as before every section
+// and the end tile as after every section. Its new place is the number of
+// sections whose cells come before the gap. null inside a section, between
+// the cover and contents, or after the end tile.
+function gridSectionDest(cells, q) {
+    if (!(q >= 0 && q <= cells.length)) return null;
+    const side = cell => (cell.kind === 'gen' ? '<' : cell.kind === 'end' ? '>' : cell.section);
+    const left = q > 0 ? side(cells[q - 1]) : '<';
+    const right = q < cells.length ? side(cells[q]) : '>';
+    if (left === right) return null;
+    const before = new Set();
+    for (let i = 0; i < q; i++) if (isSectionCell(cells[i])) before.add(cells[i].section);
+    return before.size;
+}
+
 // The focus key after section `deletedId` of `before` was deleted, giving
 // `after` (focus stays with what was acted on). While headings show,
 // the section that took its contents keeps focus on its menu. With one
@@ -1510,7 +1528,8 @@ function initPacket() {
         const pages = sectionPagesText(entries, plan);
         const about = plural(n, 'file') + (n ? ', ' + files.toLowerCase() : '') + (pages ? ', ' + pages : '');
         const position = 'section ' + ctx.position + ' of ' + ctx.sections;
-        return '<div class="pk-gcell pk-gfold pk-gfold-' + S.packet.options.paper + '" data-key="f:' + section.id + '" data-section="' + section.id + '" data-count="' + n + '"' + secStyle(section.id, true) + '>'
+        const held = ui.grab && ui.grab.key === 'f:' + section.id;
+        return '<div class="pk-gcell pk-gfold pk-gfold-' + S.packet.options.paper + (held ? ' pk-held' : '') + '" data-key="f:' + section.id + '" data-section="' + section.id + '" data-count="' + n + '"' + secStyle(section.id, true) + '>'
             + gridTabHtml(section, n, true)
             + '<span class="pk-handle pk-ggrip pk-gfold-grip" role="application" tabindex="0" data-fkey="f:' + section.id + ':handle" aria-roledescription="drag handle" aria-label="Move section '
             + escapeHtml(name) + ', ' + position + '. Space picks it up, arrow keys move it, Space drops." title="Drag to move the whole section">' + ICON.grip + '</span>'
@@ -1814,7 +1833,7 @@ function initPacket() {
     }
     const HOWTO = {
         list: $('#pkMain .pk-howto') ? $('#pkMain .pk-howto').textContent : '',
-        grid: 'Click a tile to preview it. Drag a tile to move it, or use the \u2026 menu. Drop files anywhere in the grid. Ctrl- or Shift-click, or tick the boxes, to select several.',
+        grid: 'Click a tile to preview it. Drag a tile to move it, or use the \u2026 menu. Drag a folded section to move the whole section. Drop files anywhere in the grid. Ctrl- or Shift-click, or tick the boxes, to select several.',
     };
     function renderViewControls() {
         const grid = ui.view === 'grid';
@@ -2106,6 +2125,17 @@ function initPacket() {
         say(text + ' to ' + itemPosition(ids[0]) + inSec + '.', !!live);
         return true;
     }
+    // A whole section to place `to`, as the section menu moves it: one undo
+    // step, or a live step while it is held.
+    function moveSectionTo(sectionId, to, live) {
+        const found = PM.findSection(S.packet, sectionId);
+        const next = found ? PM.moveSection(S.packet, sectionId, to) : S.packet;
+        if (next === S.packet) return false;
+        ui.focusKey = live ? 'f:' + sectionId + ':handle' : 's:' + sectionId + ':menu';
+        if (live) { S = PM.replacePacket(S, next); render(); } else change(next);
+        say('Moved section ' + PM.sectionName(found.section) + ' to position ' + (to + 1) + ' of ' + S.packet.sections.length + '.', !!live);
+        return true;
+    }
     function movePagesTo(targets, dest, live, focusPart) {
         const first = PM.movedFirstIndex(S.packet, S.table, targets, dest);
         const label = targets.length === 1 ? 'page ' + pageLabel(targets[0]) : plural(targets.length, 'page');
@@ -2138,6 +2168,19 @@ function initPacket() {
         return ref ? (ref.src + 1) + ' of ' + found.item.label : '';
     }
     function stepMove(key, where, live) {
+        if (key[0] === 'f') {
+            const id = key.slice(2);
+            const found = PM.findSection(S.packet, id);
+            if (!found) return null;
+            const last = S.packet.sections.length - 1;
+            const to = where === 'start' ? 0 : where === 'end' ? last : found.s + (where === 'earlier' ? -1 : 1);
+            if (to < 0 || to > last || to === found.s) {
+                say('Section ' + PM.sectionName(found.section) + ' is already ' + (where === 'start' || where === 'earlier' ? 'first.' : 'last.'), !!live);
+                return null;
+            }
+            moveSectionTo(id, to, live);
+            return key;
+        }
         if (key[0] === 'c') {
             const id = key.slice(2);
             const dest = PM.itemStepDest(S.packet, id, where);
@@ -2720,6 +2763,10 @@ function initPacket() {
         moveItemsTo([id], hit.slot, true);
     }
     function grabName(key) {
+        if (key[0] === 'f') {
+            const found = PM.findSection(S.packet, key.slice(2));
+            return 'section ' + (found ? PM.sectionName(found.section) : '');
+        }
         return key[0] === 'c' ? describeItem(key.slice(2)) : 'page ' + pageLabel({ item: key.split(':')[1], index: Number(key.split(':')[2]) });
     }
     list.addEventListener('focusout', e => {
@@ -3494,11 +3541,14 @@ function initPacket() {
     function gridSortable(grid) {
         let pending = null;
         let moving = new Set();
+        // A folded tile drags its whole section, to section boundaries only
+        // (gridSectionDest); `pending` is then {to}, its new place.
+        let section = null;
         const opts = sortOptions({
             group: 'pk-grid',
             draggable: GRID_TARGETS,
             handle: coarse ? '.pk-ggrip' : null,
-            filter: 'input, .pk-ibtn, .pk-plus, .pk-gplus, .pk-gtab-btn, .pk-btn, .pk-gdiv, .pk-gempty, .pk-gfold',
+            filter: 'input, .pk-ibtn, .pk-plus, .pk-gplus, .pk-gtab-btn, .pk-btn, .pk-gdiv, .pk-gempty',
             onMove(evt) {
                 const { cells, els } = gridCells(moving);
                 // Each child as gridGap reads it: the other ticked tiles
@@ -3506,6 +3556,12 @@ function initPacket() {
                 const kids = Array.from(grid.children);
                 const drawn = kids.map(el => (!els.includes(el) ? null : el.matches(GRID_TARGETS) ? 'target' : 'cell'));
                 const gap = gridGap(drawn, evt.related === grid ? -1 : kids.indexOf(evt.related), evt.willInsertAfter);
+                if (section) {
+                    const to = gap ? gridSectionDest(cells, gap.q) : null;
+                    if (to == null) return false;
+                    pending = { to };
+                    return true;
+                }
                 const hit = gap && gridSlot(cells, gap.q, gap.side);
                 if (!hit) return false;
                 pending = hit;
@@ -3516,8 +3572,14 @@ function initPacket() {
             onEnd(evt) {
                 const hit = pending;
                 const keys = Array.from(moving);
+                const sectionId = section;
                 pending = null;
                 moving = new Set();
+                section = null;
+                if (sectionId) {
+                    if (!hit || !moveSectionTo(sectionId, hit.to, false)) render();
+                    return;
+                }
                 const ids = keys.filter(k => k[0] === 'c').map(k => k.slice(2));
                 if (!hit || !ids.length) { render(); return; }
                 if (hit.open) openSection(hit.open);
@@ -3530,8 +3592,15 @@ function initPacket() {
             pending = null;
             // The dragged copy lives on the body: give it the grid's text size.
             document.body.style.setProperty('--pk-gfont', getComputedStyle(grid).fontSize);
+            document.body.style.setProperty('--pk-gtile', ui.tile + 'px');
             const key = evt.item.dataset.key;
+            section = key[0] === 'f' ? key.slice(2) : null;
             moving = new Set(ui.sel.has(key) ? Array.from(ui.sel).filter(k => k[0] === 'c') : [key]);
+            if (section) {
+                const colour = sectionColour(section);
+                evt.item.style.setProperty('--drop', colour.colour);
+                return;
+            }
             // A section whose every drawn file is moving shows its reserve
             // empty tile, so it keeps a cell to drop back into.
             S.packet.sections.forEach(sec => {
@@ -3644,6 +3713,7 @@ if (typeof module !== 'undefined' && module.exports) {
         gridGap,
         gridDropTarget,
         gridRowDest,
+        gridSectionDest,
         sectionDeleteFocus,
         createPending,
         itemCodeText,

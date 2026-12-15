@@ -40,8 +40,9 @@ function drawCells(packet, opts) {
     if (o.cover) cells.push({ kind: 'gen' });
     if (o.contents) cells.push({ kind: 'gen' });
     packet.sections.forEach(sec => {
-        // A folded section is one tile, its divider inside the fold.
-        if (folded.has(sec.id) && sec.items.length) {
+        // A folded section is one tile, its divider inside the fold. An
+        // empty section folds too: the page draws its folded tile.
+        if (folded.has(sec.id)) {
             cells.push({ kind: 'folded', section: sec.id, count: sec.items.length });
             return;
         }
@@ -81,6 +82,7 @@ const PATTERNS = [
     { files: 1 }, { files: 1, divider: true },
     { files: 3 }, { files: 3, divider: true },
     { files: 2, folded: true }, { files: 3, divider: true, folded: true },
+    { files: 0, folded: true },
 ];
 
 function* generatedGrids() {
@@ -297,7 +299,7 @@ function drawChildren(packet, opts) {
     if (o.cover) cell('cell', { kind: 'gen' });
     if (o.contents) cell('cell', { kind: 'gen' });
     packet.sections.forEach(sec => {
-        if (folded.has(sec.id) && sec.items.length) {
+        if (folded.has(sec.id)) {
             cell('target', { kind: 'folded', section: sec.id, count: sec.items.length });
             return;
         }
@@ -528,6 +530,87 @@ test('gridRowDest sweep: every row move names a real slot that changes the packe
                     assert.notEqual(M.moveItems(g.packet, [cell.id], hit.slot), g.packet, label + ' moves the file');
                 }
             }
+        });
+    }
+});
+
+// ---- gridSectionDest ----
+
+// The grid as drawn while folded section `id` is dragged: every section in
+// `folded` and `id` drawn folded, then `id`'s tile taken out.
+function sectionDragCells(packet, id, opts) {
+    const o = opts || {};
+    const folded = new Set(o.folded || []);
+    folded.add(id);
+    return drawCells(packet, { folded, cover: o.cover, contents: o.contents }).filter(c => !(c.kind === 'folded' && c.section === id));
+}
+
+test('gridSectionDest: first place before a first-section divider or empty tile', () => {
+    const p = packetOf([{ files: 2, divider: true }, { files: 1 }, { files: 2 }]);
+    const cells = sectionDragCells(p, 's3', { cover: true });
+    // [cover][div s1][s1][s1][s2][end]
+    assert.equal(C.gridSectionDest(cells, 1), 0, 'after the cover, before the divider');
+    assert.equal(C.gridSectionDest(cells, 0), null, 'before the cover is never a place');
+    assert.equal(C.gridSectionDest(cells, 2), null, 'between the divider and its files');
+    const e = packetOf([{ files: 0 }, { files: 1 }, { files: 2 }]);
+    const cellsE = sectionDragCells(e, 's3');
+    // [empty s1][s2][end]
+    assert.equal(cellsE[0].kind, 'empty');
+    assert.equal(C.gridSectionDest(cellsE, 0), 0, 'before the first section\'s empty tile');
+    assert.equal(C.gridSectionDest(cellsE, 1), 1, 'between the empty section and the next');
+});
+
+test('gridSectionDest: last place, between sections, and null inside one', () => {
+    const p = packetOf([{ files: 2 }, { files: 3 }, { files: 1 }]);
+    const cells = sectionDragCells(p, 's1', { cover: true, contents: true });
+    // [cover][contents][s2 x3][s3][end]
+    assert.equal(C.gridSectionDest(cells, 1), null, 'between the cover and contents');
+    assert.equal(C.gridSectionDest(cells, 2), 0, 'first place, after the generated tiles');
+    assert.equal(C.gridSectionDest(cells, 3), null, 'inside s2');
+    assert.equal(C.gridSectionDest(cells, 4), null, 'inside s2');
+    assert.equal(C.gridSectionDest(cells, 5), 1, 'between s2 and s3');
+    assert.equal(C.gridSectionDest(cells, 6), 2, 'last place, before the end tile');
+    assert.equal(C.gridSectionDest(cells, 7), null, 'after the end tile');
+    assert.equal(C.gridSectionDest(cells, -1), null);
+    assert.equal(C.gridSectionDest(cells, 8), null);
+});
+
+test('gridSectionDest: a drop back at its own boundary gives its own index', () => {
+    const p = packetOf([{ files: 2 }, { files: 3 }, { files: 1 }]);
+    const cells = sectionDragCells(p, 's2', { folded: ['s3'] });
+    // [s1][s1][folded s3][end]
+    assert.equal(C.gridSectionDest(cells, 2), 1);
+    assert.equal(M.moveSection(p, 's2', 1), p, 'the packet object is unchanged');
+    assert.equal(C.gridSectionDest(cells, 0), 0);
+    assert.equal(C.gridSectionDest(cells, 3), 2);
+    assert.deepEqual(M.moveSection(p, 's2', 2).sections.map(s => s.id), ['s1', 's3', 's2']);
+});
+
+test('gridSectionDest sweep: every place is reachable, and each lands where its gap is', () => {
+    for (const g of generatedGrids()) {
+        // One section shows no tab, so it never folds.
+        if (g.packet.sections.length < 2) continue;
+        const ids = g.packet.sections.map(s => s.id);
+        ids.forEach(id => {
+            const cells = sectionDragCells(g.packet, id, { folded: g.folded, cover: g.cover, contents: g.contents });
+            const label = JSON.stringify(g.spec) + ' dragging ' + id;
+            const got = new Set();
+            const gaps = new Set(reachable(cells).map(r => r.q));
+            for (let q = 0; q <= cells.length; q++) {
+                const to = C.gridSectionDest(cells, q);
+                if (to == null) continue;
+                assert.ok(gaps.has(q), label + ': gap ' + q + ' is a place a drag can reach');
+                got.add(to);
+                // The sections drawn before the gap, then the dragged one,
+                // then the rest.
+                const before = [];
+                cells.slice(0, q).forEach(c => { if (c.section && !before.includes(c.section)) before.push(c.section); });
+                const want = before.concat([id], ids.filter(x => x !== id && !before.includes(x)));
+                const moved = M.moveSection(g.packet, id, to);
+                assert.deepEqual(moved.sections.map(s => s.id), want, label + ' gap ' + q);
+                if (to === ids.indexOf(id)) assert.equal(moved, g.packet, label + ': back in place changes nothing');
+            }
+            assert.deepEqual(Array.from(got).sort(), ids.map((x, i) => i), label + ': every place');
         });
     }
 });
