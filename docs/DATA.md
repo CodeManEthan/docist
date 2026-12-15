@@ -231,10 +231,14 @@ directories older than an hour are removed by the same sweep
 Not stored by the server, but written by Docist's pages:
 
 - Packet Builder drafts under `packet-draft:<tab>`: the packet's layout, file
-  names, stage ids, sizes and hashes (`static/packet-model.js:1337-1358`,
-  `1419-1426`). Pruned on load to the 10 newest and to
-  `DOCIST_STAGING_MAX_HOURS` (`static/packet-model.js:1455-1468`,
-  `static/packet.js:3489`).
+  names, stage ids, sizes and hashes, and `folded`, the ids of the sections
+  folded in the grid or collapsed in the list, kept beside the packet and
+  never sent to the server (`static/packet-model.js:1337-1367`,
+  `1431-1438`). Because the folds are in the draft, a section collapsed in
+  the list or folded in the grid stays so after a reload or a restore; a
+  draft without the key restores with every section open. Pruned on load to
+  the 10 newest and to `DOCIST_STAGING_MAX_HOURS`
+  (`static/packet-model.js:1467-1481`, `static/packet.js:3661`).
 - The chosen paper size, `docist.paper` (`static/paper.js`).
 - The Packet Builder's view, `docist.packet.view` (`list` or `grid`), and
   its grid tile size in pixels, `docist.packet.tile` (`static/packet.js:380-382`).

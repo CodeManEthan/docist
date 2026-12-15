@@ -1027,6 +1027,75 @@ test('a draft whose ids, rotations or stage ids are malformed is not used as giv
     assert.equal(odd.table[HA].status, 'expired', 'a row with a malformed stage id comes back expired');
 });
 
+// A packet of three sections, s1 (two files), s2 and s3 (empty).
+function threeSectionDraft() {
+    const s = twoFiles();
+    let p = M.addSection(s.packet, 'Two');
+    p = M.addSection(p, 'Three');
+    return { packet: p, table: s.table };
+}
+
+test('a draft keeps which sections are folded, in packet order', () => {
+    const { packet, table } = threeSectionDraft();
+    assert.deepEqual(packet.sections.map(sec => sec.id), ['s1', 's2', 's3']);
+    const store = new MemoryStorage();
+    assert.ok(M.saveDraft(store, 'TABfold', packet, table, 10, ['s3', 's1']));
+    const d = M.loadDraft(store, 'TABfold');
+    assert.deepEqual(d.folded, ['s1', 's3']);
+    assert.deepEqual(d.packet, packet);
+    const r = M.restoreDraft(d);
+    assert.deepEqual(r.folded, ['s1', 's3']);
+    assert.deepEqual(r.state.packet, packet);
+    // Saved again from the restore, it reads the same.
+    M.saveDraft(store, 'TABfold', r.state.packet, r.state.table, 11, r.folded);
+    assert.deepEqual(M.loadDraft(store, 'TABfold').folded, ['s1', 's3']);
+});
+
+test('the packet in a draft is the same bytes with and without folds', () => {
+    const { packet, table } = threeSectionDraft();
+    const without = JSON.parse(M.serializeDraft(packet, table, 5));
+    const withFolds = JSON.parse(M.serializeDraft(packet, table, 5, ['s2']));
+    assert.deepEqual(without.folded, []);
+    assert.deepEqual(withFolds.folded, ['s2']);
+    assert.equal(JSON.stringify(withFolds.packet), JSON.stringify(without.packet));
+    assert.equal(JSON.stringify(withFolds.packet), JSON.stringify(packet));
+    delete withFolds.folded;
+    delete without.folded;
+    assert.equal(JSON.stringify(withFolds), JSON.stringify(without));
+});
+
+test('a draft with no folded list, or a malformed one, restores with nothing folded', () => {
+    const { packet, table } = threeSectionDraft();
+    const good = JSON.parse(M.serializeDraft(packet, table, 5, ['s2']));
+    const with_ = folded => {
+        const d = JSON.parse(JSON.stringify(good));
+        if (folded === undefined) delete d.folded; else d.folded = folded;
+        return M.parseDraft(JSON.stringify(d));
+    };
+    // A draft written before the list existed.
+    const old = with_(undefined);
+    assert.ok(old, 'it still restores');
+    assert.deepEqual(old.folded, []);
+    assert.deepEqual(old.packet, packet);
+    for (const bad of [null, 's2', 7, {}, { s2: true }, true]) {
+        const d = with_(bad);
+        assert.ok(d, 'restores with folded = ' + JSON.stringify(bad));
+        assert.deepEqual(d.folded, []);
+        assert.deepEqual(d.packet, packet);
+    }
+    assert.deepEqual(M.restoreDraft(old).folded, []);
+});
+
+test('a folded list keeps only ids of the restored packet\'s sections', () => {
+    const { packet, table } = threeSectionDraft();
+    const good = JSON.parse(M.serializeDraft(packet, table, 5));
+    good.folded = ['s9', 's2', 's2', 'S3', 's3" onfocus="x', '<s1>', 3, null, { id: 's1' }, 's3', ''];
+    const d = M.parseDraft(JSON.stringify(good));
+    assert.deepEqual(d.folded, ['s2', 's3']);
+    // A section deleted before the save is dropped on the way out too.
+    assert.deepEqual(JSON.parse(M.serializeDraft(packet, table, 5, ['s1', 's4'])).folded, ['s1']);
+});
+
 test('storage that throws is survived', () => {
     const bad = new ThrowingStorage();
     assert.equal(M.saveDraft(bad, 't', M.emptyPacket(), {}, 1), false);
