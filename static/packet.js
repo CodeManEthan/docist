@@ -1529,17 +1529,19 @@ function initPacket() {
         const about = plural(n, 'file') + (n ? ', ' + files.toLowerCase() : '') + (pages ? ', ' + pages : '');
         const position = 'section ' + ctx.position + ' of ' + ctx.sections;
         const held = ui.grab && ui.grab.key === 'f:' + section.id;
-        return '<div class="pk-gcell pk-gfold pk-gfold-' + S.packet.options.paper + (held ? ' pk-held' : '') + '" data-key="f:' + section.id + '" data-section="' + section.id + '" data-count="' + n + '"' + secStyle(section.id, true) + '>'
+        return '<div class="pk-gcell pk-gfold' + (held ? ' pk-held' : '') + '" data-key="f:' + section.id + '" data-section="' + section.id + '" data-count="' + n + '"' + secStyle(section.id, true) + '>'
             + gridTabHtml(section, n, true)
-            + '<span class="pk-handle pk-ggrip pk-gfold-grip" role="application" tabindex="0" data-fkey="f:' + section.id + ':handle" aria-roledescription="drag handle" aria-label="Move section '
-            + escapeHtml(name) + ', ' + position + '. Space picks it up, arrow keys move it, Space drops." title="Drag to move the whole section">' + ICON.grip + '</span>'
             + '<button type="button" class="pk-gfold-face" data-act="collapse" data-fkey="f:' + section.id + ':open" aria-expanded="false" aria-label="Expand ' + escapeHtml(name) + ', ' + about
             + '" title="Expand ' + escapeHtml(name) + '">'
             + '<span class="pk-paper"><span class="pk-gly pk-gly4"></span><span class="pk-gly pk-gly3"></span><span class="pk-gly pk-gly2"></span><span class="pk-gly pk-gly1"></span>'
             + '<span class="pk-gface pk-' + S.packet.options.paper + '"><span class="pk-gmos">' + mosaic + '</span>'
-            + '<span class="pk-gfl"><span class="pk-gbig">' + n + '<span>' + (n === 1 ? 'file' : 'files') + '</span></span><span class="pk-grng">' + files + '</span></span></span></span>'
-            + '<span class="pk-gcap"><span class="pk-gname">' + escapeHtml(name) + '</span></span>'
-            + '<span class="pk-gsub"><span><b>' + plural(n, 'file') + '</b>' + (pages ? ', ' + pages : '') + '</span></span></button>'
+            + '<span class="pk-gfl"><span class="pk-gbig">' + n + '<span>' + (n === 1 ? 'file' : 'files') + '</span></span><span class="pk-grng">' + files + '</span></span></span></span></button>'
+            // The caption: the grip, then the name and sub line, which a
+            // mouse click also opens by (the face is the keyboard's way).
+            + '<div class="pk-gcap"><span class="pk-handle pk-ggrip pk-gfold-grip" role="application" tabindex="0" data-fkey="f:' + section.id + ':handle" aria-roledescription="drag handle" aria-label="Move section '
+            + escapeHtml(name) + ', ' + position + '. Space picks it up, arrow keys move it, Space drops." title="Drag to move the whole section">' + ICON.grip + '</span>'
+            + '<span class="pk-gname" data-act="collapse">' + escapeHtml(name) + '</span></div>'
+            + '<span class="pk-gsub" data-act="collapse"><span><b>' + plural(n, 'file') + '</b>' + (pages ? ', ' + pages : '') + '</span></span>'
             + '<span class="pk-gpill">' + sectionMenuBtn(section, 'pk-ibtn') + '</span>'
             + '</div>';
     }
@@ -1833,7 +1835,7 @@ function initPacket() {
     }
     const HOWTO = {
         list: $('#pkMain .pk-howto') ? $('#pkMain .pk-howto').textContent : '',
-        grid: 'Click a tile to preview it. Drag a tile to move it, or use the \u2026 menu. Drag a folded section to move the whole section. Drop files anywhere in the grid. Ctrl- or Shift-click, or tick the boxes, to select several.',
+        grid: 'Click a tile to preview it. Drag a tile or a folded section to move it, or use the \u2026 menu. Drop files anywhere in the grid. Ctrl- or Shift-click, or tick the boxes, to select several.',
     };
     function renderViewControls() {
         const grid = ui.view === 'grid';

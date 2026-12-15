@@ -227,8 +227,8 @@ packet order with no heading rows between sections; a file of two or more
 pages has two sheets fanned behind it. Each tile's caption has a dot in its
 section's colour, its number and its name, with a line in that colour under
 it; each section's first tile (the divider in the third) wears a folder tab
-with the section name, its file count and a … menu, and the legend over the
-grid names every section in its colour. Delete two sections: one section
+with the section name, its file count, a … menu and a fold arrow (K17), and
+the legend over the grid names every section in its colour. Delete two sections: one section
 shows no tab, dot or legend, and the caption lines turn grey (Undo twice
 to bring the sections back). All pages is
 not shown in grid view and is back in the list.
@@ -328,4 +328,92 @@ drag moves the tile; a long press elsewhere starts selection mode.
 Run K1, K3 and K4 again in grid view.
 **Expect:** each passes as it does in the list, with tiles for cards and
 the pages panel for expanded pages.
+
+## K17 Folding sections in the grid
+Start from K16's packet (three sections of 5, 7 and 3 files, a cover, a
+divider on the third) in grid view at 180 on a 1920 px window.
+
+Press the arrow at the end of Supporting documents' tab.
+**Expect:** the section's seven tiles close up into one folded tile where
+they stood: a stack of sheets in the section's colour whose face shows the
+first three files' first pages, "+4", "7 files" and "Files 6 to 12", with
+the tab still on it and its arrow turned to point right. Under it are a
+grip, the section name and "7 files" with the pages they take ("pp. 12
+to 25" in a packet like this). The next section's
+divider follows it in the same row and file numbers go on from 13. The
+announcement says "Collapsed Supporting documents." and focus stays on the
+arrow. Its … menu (on hover or focus) is the section menu. It has no
+checkbox and no + pill.
+- [ ] Pass
+
+Press the folded tile's face; fold it again and Ctrl-click (Cmd-click on a
+Mac) the face; fold it again and Shift-click the face; fold it again, Tab
+to the face and press Enter.
+**Expect:** each opens the section ("Expanded Supporting documents.") and
+none ticks anything or starts selection mode; focus lands on the tab's
+arrow.
+- [ ] Pass
+
+Tick a file in Application and one in Signatures, then press Collapse all
+at the right of the legend; then press Expand all.
+**Expect:** Collapse all folds all three sections, the ticked files leave
+the selection (the bulk bar goes), and Collapse all shows as disabled with
+focus still on it; pressing it again does nothing. Expand all opens every
+section and is then the disabled one.
+- [ ] Pass
+
+Fold Supporting documents and press List; collapse Signatures in the list
+and press Grid.
+**Expect:** the list shows Supporting documents collapsed; back in the
+grid both Supporting documents and Signatures are folded.
+- [ ] Pass
+
+Expand all, open Lease's pages panel with Show pages, then fold Supporting
+documents.
+**Expect:** the panel closes and Lease's pages leave the selection.
+- [ ] Pass
+
+Fold Supporting documents. Drag a Signatures file and drop it with the
+placeholder just before the folded tile; Undo, and drop one just after it.
+**Expect:** before the folded tile the file lands first in Supporting
+documents, after it last, and either way the section opens so focus can
+follow the file; the placeholder shows Supporting documents' colour.
+- [ ] Pass
+
+Drag the folded Supporting documents tile by its face (on a phone, by its
+grip).
+**Expect:**
+- Over a file inside another section the placeholder doesn't move: a
+  section only drops between sections.
+- Passed over Cover letter from its right, it goes to first place (after
+  the cover); passed over Release form from its left, or pointed past it,
+  to last place. Each move is one Ctrl/Cmd-Z, and says "Moved section
+  Supporting documents to position 1 of 3." (or 3 of 3).
+- Dragged into Application and back to where it was, then dropped: nothing
+  changes, Undo stays as it was and nothing is announced.
+- With Signatures (it has a divider) first and open, passed over its
+  divider from its right: first place, before the divider.
+- Add section, Cancel the rename, fold the new empty section and move it
+  first with the keyboard (below), open it: its "No files yet" tile is
+  first. Passed over that tile from its right, or pointed at the cover
+  left of it, a folded section goes to first place.
+- [ ] Pass
+
+Keyboard only: fold Signatures, Tab to the grip under its folded tile and
+press Space.
+**Expect:** "Picked up section Signatures…". Left or Up moves it one
+section earlier, Right or Down one later ("Moved section Signatures to
+position 2 of 3."), Home and End to the first and last place, and at
+either end it says "Section Signatures is already first." (or last).
+Space drops it as one undo step; Esc puts it back where it was picked up.
+- [ ] Pass
+
+Fold Supporting documents in the grid and collapse Signatures in the list,
+then reload the tab. Then open the Packet Builder in a new tab and accept
+"Restore your last packet?".
+**Expect:** after the reload both sections are still folded, in the grid
+and in the list; the restored packet in the new tab has the same two
+folded. A draft saved before folding existed restores with every section
+open.
+- [ ] Pass
 - [ ] Pass

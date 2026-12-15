@@ -2135,15 +2135,6 @@ button.pk-gc-row:focus-visible .pk-gc-t {
 }
 
 /* A folded section: a stack of stacks in the section's colour. */
-.pk-gfold {
-    --far: 10.5 / 8.5;
-    container-type: inline-size;
-}
-
-.pk-gfold.pk-gfold-a4 {
-    --far: 287 / 210;
-}
-
 .pk-gfold-face {
     display: block;
     width: 100%;
@@ -2277,8 +2268,14 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     gap: 4px 6%;
 }
 
+.pk-gfold .pk-gcap,
+.pk-gfold .pk-gsub {
+    margin-right: 12px;
+    cursor: pointer;
+}
+
 .pk-gfold .pk-gcap {
-    padding-left: 24px;
+    gap: 0.35em;
     border-bottom-width: 3px;
 }
 
@@ -2286,7 +2283,8 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     font-weight: 700;
 }
 
-.pk-gfold-face:hover .pk-gname {
+.pk-gfold .pk-gname:hover,
+.pk-gfold-face:hover ~ .pk-gcap .pk-gname {
     color: var(--sec);
 }
 
@@ -2294,14 +2292,14 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     color: var(--ink);
 }
 
-/* The grip is always visible, at the start of the caption line, under
-   the stack: the face's height and the stack's margin, then the caption's. */
+/* The grip is always visible, first on the caption line. */
 .pk-gfold .pk-gfold-grip {
-    top: calc(2px + (100cqw - 12px) * var(--far) + 14px + var(--tile) * 0.06 + 0.75em - 8px);
+    position: relative;
+    top: auto;
     right: auto;
-    left: -4px;
     min-width: 22px;
-    min-height: 26px;
+    min-height: 24px;
+    margin: calc(0.65em - 12px) 0 -4px -4px;
     border-radius: 6px;
     background: none;
     box-shadow: none;

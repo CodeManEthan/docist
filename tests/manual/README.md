@@ -42,7 +42,7 @@ fires without 30 rapid submits.
 5. `05-security.md` — Watermark & Security (11 checks)
 6. `06-api.md` — REST API via curl, every `/api/v1` endpoint (21 checks)
 7. `07-auth-hardening.md` — accounts, daily limits, API keys, owner-bound downloads, CSRF, throttles (16 checks)
-8. `08-packet.md` — Packet Builder at /packet: drag, touch, keyboard, screen reader, card states, drafts, sections, contents, page numbers, grid view (16 checks)
+8. `08-packet.md` — Packet Builder at /packet: drag, touch, keyboard, screen reader, card states, drafts, sections, contents, page numbers, grid view, folding sections (17 checks)
 9. `09-walkthrough.md` — the guided walkthrough: auto-open, steps across pages, end and dismiss, start links, phone width (10 checks)
 
 Roughly 2–2.5 hours for a full pass.
