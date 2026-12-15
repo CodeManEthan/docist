@@ -2070,6 +2070,255 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     background: var(--sec);
 }
 
+/* The legend bar: the legend on the left, Collapse all and Expand all on
+   the right. */
+.pk-glegend-list {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    min-width: 0;
+}
+
+.pk-gfolds {
+    display: inline-flex;
+    flex: none;
+    margin-left: auto;
+}
+
+.pk-gfolds .pk-btn {
+    gap: 5px;
+    min-height: 34px;
+    padding: 5px 11px;
+    font-size: 1em;
+}
+
+.pk-gfolds .pk-btn:first-child {
+    border-radius: 9px 0 0 9px;
+}
+
+.pk-gfolds .pk-btn:last-child {
+    margin-left: -1px;
+    border-radius: 0 9px 9px 0;
+}
+
+.pk-gfolds svg {
+    color: var(--muted);
+}
+
+/* Marked disabled, not disabled, so the button keeps focus. */
+.pk-gfolds .pk-btn[aria-disabled="true"] {
+    border-color: var(--line);
+    color: var(--faint);
+    cursor: default;
+}
+
+.pk-gfolds .pk-btn[aria-disabled="true"]:hover {
+    border-color: var(--line);
+    background: transparent;
+}
+
+.pk-gfolds .pk-btn[aria-disabled="true"] svg {
+    color: var(--faint);
+}
+
+/* The fold arrow on a section's tab points down while the section is
+   open and right while it is folded. */
+.pk-gfold-btn svg {
+    transition: transform 0.15s ease;
+}
+
+.pk-gfold .pk-gfold-btn svg {
+    transform: rotate(-90deg);
+}
+
+/* A folded section: a stack of stacks in the section's colour. */
+.pk-gfold {
+    --far: 10.5 / 8.5;
+    container-type: inline-size;
+}
+
+.pk-gfold.pk-gfold-a4 {
+    --far: 287 / 210;
+}
+
+.pk-gfold-face {
+    display: block;
+    width: 100%;
+    padding: 0 12px 0 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.pk-gfold .pk-paper {
+    margin-bottom: calc(14px + var(--tile) * 0.06);
+}
+
+.pk-gly {
+    position: absolute;
+    inset: 0;
+    border-top: 3px solid var(--sec);
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 6px 14px -4px rgba(0, 0, 0, 0.75);
+}
+
+.pk-gly1 {
+    z-index: 4;
+    background: #e4e4ea;
+    transform: translate(3px, 5px) rotate(0.8deg);
+}
+
+.pk-gly2 {
+    z-index: 3;
+    background: color-mix(in srgb, var(--sec) 55%, #2a2a33);
+    transform: translate(6px, 9px) rotate(-0.5deg);
+}
+
+.pk-gly3 {
+    z-index: 2;
+    background: #c6c6cf;
+    transform: translate(9px, 13px) rotate(1.4deg);
+}
+
+.pk-gly4 {
+    z-index: 1;
+    background: color-mix(in srgb, var(--sec) 40%, #1a1a20);
+    transform: translate(11px, 17px) rotate(0.3deg);
+}
+
+.pk-gface {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    aspect-ratio: 8.5 / 10.5;
+    padding: 10% 14% 7%;
+    border-radius: 0 3px 3px 3px;
+    background: linear-gradient(165deg, color-mix(in srgb, var(--sec) 30%, #1b1b22) 0, color-mix(in srgb, var(--sec) 12%, #101015) 75%);
+    box-shadow: 0 0 0 2px var(--sec), 0 8px 14px -2px rgba(0, 0, 0, 0.6), 0 22px 34px -10px rgba(0, 0, 0, 0.85);
+}
+
+.pk-gface.pk-a4 {
+    aspect-ratio: 210 / 287;
+}
+
+.pk-gmos {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.55em 7%;
+    margin-bottom: 0.5em;
+}
+
+.pk-gmos .pk-sheet {
+    z-index: auto;
+    border-radius: 1px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3), 0 3px 6px -1px rgba(0, 0, 0, 0.6);
+}
+
+.pk-gmore {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 8.5 / 11;
+    border: 1.5px dashed color-mix(in srgb, var(--sec) 70%, transparent);
+    border-radius: 2px;
+    color: var(--sec);
+    font-size: 1.05em;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.pk-gmore.pk-a4 {
+    aspect-ratio: 210 / 297;
+}
+
+.pk-gfl {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4em;
+    margin-top: auto;
+    color: var(--sec);
+    font-weight: 700;
+}
+
+.pk-gbig {
+    color: var(--ink);
+    font-size: 1.55em;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+}
+
+.pk-gbig span {
+    margin-left: 0.25em;
+    color: var(--sec);
+    font-size: 0.6em;
+    font-weight: 650;
+}
+
+.pk-grng {
+    color: color-mix(in srgb, var(--sec) 80%, #fff);
+    font-size: max(11px, 0.82em);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.pk-gsmall .pk-grng {
+    display: none;
+}
+
+.pk-gsmall .pk-gmos {
+    gap: 4px 6%;
+}
+
+.pk-gfold .pk-gcap {
+    padding-left: 24px;
+    border-bottom-width: 3px;
+}
+
+.pk-gfold .pk-gname {
+    font-weight: 700;
+}
+
+.pk-gfold-face:hover .pk-gname {
+    color: var(--sec);
+}
+
+.pk-gfold .pk-gsub b {
+    color: var(--ink);
+}
+
+/* The grip is always visible, at the start of the caption line, under
+   the stack: the face's height and the stack's margin, then the caption's. */
+.pk-gfold .pk-gfold-grip {
+    top: calc(2px + (100cqw - 12px) * var(--far) + 14px + var(--tile) * 0.06 + 0.75em - 8px);
+    right: auto;
+    left: -4px;
+    min-width: 22px;
+    min-height: 26px;
+    border-radius: 6px;
+    background: none;
+    box-shadow: none;
+    color: var(--sec);
+    opacity: 1;
+}
+
+.pk-gfold .pk-gfold-grip:hover {
+    background: var(--tint-strong);
+    color: var(--sec);
+}
+
+.pk-gfold .pk-gpill {
+    top: 8px;
+    right: 28px;
+    border-radius: 10px;
+}
+
 /* Dragging in the grid: the placeholder takes the colour of the section
    the drop would land in; a desktop drop shows a vertical bar. */
 .pk-grid > .pk-ghost {
@@ -2216,7 +2465,8 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     }
 
     .pk-gpill,
-    .pk-ggrip {
+    .pk-ggrip,
+    .pk-gfold-btn svg {
         transition: none;
     }
 }

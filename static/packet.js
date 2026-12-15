@@ -468,7 +468,7 @@ function gridSlot(cells, q, side) {
 }
 
 // The grid's cells a drag can be placed against: SortableJS's `draggable`.
-const GRID_TARGETS = '.pk-gtile, .pk-gdiv, .pk-gempty';
+const GRID_TARGETS = '.pk-gtile, .pk-gdiv, .pk-gempty, .pk-gfold';
 
 // The gap and side gridSlot reads for a placeholder that SortableJS puts
 // beside one of the grid's children. `drawn` lists the children in order:
@@ -1466,12 +1466,63 @@ function initPacket() {
         return css ? ' style="' + css + '"' : '';
     }
     // The folder tab on a section's first tile: its name as a heading, its
-    // file count and its menu.
-    function gridTabHtml(section, count) {
+    // file count, its menu and the fold arrow. A folded section's tile keeps
+    // its menu in its pill, so its tab holds the arrow alone.
+    function sectionMenuBtn(section, cls) {
         const name = PM.sectionName(section);
+        return '<button type="button" class="' + cls + '" data-act="secmenu" data-fkey="s:' + section.id + ':menu" aria-haspopup="menu" aria-label="Section actions for ' + escapeHtml(name) + '" title="Section actions">' + ICON.more + '</button>';
+    }
+    function gridTabHtml(section, count, folded) {
+        const name = PM.sectionName(section);
+        const verb = folded ? 'Expand' : 'Collapse';
         return '<span class="pk-gtab" title="' + escapeHtml(name + ', ' + plural(count, 'file')) + '">'
             + '<h2 class="pk-gtab-name">' + escapeHtml(name) + '</h2><span class="pk-gtab-cnt">' + count + '</span>'
-            + '<button type="button" class="pk-gtab-btn" data-act="secmenu" data-fkey="s:' + section.id + ':menu" aria-haspopup="menu" aria-label="Section actions for ' + escapeHtml(name) + '" title="Section actions">' + ICON.more + '</button></span>';
+            + (folded ? '' : sectionMenuBtn(section, 'pk-gtab-btn'))
+            + '<button type="button" class="pk-gtab-btn pk-gfold-btn" data-act="collapse" data-fkey="s:' + section.id + ':collapse" aria-expanded="' + !folded
+            + '" aria-label="' + verb + ' ' + escapeHtml(name) + '" title="' + verb + ' ' + escapeHtml(name) + '">' + ICON.down + '</button></span>';
+    }
+    // The pages a section's files take, as "pp. 12 to 31", or ''.
+    function sectionPagesText(entries, plan) {
+        const infos = entries.map(e => plan.items[e.item.id]).filter(info => info && info.label != null);
+        if (!infos.length) return '';
+        const a = infos[0];
+        const b = infos[infos.length - 1];
+        const from = a.label;
+        const to = b.label + (b.last - b.first);
+        return from === to ? 'p. ' + from : 'pp. ' + from + ' to ' + to;
+    }
+    // A folded section: one stack of stacks in its colour. The face shows
+    // the first files' first pages (three and "+N", or up to four), the
+    // count and the file numbers; a click on it, or Enter or Space, opens
+    // the section whatever the modifiers, so it is never a selection. Its
+    // divider folds with it. No checkbox and no + pill.
+    function gridFoldHtml(section, entries, firstPos, plan, cnt, ctx) {
+        const name = PM.sectionName(section);
+        const n = entries.length;
+        const shown = n > 4 ? entries.slice(0, 3) : entries;
+        const mosaic = shown.map(({ item }) => {
+            if (item.kind === 'blank') return sheet(0, '', 'pk-sheet-blank');
+            const refs = statusOf(item) === 'ready' ? PM.itemRefs(item, cnt) : [];
+            if (!refs.length) return '<span class="pk-sheet pk-sheet-wait pk-' + S.packet.options.paper + '"></span>';
+            return sheet(refs[0].rot, imgTag(rowOf(item), refs[0].src, 160, ''));
+        }).join('') + (n > 4 ? '<span class="pk-gmore pk-' + S.packet.options.paper + '">+' + (n - 3) + '</span>' : '');
+        const files = n === 0 ? 'No files' : n === 1 ? 'File ' + firstPos : 'Files ' + firstPos + ' to ' + (firstPos + n - 1);
+        const pages = sectionPagesText(entries, plan);
+        const about = plural(n, 'file') + (n ? ', ' + files.toLowerCase() : '') + (pages ? ', ' + pages : '');
+        const position = 'section ' + ctx.position + ' of ' + ctx.sections;
+        return '<div class="pk-gcell pk-gfold pk-gfold-' + S.packet.options.paper + '" data-key="f:' + section.id + '" data-section="' + section.id + '" data-count="' + n + '"' + secStyle(section.id, true) + '>'
+            + gridTabHtml(section, n, true)
+            + '<span class="pk-handle pk-ggrip pk-gfold-grip" role="application" tabindex="0" data-fkey="f:' + section.id + ':handle" aria-roledescription="drag handle" aria-label="Move section '
+            + escapeHtml(name) + ', ' + position + '. Space picks it up, arrow keys move it, Space drops." title="Drag to move the whole section">' + ICON.grip + '</span>'
+            + '<button type="button" class="pk-gfold-face" data-act="collapse" data-fkey="f:' + section.id + ':open" aria-expanded="false" aria-label="Expand ' + escapeHtml(name) + ', ' + about
+            + '" title="Expand ' + escapeHtml(name) + '">'
+            + '<span class="pk-paper"><span class="pk-gly pk-gly4"></span><span class="pk-gly pk-gly3"></span><span class="pk-gly pk-gly2"></span><span class="pk-gly pk-gly1"></span>'
+            + '<span class="pk-gface pk-' + S.packet.options.paper + '"><span class="pk-gmos">' + mosaic + '</span>'
+            + '<span class="pk-gfl"><span class="pk-gbig">' + n + '<span>' + (n === 1 ? 'file' : 'files') + '</span></span><span class="pk-grng">' + files + '</span></span></span></span>'
+            + '<span class="pk-gcap"><span class="pk-gname">' + escapeHtml(name) + '</span></span>'
+            + '<span class="pk-gsub"><span><b>' + plural(n, 'file') + '</b>' + (pages ? ', ' + pages : '') + '</span></span></button>'
+            + '<span class="pk-gpill">' + sectionMenuBtn(section, 'pk-ibtn') + '</span>'
+            + '</div>';
     }
     function gridTileHtml(entry, filePos, fileCount, plan, cnt, nums, ctx) {
         const { item, section, i } = entry;
@@ -1566,7 +1617,7 @@ function initPacket() {
     // The pages panel: the file `ui.panel` names, while it is a ready file.
     function panelFile() {
         const found = ui.panel ? PM.findItem(S.packet, ui.panel) : null;
-        return found && found.item.kind === 'file' && statusOf(found.item) === 'ready' ? found : null;
+        return found && found.item.kind === 'file' && statusOf(found.item) === 'ready' && !isFolded(found.section.id) ? found : null;
     }
     // Its page tiles, as the expanded card draws them, floating over the
     // grid under the file's row (placePanel puts it there).
@@ -1657,9 +1708,14 @@ function initPacket() {
         const out = [];
         if (S.packet.cover) out.push(gridGenHtml('cover', null, plan, nums, {}));
         if (S.packet.options.contents) out.push(gridGenHtml('contents', null, plan, nums, {}));
-        S.packet.sections.forEach(section => {
+        S.packet.sections.forEach((section, k) => {
             const entries = order.filter(e => e.section === section);
             const base = { showSections, count: entries.length };
+            if (showSections && ui.collapsed.has(section.id)) {
+                out.push(gridFoldHtml(section, entries, filePos + 1, plan, cnt, { position: k + 1, sections: S.packet.sections.length }));
+                filePos += entries.length;
+                return;
+            }
             let tab = showSections;
             if (section.divider) {
                 out.push(gridGenHtml('divider', section, plan, nums, Object.assign({}, base, { tab })));
@@ -1672,8 +1728,13 @@ function initPacket() {
             out.push(gridEmptyHtml(section, Object.assign({}, base, { tab }), entries.length > 0));
         });
         out.push('<div class="pk-gcell pk-gend"><button type="button" class="pk-gend-btn" data-act="addend" data-fkey="g:end"><b aria-hidden="true">+</b>Drop files here<br>or Add files</button></div>');
+        const folded = S.packet.sections.filter(sec => ui.collapsed.has(sec.id)).length;
+        const foldBtn = (all, label, path) => '<button type="button" class="pk-btn pk-quiet" data-act="' + (all ? 'collapseall' : 'expandall') + '" data-fkey="g:' + (all ? 'collapseall' : 'expandall') + '"'
+            + ((all ? folded === S.packet.sections.length : folded === 0) ? ' aria-disabled="true"' : '') + '>'
+            + '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="' + path + '" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>' + label + '</button>';
         const legend = showSections
-            ? '<div class="pk-glegend"><span class="pk-sr">Section colours: </span>' + S.packet.sections.map(sec => '<span class="pk-gleg"' + secStyle(sec.id, true) + '><i aria-hidden="true"></i>' + escapeHtml(PM.sectionName(sec)) + '</span>').join('') + '</div>'
+            ? '<div class="pk-glegend"><div class="pk-glegend-list"><span class="pk-sr">Section colours: </span>' + S.packet.sections.map(sec => '<span class="pk-gleg"' + secStyle(sec.id, true) + '><i aria-hidden="true"></i>' + escapeHtml(PM.sectionName(sec)) + '</span>').join('') + '</div>'
+                + '<span class="pk-gfolds" role="group" aria-label="Sections">' + foldBtn(true, 'Collapse all', 'M5 8h6') + foldBtn(false, 'Expand all', 'M5 8h6M8 5v6') + '</span></div>'
             : '';
         return legend + '<div class="pk-grid' + gridClasses() + (showSections ? ' pk-gsections' : '') + '" id="pkGrid" style="--tile:' + ui.tile + 'px">' + out.join('') + '</div>'
             + gridPanelHtml(plan, nums, cnt);
@@ -1708,7 +1769,8 @@ function initPacket() {
                 const index = seen.get(section) || 0;
                 seen.set(section, index + 1);
                 cell = { kind: 'file', section, index };
-            } else if (el.classList.contains('pk-gdiv')) cell = { kind: 'divider', section };
+            } else if (el.classList.contains('pk-gfold')) cell = { kind: 'folded', section, count: Number(el.dataset.count) };
+            else if (el.classList.contains('pk-gdiv')) cell = { kind: 'divider', section };
             else if (el.classList.contains('pk-gempty')) cell = { kind: 'empty', section };
             else if (el.classList.contains('pk-ggen')) cell = { kind: 'gen' };
             else if (el.classList.contains('pk-gend')) cell = { kind: 'end' };
@@ -1977,6 +2039,7 @@ function initPacket() {
         if (!ui.sel.size) ui.selecting = false;
     }
     function toggleSel(key, range) {
+        if (!/^[cp]:/.test(key)) return;
         if (selKind() && selKind() !== key[0]) ui.sel.clear();
         if (range && ui.anchor && ui.anchor[0] === key[0]) {
             PM.rangeKeys(viewKeys(key[0]), ui.anchor, key).forEach(k => ui.sel.add(k));
@@ -2398,6 +2461,7 @@ function initPacket() {
         if (act === 'menu') { moveMenu(control, key); return; }
         if (act === 'secmenu') { sectionMenu(control, sectionEl.dataset.section); return; }
         if (act === 'collapse') { toggleSection(sectionEl.dataset.section); return; }
+        if (act === 'collapseall' || act === 'expandall') { foldAll(act === 'collapseall'); return; }
         if (act === 'genremove') { removeGenerated(key); return; }
         if (act === 'open' && key && key[0] === 'g') { openGenForm(key, control); return; }
         if (act === 'open') {
@@ -2472,7 +2536,32 @@ function initPacket() {
         scheduleDraft();
         ui.focusKey = 's:' + sectionId + ':collapse';
         render();
-        say((hide ? 'Hid the contents of ' : 'Showing the contents of ') + PM.sectionName(found.section) + '.');
+        if (ui.view === 'grid') say((hide ? 'Collapsed ' : 'Expanded ') + PM.sectionName(found.section) + '.');
+        else say((hide ? 'Hid the contents of ' : 'Showing the contents of ') + PM.sectionName(found.section) + '.');
+    }
+    // A section drawn folded: the grid and the list show no section, and
+    // fold none, while the packet has one.
+    function isFolded(sectionId) {
+        return S.packet.sections.length > 1 && ui.collapsed.has(sectionId);
+    }
+    // Collapse all folds every section and its items leave the selection;
+    // Expand all opens every one. Focus stays on the button, which is only
+    // marked disabled (aria-disabled) so it keeps focus.
+    function foldAll(fold) {
+        const ids = S.packet.sections.map(sec => sec.id);
+        if (fold ? ids.every(id => ui.collapsed.has(id)) : !ids.some(id => ui.collapsed.has(id))) return;
+        if (fold) {
+            ids.forEach(id => ui.collapsed.add(id));
+            ui.sel.clear();
+            ui.anchor = null;
+            ui.selecting = false;
+        } else {
+            ui.collapsed.clear();
+        }
+        scheduleDraft();
+        ui.focusKey = fold ? 'g:collapseall' : 'g:expandall';
+        render();
+        say(fold ? 'Collapsed every section.' : 'Expanded every section.');
     }
     // A rename is one undo step. Enter applies it at once. A rename that
     // lands on a blur waits until focus has moved, so the re-render keeps
@@ -2563,7 +2652,7 @@ function initPacket() {
             return;
         }
         if (t.classList.contains('pk-handle')) return;
-        if ((t.classList.contains('pk-open') || t.classList.contains('pk-tile-open') || t.classList.contains('pk-gopen')) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if ((t.classList.contains('pk-open') || t.classList.contains('pk-tile-open') || t.classList.contains('pk-gopen') || t.classList.contains('pk-gfold-face')) && !e.ctrlKey && !e.metaKey && !e.altKey) {
             arrowNav(e, t);
         }
     });
@@ -2649,8 +2738,8 @@ function initPacket() {
     function arrowNav(e, el) {
         const tile = el.classList.contains('pk-tile-open');
         // Page tiles and grid tiles sit in rows: Up and Down go by geometry.
-        const rows = tile || el.classList.contains('pk-gopen');
-        const all = Array.from(list.querySelectorAll(tile ? '.pk-tile-open' : rows ? '#pkGrid .pk-gopen' : '.pk-open'));
+        const rows = tile || el.classList.contains('pk-gopen') || el.classList.contains('pk-gfold-face');
+        const all = Array.from(list.querySelectorAll(tile ? '.pk-tile-open' : rows ? '#pkGrid .pk-gopen, #pkGrid .pk-gfold-face' : '.pk-open'));
         const i = all.indexOf(el);
         let j = -1;
         if (e.key === 'ArrowLeft') j = i - 1;
@@ -3409,7 +3498,7 @@ function initPacket() {
             group: 'pk-grid',
             draggable: GRID_TARGETS,
             handle: coarse ? '.pk-ggrip' : null,
-            filter: 'input, .pk-ibtn, .pk-plus, .pk-gplus, .pk-gtab-btn, .pk-btn, .pk-gdiv, .pk-gempty',
+            filter: 'input, .pk-ibtn, .pk-plus, .pk-gplus, .pk-gtab-btn, .pk-btn, .pk-gdiv, .pk-gempty, .pk-gfold',
             onMove(evt) {
                 const { cells, els } = gridCells(moving);
                 // Each child as gridGap reads it: the other ticked tiles
