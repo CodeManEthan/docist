@@ -2052,9 +2052,88 @@ button.pk-gc-row:focus-visible .pk-gc-t {
     background: var(--sec);
 }
 
+/* The pages panel: floats over the grid under the open file's row. */
+.pk-gridview #pkList {
+    position: relative;
+}
+
+.pk-gpanel {
+    --sec: var(--line-strong);
+    position: absolute;
+    z-index: 20;
+    border: 1px solid var(--line-strong);
+    border-top: 3px solid var(--sec);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: 0 18px 40px -12px var(--paper), 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
+.pk-gpanel-notch {
+    position: absolute;
+    top: -12px;
+    left: calc(var(--notch, 40px) - 9px);
+    width: 0;
+    height: 0;
+    border-left: 9px solid transparent;
+    border-right: 9px solid transparent;
+    border-bottom: 9px solid var(--sec);
+}
+
+.pk-gpanel-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 10px 0 16px;
+}
+
+.pk-gpanel-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.9em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pk-gpanel-title b {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.pk-gpanel-head .pk-hint {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.8em;
+}
+
+.pk-gpanel .pk-pages {
+    max-height: min(55vh, 520px);
+    overflow: auto;
+    border-top: 0;
+    padding: 12px 16px 16px;
+}
+
+.pk-gtile.pk-gpanelopen .pk-paper .pk-sheet {
+    box-shadow: 0 0 0 2px var(--sec, var(--line-strong)), 0 6px 10px -2px rgba(0, 0, 0, 0.55);
+}
+
+.pk-gtile.pk-gpanelopen.pk-sel .pk-paper .pk-sheet {
+    box-shadow: 0 0 0 3px var(--accent), 0 6px 10px -2px rgba(0, 0, 0, 0.55);
+}
+
+.pk-gpanelopen .pk-gshow svg {
+    transform: rotate(180deg);
+}
+
 @media (max-width: 640px) {
     .pk-grid {
         column-gap: 12px;
+    }
+
+    .pk-gpanel-head .pk-hint {
+        display: none;
     }
 
     .pk-zoom input {
