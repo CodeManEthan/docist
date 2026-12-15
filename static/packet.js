@@ -902,11 +902,22 @@ function initPacket() {
     let draftTimer = null;
     function scheduleDraft() {
         clearTimeout(draftTimer);
-        draftTimer = setTimeout(() => { if (store) PM.saveDraft(store, tabId, S.packet, S.table, Date.now()); }, 300);
+        draftTimer = setTimeout(() => {
+            if (store) PM.saveDraft(store, tabId, S.packet, S.table, Date.now(), Array.from(ui.collapsed));
+        }, 300);
+    }
+    // Folded (collapsed) sections are saved with the draft, so every change
+    // to them schedules a save. openSection returns whether it opened one.
+    function openSection(sectionId) {
+        if (!ui.collapsed.delete(sectionId)) return false;
+        scheduleDraft();
+        return true;
     }
     async function restoreFrom(draft) {
         const r = PM.restoreDraft(draft);
         S = r.state;
+        ui.collapsed.clear();
+        r.folded.forEach(id => ui.collapsed.add(id));
         render();
         if (r.keep.length || r.release.length) {
             const answer = await postHold(fetch, tabId, r.keep, r.release);
@@ -1100,7 +1111,7 @@ function initPacket() {
         main.classList.remove('pk-dragover');
         const hit = ui.view === 'grid' ? gridDrop(e) : null;
         const { slot, open } = hit || dropTarget(e.clientY, dropLayout());
-        if (open) ui.collapsed.delete(open);
+        if (open) openSection(open);
         addFileList(e.dataTransfer.files, slot);
     });
 
@@ -2054,7 +2065,7 @@ function initPacket() {
     // A move into a collapsed section opens it, so focus can follow the item.
     function showItemSection(packet, itemId) {
         const found = PM.findItem(packet, itemId);
-        if (found) ui.collapsed.delete(found.section.id);
+        if (found) openSection(found.section.id);
     }
     function pageLabel(page) {
         const found = PM.findItem(S.packet, page.item);
@@ -2180,7 +2191,7 @@ function initPacket() {
         const found = PM.findSection(S.packet, sectionId);
         if (!found || !keys.length) return;
         const name = PM.sectionName(found.section);
-        ui.collapsed.delete(sectionId);
+        openSection(sectionId);
         if (keys[0][0] === 'c') {
             const ids = keys.map(k => k.slice(2));
             ui.sel.clear();
@@ -2243,7 +2254,7 @@ function initPacket() {
         if (choice === 'divider' || choice === 'nodivider') {
             const on = choice === 'divider';
             ui.focusKey = on ? 'g:div:' + sectionId + ':open' : 's:' + sectionId + ':menu';
-            ui.collapsed.delete(sectionId);
+            openSection(sectionId);
             change(PM.setDivider(S.packet, sectionId, on), on ? 'Divider page added to ' + name + '.' : null);
             if (!on) showToast('Removed the divider page of ' + name + '.', true);
             return;
@@ -2256,7 +2267,7 @@ function initPacket() {
             // render() consumes ui.focusKey, so keep the target here.
             const target = sectionDeleteFocus(next, S.packet, sectionId);
             ui.focusKey = target;
-            ui.collapsed.delete(into.id);
+            openSection(into.id);
             change(next);
             if (!target) focusFirstCard();
             showToast('Deleted section ' + name + (count ? '. Its ' + plural(count, 'item') + ' moved to ' + PM.sectionName(into) + '.' : '.'), true);
@@ -2458,6 +2469,7 @@ function initPacket() {
         } else {
             ui.collapsed.delete(sectionId);
         }
+        scheduleDraft();
         ui.focusKey = 's:' + sectionId + ':collapse';
         render();
         say((hide ? 'Hid the contents of ' : 'Showing the contents of ') + PM.sectionName(found.section) + '.');
@@ -2615,7 +2627,7 @@ function initPacket() {
         const tracks = gridLayout();
         const hit = from === -1 || !tracks ? null : gridRowDest(cells, from, tracks.cols, dir);
         if (!hit) { say(describeItem(id) + ' is already in the ' + (dir < 0 ? 'first' : 'last') + ' row.', true); return; }
-        if (hit.open) ui.collapsed.delete(hit.open);
+        if (hit.open) openSection(hit.open);
         moveItemsTo([id], hit.slot, true);
     }
     function grabName(key) {
@@ -2806,7 +2818,7 @@ function initPacket() {
             fkey = 's:' + section + (ui.view === 'grid' ? ':menu' : ':name');
             section = null;
         }
-        if (section && ui.collapsed.has(section)) { ui.collapsed.delete(section); render(); }
+        if (section && openSection(section)) render();
         const el = list.querySelector('[data-fkey="' + fkey + '"]');
         if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' }); }
     });
@@ -3419,7 +3431,7 @@ function initPacket() {
                 moving = new Set();
                 const ids = keys.filter(k => k[0] === 'c').map(k => k.slice(2));
                 if (!hit || !ids.length) { render(); return; }
-                if (hit.open) ui.collapsed.delete(hit.open);
+                if (hit.open) openSection(hit.open);
                 if (!moveItemsTo(PM.itemOrder(S.packet).map(e => e.item.id).filter(id => ids.includes(id)), hit.slot, false)) render();
             },
         });

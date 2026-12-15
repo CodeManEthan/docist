@@ -1353,8 +1353,17 @@ function draftTable(table) {
     return out;
 }
 
-function serializeDraft(packet, table, now) {
-    return JSON.stringify({ v: 1, saved: now, packet, table: draftTable(table) });
+// Which sections are folded is kept beside the packet, never in it, so it
+// is never sent to the server and never an undo step. Only ids of the
+// packet's own sections are kept, in packet order.
+function draftFolded(packet, folded) {
+    if (!Array.isArray(folded)) return [];
+    const want = new Set(folded.filter(id => typeof id === 'string' && /^s\d+$/.test(id)));
+    return packet.sections.map(sec => sec.id).filter(id => want.has(id));
+}
+
+function serializeDraft(packet, table, now, folded) {
+    return JSON.stringify({ v: 1, saved: now, packet, table: draftTable(table), folded: draftFolded(packet, folded) });
 }
 
 // A draft comes from storage, and its ids and rotations reach HTML
@@ -1410,15 +1419,18 @@ function parseDraft(text) {
             if (!HASH_RE.test(hash) || !row || typeof row !== 'object') return;
             rows[hash] = STAGE_ID_RE.test(row.stage_id || '') ? row : Object.assign({}, row, { stage_id: null });
         });
-        return { saved: d.saved, packet: draftText(d.packet), table: draftTable(rows) };
+        // A missing or malformed folded list restores with nothing folded;
+        // it never stops the restore (drafts from before it have none).
+        const packet = draftText(d.packet);
+        return { saved: d.saved, packet, table: draftTable(rows), folded: draftFolded(packet, d.folded) };
     } catch (e) {
         return null;
     }
 }
 
-function saveDraft(storage, tabId, packet, table, now) {
+function saveDraft(storage, tabId, packet, table, now, folded) {
     try {
-        storage.setItem(draftKey(tabId), serializeDraft(packet, table, now));
+        storage.setItem(draftKey(tabId), serializeDraft(packet, table, now, folded));
         return true;
     } catch (e) {
         return false;
@@ -1476,14 +1488,14 @@ function latestDraft(storage, exceptTabId) {
 
 // Restore a draft into a fresh state. The restoring tab keeps
 // every stage in the draft's table, then lets go of those the packet doesn't
-// name, in one POST /packet/hold. Returns {state, keep, release}: keep is
+// name, in one POST /packet/hold. Returns {state, keep, release, folded}: keep is
 // the stages the packet names, release the rest of the draft's stages. The
 // two lists are disjoint, so the request means the same whichever order the
 // server applies them in. The release matters on a reload of the same tab:
 // the holder is the same, and the stages only the lost undo history named
 // are still held by it and would otherwise sit outside quota relief's reach
 // until their TTL. For another tab's draft it releases nothing. The answer's
-// gone list then turns rows expired.
+// gone list then turns rows expired. folded is the draft's folded sections.
 function restoreDraft(draft) {
     const named = packetHashes(draft.packet);
     const table = {};
@@ -1493,7 +1505,7 @@ function restoreDraft(draft) {
         else if (draft.table[hash].stage_id) release.push(draft.table[hash].stage_id);
     });
     const state = { packet: draft.packet, past: [], future: [], table };
-    return { state, keep: keepIds(state), release };
+    return { state, keep: keepIds(state), release, folded: (draft.folded || []).slice() };
 }
 
 // A tab id, which the server uses as the stages' holder: 22 characters of
