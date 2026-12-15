@@ -328,6 +328,7 @@ drag moves the tile; a long press elsewhere starts selection mode.
 Run K1, K3 and K4 again in grid view.
 **Expect:** each passes as it does in the list, with tiles for cards and
 the pages panel for expanded pages.
+- [ ] Pass
 
 ## K17 Folding sections in the grid
 Start from K16's packet (three sections of 5, 7 and 3 files, a cover, a
@@ -415,5 +416,4 @@ then reload the tab. Then open the Packet Builder in a new tab and accept
 and in the list; the restored packet in the new tab has the same two
 folded. A draft saved before folding existed restores with every section
 open.
-- [ ] Pass
 - [ ] Pass
