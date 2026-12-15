@@ -376,6 +376,39 @@ function dropTarget(y, layout) {
 
 // ---- The grid view's pure parts ----
 
+// The view a browser that hasn't picked one opens on.
+const DEFAULT_VIEW = 'list';
+const VIEW_KEY = 'docist.packet.view';
+const TILE_KEY = 'docist.packet.tile';
+const TILE = { min: 110, max: 340, step: 10, wide: 180, narrow: 110 };
+
+// The stored view, or the default when nothing valid is stored.
+function storedView(raw) {
+    return raw === 'list' || raw === 'grid' ? raw : DEFAULT_VIEW;
+}
+
+// The stored tile size clamped to the slider's range and rounded to a
+// step; with nothing stored, 110 on a narrow window and 180 otherwise.
+function tileSize(raw, narrow) {
+    const n = raw == null || raw === '' ? NaN : Number(raw);
+    if (!Number.isFinite(n)) return narrow ? TILE.narrow : TILE.wide;
+    const stepped = TILE.min + Math.round((n - TILE.min) / TILE.step) * TILE.step;
+    return Math.max(TILE.min, Math.min(TILE.max, stepped));
+}
+
+// The thumbnail width a tile asks for: 160 while the column's rendered
+// width in device pixels is 160 or less, else 320 (the thumb endpoint's top).
+function gridThumbWidth(columnPx, dpr) {
+    return columnPx * (dpr || 1) <= 160 ? 160 : 320;
+}
+
+// Columns and their width from a grid's computed grid-template-columns
+// ("183.5px 183.5px ..."), or null when it isn't a resolved track list.
+function gridTracks(template) {
+    const widths = String(template || '').trim().split(/\s+/).map(parseFloat).filter(Number.isFinite);
+    return widths.length ? { cols: widths.length, width: widths[0] } : null;
+}
+
 // Section colours, in order. Each is light enough on the page (--paper,
 // #07070a) for the dot, the underline and the tab band, and `text` is the
 // tab's text on it. None is red, so a colour never reads as a state.
@@ -698,6 +731,12 @@ function initPacket() {
         try { return store && store.getItem('docist.paper') === 'a4' ? 'a4' : 'letter'; } catch (e) { return 'letter'; }
     })();
 
+    // The grid view's two browser settings. The narrow-window rule for the
+    // grid (tighter gaps, a smaller starting size) keys on this one query.
+    const narrowMq = window.matchMedia ? matchMedia('(max-width: 640px)') : null;
+    const readStore = key => { try { return store ? store.getItem(key) : null; } catch (e) { return null; } };
+    const writeStore = (key, value) => { try { if (store) store.setItem(key, value); } catch (e) { /* kept for this page load */ } };
+
     // ---- State ----
     let S = PM.emptyState(initialPaper);
     const files = new Map();            // hash -> File, while this page has it
@@ -719,6 +758,10 @@ function initPacket() {
         flashKey: null,
         insertAt: null,                 // slot for files chosen from a "+" menu
         reAdd: null,                    // item id whose Re-add button opened the picker
+        view: storedView(readStore(VIEW_KEY)),          // 'list' or 'grid'
+        tile: tileSize(readStore(TILE_KEY), !!(narrowMq && narrowMq.matches)),
+        thumbW: 160,                    // the grid's thumbnail width (gridThumbWidth)
+        panel: null,                    // item id whose pages the grid's panel shows
     };
 
     // ---- Live regions and toast ----
@@ -1334,6 +1377,107 @@ function initPacket() {
             + '</span></div>';
     }
 
+    // ---- The grid view ----
+    // One CSS grid of tiles in packet order, its tile size from the slider.
+    function gridClasses() {
+        return (ui.tile < 160 ? ' pk-gsmall' : '') + (ui.tile < 150 ? ' pk-gtiny' : '');
+    }
+    function gridTileHtml(entry, filePos, fileCount, plan, cnt, nums) {
+        const { item } = entry;
+        const key = 'c:' + item.id;
+        const info = plan.items[item.id];
+        const isBlank = item.kind === 'blank';
+        const row = rowOf(item);
+        const status = statusOf(item);
+        const name = isBlank ? 'Blank page' : item.label;
+        const refs = isBlank ? [] : PM.itemRefs(item, cnt);
+        const n = isBlank ? 1 : refs.length;
+        const text = statusText(status, row, S.packet.options.paper, !isBlank && files.has(item.hash));
+        const type = isBlank ? 'NEW' : ((row && row.type) || PM.fileType(item.label) || 'file').toUpperCase();
+        const first = nums.at.get(item.id + ':0');
+        let face;
+        if (isBlank) face = sheet(0, '', 'pk-sheet-blank', numberHtml(nums, first, true), drawnShape(nums, first));
+        else if (status === 'ready' && refs.length) face = sheet(refs[0].rot, imgTag(row, refs[0].src, ui.thumbW, pageName(item, refs[0])), '', numberHtml(nums, first, true));
+        else face = '<span class="pk-sheet pk-sheet-wait pk-' + S.packet.options.paper + '"></span>';
+        const sub = '<span class="pk-gtype">' + escapeHtml(type) + '</span>'
+            + (info ? '<b>' + rangeText(info) + '</b>' : '')
+            + (status === 'ready' || isBlank ? '<span class="pk-gcount">' + plural(n, 'page') + '</span>' : '');
+        return '<div class="pk-gtile' + (n > 1 ? ' pk-gmulti' : '') + '" data-item="' + item.id + '" data-key="' + key + '">'
+            + '<button type="button" class="pk-gopen" data-act="open" data-fkey="' + key + ':open" aria-label="Preview ' + escapeHtml(name) + ', '
+            + (isBlank || status === 'ready' ? plural(n, 'page') : escapeHtml(text || status)) + ', file ' + filePos + ' of ' + fileCount + '">'
+            + '<span class="pk-paper">' + face + '</span>'
+            + '<span class="pk-gcap"><span class="pk-gnum">' + filePos + '</span><span class="pk-gname">' + escapeHtml(name) + '</span></span>'
+            + '<span class="pk-gsub">' + sub + '</span></button></div>';
+    }
+    function gridHtml(plan, nums, cnt, order) {
+        const fileCount = order.length;
+        let filePos = 0;
+        const tiles = order.map(e => gridTileHtml(e, ++filePos, fileCount, plan, cnt, nums));
+        return '<div class="pk-grid' + gridClasses() + '" id="pkGrid" style="--tile:' + ui.tile + 'px">' + tiles.join('') + '</div>';
+    }
+    // Columns and their width as drawn, or null outside the grid view.
+    function gridLayout() {
+        const grid = ui.view === 'grid' ? $('#pkGrid') : null;
+        return grid ? gridTracks(getComputedStyle(grid).gridTemplateColumns) : null;
+    }
+    // After a render, a slider move or a resize: the tile size, the small
+    // classes, the "N a row" readout, and the thumbnail width, which
+    // re-renders only when it changes (`measureOnly`: says so and doesn't).
+    function fitGrid(measureOnly) {
+        const grid = $('#pkGrid');
+        if (!grid) return false;
+        grid.style.setProperty('--tile', ui.tile + 'px');
+        grid.classList.toggle('pk-gsmall', ui.tile < 160);
+        grid.classList.toggle('pk-gtiny', ui.tile < 150);
+        const tracks = gridLayout();
+        if (!tracks) return false;
+        const out = $('#pkTileOut');
+        const words = tracks.cols + ' a row';
+        out.textContent = words;
+        $('#pkTile').setAttribute('aria-valuetext', words);
+        const want = gridThumbWidth(tracks.width, window.devicePixelRatio);
+        if (want === ui.thumbW) return false;
+        ui.thumbW = want;
+        if (!measureOnly) render();
+        return true;
+    }
+    const HOWTO = {
+        list: $('#pkMain .pk-howto') ? $('#pkMain .pk-howto').textContent : '',
+        grid: 'Click a tile to preview it. Drag a tile to move it, or use the \u2026 menu. Drop files anywhere in the grid. Ctrl- or Shift-click, or tick the boxes, to select several.',
+    };
+    function renderViewControls() {
+        const grid = ui.view === 'grid';
+        $('#pkViewList').setAttribute('aria-pressed', String(!grid));
+        $('#pkViewGrid').setAttribute('aria-pressed', String(grid));
+        $('#pkZoom').hidden = !grid;
+        $('#pkTile').value = String(ui.tile);
+        const howto = $('#pkMain .pk-howto');
+        if (howto) howto.textContent = HOWTO[ui.view];
+    }
+    // The selection never holds what the current view doesn't draw: after
+    // a view switch, drop every key with no element in the list.
+    function pruneHidden() {
+        let dropped = false;
+        Array.from(ui.sel).forEach(k => {
+            if (list.querySelector('[data-key="' + k + '"]')) return;
+            ui.sel.delete(k);
+            dropped = true;
+            if (ui.anchor === k) ui.anchor = null;
+        });
+        if (ui.anchor && !ui.sel.has(ui.anchor) && !list.querySelector('[data-key="' + ui.anchor + '"]')) ui.anchor = null;
+        if (!ui.sel.size) ui.selecting = false;
+        return dropped;
+    }
+    function setView(view) {
+        if (view === ui.view) return;
+        ui.view = view;
+        ui.panel = null;
+        writeStore(VIEW_KEY, view);
+        render();
+        if (pruneHidden()) render();
+        say(view === 'grid' ? 'Showing the grid.' : 'Showing the list.');
+    }
+
     function render() {
         const active = document.activeElement;
         const keepFocus = ui.focusKey || (active && list.contains(active) && active.dataset.fkey) || null;
@@ -1356,7 +1500,9 @@ function initPacket() {
         $('#pkWork').hidden = order.length === 0;
 
         const sectionCount = S.packet.sections.length;
-        list.innerHTML = (S.packet.cover ? flagCardHtml('cover', null, plan, nums) : '')
+        app.classList.toggle('pk-gridview', ui.view === 'grid');
+        if (ui.view === 'grid') list.innerHTML = gridHtml(plan, nums, cnt, order);
+        else list.innerHTML = (S.packet.cover ? flagCardHtml('cover', null, plan, nums) : '')
             + (S.packet.options.contents ? flagCardHtml('contents', null, plan, nums) : '')
             + S.packet.sections.map((section, n) => {
                 const entries = order.filter(e => e.section === section);
@@ -1380,7 +1526,10 @@ function initPacket() {
         $('#pkRedo').disabled = !S.future.length;
         $('#pkClear').disabled = !order.length;
         $('#pkAllPages').setAttribute('aria-pressed', String(ui.allPages));
+        renderViewControls();
 
+        // The first measure of a new grid may pick the other image size.
+        if (ui.view === 'grid' && fitGrid(true)) list.innerHTML = gridHtml(plan, nums, cnt, order);
         loadImages(list);
         bindSortables();
         if (keepFocus) {
@@ -2203,6 +2352,14 @@ function initPacket() {
         const input = list.querySelector('[data-fkey="s:' + added.id + ':name"]');
         if (input) input.select();
     });
+    $('#pkViewList').addEventListener('click', () => setView('list'));
+    $('#pkViewGrid').addEventListener('click', () => setView('grid'));
+    $('#pkTile').addEventListener('input', e => {
+        ui.tile = tileSize(e.target.value, false);
+        writeStore(TILE_KEY, String(ui.tile));
+        fitGrid();
+    });
+    window.addEventListener('resize', () => { if (ui.view === 'grid') fitGrid(); });
     $('#pkAllPages').addEventListener('click', () => {
         ui.allPages = !ui.allPages;
         ui.focusKey = null;
@@ -2868,6 +3025,11 @@ if (typeof module !== 'undefined' && module.exports) {
         resultName,
         plusEntries,
         dropTarget,
+        DEFAULT_VIEW,
+        storedView,
+        tileSize,
+        gridThumbWidth,
+        gridTracks,
         SECTION_COLOURS,
         sectionColour,
         gridSlot,

@@ -408,3 +408,41 @@ test('gridRowDest sweep: every row move names a real slot that changes the packe
         });
     }
 });
+
+// ---- The view and the tile size ----
+
+test('the view opens on the list until a browser picks the grid', () => {
+    assert.equal(C.DEFAULT_VIEW, 'list');
+    assert.equal(C.storedView(null), 'list');
+    assert.equal(C.storedView('nonsense'), 'list');
+    assert.equal(C.storedView('grid'), 'grid');
+    assert.equal(C.storedView('list'), 'list');
+});
+
+test('the tile size reads back clamped and stepped, with a smaller start on a narrow window', () => {
+    assert.equal(C.tileSize(null, false), 180);
+    assert.equal(C.tileSize(null, true), 110);
+    assert.equal(C.tileSize('', false), 180);
+    assert.equal(C.tileSize('abc', true), 110);
+    assert.equal(C.tileSize('240', true), 240, 'a stored size wins on a narrow window too');
+    assert.equal(C.tileSize('244', false), 240);
+    assert.equal(C.tileSize('246', false), 250);
+    assert.equal(C.tileSize('20', false), 110);
+    assert.equal(C.tileSize('9000', false), 340);
+});
+
+test('thumbnails follow the pixels a column needs', () => {
+    assert.equal(C.gridThumbWidth(120, 1), 160);
+    assert.equal(C.gridThumbWidth(160, 1), 160);
+    assert.equal(C.gridThumbWidth(161, 1), 320);
+    assert.equal(C.gridThumbWidth(120, 2), 320, 'a high-density screen needs the larger image');
+    assert.equal(C.gridThumbWidth(80, 2), 160);
+    assert.equal(C.gridThumbWidth(150, undefined), 160);
+});
+
+test('the grid tracks give the column count and width', () => {
+    assert.deepEqual(C.gridTracks('189px 189px 189px'), { cols: 3, width: 189 });
+    assert.deepEqual(C.gridTracks('120.5px'), { cols: 1, width: 120.5 });
+    assert.equal(C.gridTracks('none'), null);
+    assert.equal(C.gridTracks(''), null);
+});
