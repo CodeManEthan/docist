@@ -374,6 +374,166 @@ function dropTarget(y, layout) {
     return { slot: { section: sec.id, index: sec.count }, line: last ? last.bottom + 10 : sec.start, open: null };
 }
 
+// ---- The grid view's pure parts ----
+
+// Section colours, in order. Each is light enough on the page (--paper,
+// #07070a) for the dot, the underline and the tab band, and `text` is the
+// tab's text on it. None is red, so a colour never reads as a state.
+const SECTION_COLOURS = [
+    { name: 'amber', colour: '#f2b13a', text: '#1c1405' },
+    { name: 'cornflower', colour: '#7ea6ff', text: '#0a1226' },
+    { name: 'mint', colour: '#5fd3a0', text: '#05190f' },
+    { name: 'lavender', colour: '#b79cff', text: '#150c2e' },
+    { name: 'lime', colour: '#b5d85a', text: '#141a05' },
+    { name: 'sky', colour: '#5cc8e6', text: '#04171d' },
+    { name: 'orchid', colour: '#e690d6', text: '#24081e' },
+    { name: 'sand', colour: '#cdb894', text: '#1b160c' },
+];
+
+// A section's colour, by its id: section sN takes colour (N - 1) mod 8, so
+// moving, renaming or deleting a section never recolours another.
+function sectionColour(sectionId) {
+    const m = /^s(\d+)$/.exec(String(sectionId));
+    const n = m ? Math.max(1, Number(m[1])) : 1;
+    return SECTION_COLOURS[(n - 1) % SECTION_COLOURS.length];
+}
+
+// The grid as drawn is a run of cells in packet order:
+//   {kind: 'file', section, index}   a file tile; index counts its section's
+//                                    items without the ones being moved
+//   {kind: 'folded', section, count} a folded section
+//   {kind: 'empty', section}         a section with no drawn file
+//   {kind: 'divider', section}       a section's divider page
+//   {kind: 'gen'}                    the cover or contents page
+//   {kind: 'end'}                    the "Drop files here" tile
+// A gap q (0 to cells.length) sits before cells[q]. What a cell offers a
+// drop on each side of it, as {slot, open} or null:
+function cellOffer(cell, side) {
+    if (!cell) return null;
+    const at = (index, open) => ({ slot: { section: cell.section, index }, open: open || null });
+    switch (cell.kind) {
+    case 'file': return at(side === 'after' ? cell.index + 1 : cell.index);
+    case 'divider': return side === 'after' ? at(0) : null;
+    case 'empty': return at(0);
+    case 'folded': return at(side === 'after' ? cell.count : 0, cell.section);
+    default: return null;
+    }
+}
+
+// Where a drop at gap `q` lands. `side` says which cell it was placed
+// against: 'after' leans on cells[q - 1], 'before' on cells[q]. The rule:
+// the leaned-on cell's offer on its side of the gap wins; when it offers
+// nothing, the other cell's offer on its side of the gap is taken; when
+// neither offers one, null (only before the first section's divider).
+// Returns {slot: {section, index}, open} where open names a folded section
+// to open, or null.
+function gridSlot(cells, q, side) {
+    const before = cells[q - 1];
+    const after = cells[q];
+    if (side === 'after') return cellOffer(before, 'after') || cellOffer(after, 'before');
+    return cellOffer(after, 'before') || cellOffer(before, 'after');
+}
+
+function isSectionCell(cell) {
+    return !!cell && cell.kind !== 'gen' && cell.kind !== 'end';
+}
+
+// Cells grouped into the rows they are drawn in, by their boxes' tops.
+function gridRows(cells) {
+    const rows = [];
+    cells.forEach((cell, i) => {
+        const row = rows[rows.length - 1];
+        if (row && Math.abs(cell.top - row.top) < 1) {
+            row.cells.push(i);
+            row.bottom = Math.max(row.bottom, cell.bottom);
+        } else {
+            rows.push({ top: cell.top, bottom: cell.bottom, cells: [i] });
+        }
+    });
+    return rows;
+}
+
+// Where a file dropped from the desktop at (x, y) lands. Each cell carries
+// its box (left, top, right, bottom). The row is the first whose bottom,
+// plus half the gap to the next row, is below y; above every row is the
+// first and below every row the last. In that row the cell leaned on is the
+// one that spans x, else the nearest by x, and the drop goes before it when
+// x is left of its middle, else after it. A cover, contents or end tile
+// hands the lean to the nearest section cell. When the slot is null (before
+// the first section's divider) the drop takes the gap after that divider,
+// so a drop always lands. Returns {slot, open, bar}, bar being {x, top,
+// bottom} for a vertical insertion bar half a gap beside the gap used, as
+// tall as the row; with no section cell drawn, slot and bar are null.
+function gridDropTarget(x, y, cells) {
+    const none = { slot: null, open: null, bar: null };
+    const list = cells || [];
+    const first = list.findIndex(isSectionCell);
+    if (first === -1) return none;
+    let last = list.length - 1;
+    while (!isSectionCell(list[last])) last--;
+    const rows = gridRows(list);
+    let r = rows.findIndex((row, k) => {
+        const next = rows[k + 1];
+        const edge = next ? (row.bottom + next.top) / 2 : Infinity;
+        return y < edge;
+    });
+    if (r === -1) r = rows.length - 1;
+    const inRow = rows[r].cells;
+    let i = inRow.find(k => x >= list[k].left && x < list[k].right);
+    if (i == null) {
+        const dist = k => (x < list[k].left ? list[k].left - x : x - list[k].right);
+        i = inRow.reduce((best, k) => (dist(k) < dist(best) ? k : best), inRow[0]);
+    }
+    let side = x < (list[i].left + list[i].right) / 2 ? 'before' : 'after';
+    if (list[i].kind === 'gen') { i = first; side = 'before'; }
+    else if (list[i].kind === 'end') { i = last; side = 'after'; }
+    let q = side === 'after' ? i + 1 : i;
+    let hit = gridSlot(list, q, side);
+    if (!hit) {
+        // Before the first section's divider: its start, after the divider.
+        side = 'after';
+        q = i + 1;
+        hit = gridSlot(list, q, side) || { slot: null, open: null };
+    }
+    const k = side === 'after' ? q - 1 : q;
+    const cell = list[k];
+    const row = rows.find(rw => rw.cells.includes(k));
+    // Half the column gap, read from the first row that has two cells.
+    const pair = rows.find(rw => rw.cells.length > 1);
+    const half = pair ? Math.max(0, list[pair.cells[1]].left - list[pair.cells[0]].right) / 2 : 13;
+    const bar = { x: side === 'after' ? cell.right + half : cell.left - half, top: row.top, bottom: row.bottom };
+    return { slot: hit.slot, open: hit.open, bar };
+}
+
+// Where a picked-up tile goes one row up (dir < 0) or down (dir > 0).
+// `cells` is the grid as drawn with the held tile at `from` (file indexes
+// counted with it), `cols` the grid's column count. The target is the cell
+// straight above or below, clamped to the first and last section cells;
+// the tile goes after it going down and before it going up, so it lands
+// straight below or above its old place, by the gridSlot rule over the
+// cells without the held tile. Onto the first section's divider going up,
+// it takes the slot after the divider. null when it can't move: already in
+// the first or last row, or the slot is where the tile already is.
+function gridRowDest(cells, from, cols, dir) {
+    const held = cells[from];
+    if (!held || !(cols >= 1)) return null;
+    const first = cells.findIndex(isSectionCell);
+    let last = cells.length - 1;
+    while (last >= 0 && !isSectionCell(cells[last])) last--;
+    if (first === -1) return null;
+    const target = Math.max(first, Math.min(last, from + (dir < 0 ? -cols : cols)));
+    if (target === from) return null;
+    const rest = cells.filter((c, k) => k !== from).map(c => (
+        held.kind === 'file' && c.kind === 'file' && c.section === held.section && c.index > held.index
+            ? Object.assign({}, c, { index: c.index - 1 }) : c));
+    const t = target > from ? target - 1 : target;
+    let hit = dir < 0 ? gridSlot(rest, t, 'before') : gridSlot(rest, t + 1, 'after');
+    if (!hit && dir < 0) hit = gridSlot(rest, t + 1, 'after');
+    if (!hit) return null;
+    if (held.kind === 'file' && hit.slot.section === held.section && hit.slot.index === held.index) return null;
+    return hit;
+}
+
 // The focus key after section `deletedId` of `before` was deleted, giving
 // `after` (focus stays with what was acted on). While headings show,
 // the section that took its contents keeps focus on its menu. With one
@@ -2708,6 +2868,11 @@ if (typeof module !== 'undefined' && module.exports) {
         resultName,
         plusEntries,
         dropTarget,
+        SECTION_COLOURS,
+        sectionColour,
+        gridSlot,
+        gridDropTarget,
+        gridRowDest,
         sectionDeleteFocus,
         createPending,
         itemCodeText,
