@@ -27,6 +27,7 @@ than ``DOCIST_MAX_UPLOAD_MB`` are rejected with a 413.
 """
 import contextlib
 import logging
+import math
 import mimetypes
 import os
 import tempfile
@@ -205,6 +206,20 @@ def _int_field(name, default, low, high, label):
         raise ApiError(f'{label} must be a whole number.')
     if value < low or value > high:
         raise ApiError(f'{label} must be between {low} and {high}.')
+    return value
+
+
+def _number_field(name, default, label):
+    """A numeric form field (a float); ``default`` when blank."""
+    raw = request.form.get(name)
+    if raw is None or str(raw).strip() == '':
+        return default
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        raise ApiError(f'{label} must be a number.')
+    if not math.isfinite(value):
+        raise ApiError(f'{label} must be a number.')
     return value
 
 
@@ -638,25 +653,18 @@ def api_watermark():
         raise ApiError('Watermark text is required.')
 
     position = request.form.get('position', 'center')
-    opacity = request.form.get('opacity', 0.15)
-    font_size = request.form.get('font_size', 48)
-    rotation = request.form.get('rotation', 45)
+    opacity = _number_field('opacity', 0.15, 'Opacity')
+    font_size = _number_field('font_size', 48, 'Font size')
+    rotation = _number_field('rotation', 45, 'Rotation')
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        input_path, base = _save_pdf(upload, tmpdir)
-        out_path = os.path.join(tmpdir, f'{base}-watermarked.pdf')
-        try:
-            run_in_job(lambda: apply_text_watermark(
-                input_path, out_path, text,
-                position=position, opacity=opacity,
-                font_size=font_size, rotation=rotation,
-            ), tmpdir)
-        except ValueError as exc:
-            raise ApiError(str(exc))
-        except Exception:
-            return server_error('api watermark failed')
+    def operate(input_path, out_path, _count):
+        apply_text_watermark(
+            input_path, out_path, text,
+            position=position, opacity=opacity,
+            font_size=font_size, rotation=rotation,
+        )
 
-        return _stream_path(out_path)
+    return _one_pdf(upload, 'watermark', '-watermarked.pdf', operate)
 
 
 # ---------------------------------------------------------------------------
