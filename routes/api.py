@@ -35,6 +35,7 @@ import zipfile
 
 from flask import Blueprint, current_app, jsonify, render_template, request, send_file
 from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 from werkzeug.utils import secure_filename
 
 from converters import get_converter, supported_extensions
@@ -808,6 +809,10 @@ def _password_tool(what, out_suffix, run, count_pages):
             except ValueError as exc:
                 message = str(exc) if str(exc) in _PASSWORD_REFUSALS else refused
                 raise ValueError(message) from None
+            except PyPdfError:
+                # A file /unlock can't parse (it skips the page count, since
+                # an encrypted PDF can't be counted before it is unlocked).
+                raise ValueError('Could not read the PDF file.') from None
 
     return _one_pdf(upload, what, out_suffix, operate, count_pages=count_pages)
 

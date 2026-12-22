@@ -39,6 +39,7 @@ def anonymous(client):
 
 ONE_FILE = [
     ("/api/v1/watermark", {"text": "DRAFT"}),
+    ("/api/v1/unlock", {"password": "docist-test"}),
 ]
 
 
