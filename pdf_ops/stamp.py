@@ -12,13 +12,42 @@ prefix) into one page corner.
 import io
 import re
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, Transformation
 from reportlab.lib.colors import HexColor
 from reportlab.pdfgen import canvas
 
 _HEX_RE = re.compile(r'^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$')
 
 BATES_POSITIONS = ('bottom-right', 'bottom-left', 'top-right', 'top-left')
+
+
+def shown_size(page):
+    """``(width, height)`` of ``page`` as a viewer shows it: its crop box,
+    turned by its own ``/Rotate``. Stamps are laid out at this size."""
+    box = page.cropbox
+    width, height = float(box.width), float(box.height)
+    if (page.rotation or 0) % 180 == 90:
+        return height, width
+    return width, height
+
+
+def merge_upright(page, stamp_page):
+    """Merge ``stamp_page``, laid out at :func:`shown_size`, onto ``page`` so
+    it sits upright on the shown page: inside the crop box and turned back
+    by the page's ``/Rotate`` (clockwise; pypdf's rotate is anticlockwise).
+    """
+    box = page.cropbox
+    llx, lly = float(box.left), float(box.bottom)
+    width, height = float(box.width), float(box.height)
+    rotation = (page.rotation or 0) % 360
+    transform = Transformation()
+    if rotation == 90:
+        transform = transform.rotate(90).translate(width, 0)
+    elif rotation == 180:
+        transform = transform.rotate(180).translate(width, height)
+    elif rotation == 270:
+        transform = transform.rotate(-90).translate(0, height)
+    page.merge_transformed_page(stamp_page, transform.translate(llx, lly))
 
 
 def _validate_color(color):
@@ -83,8 +112,8 @@ def apply_header_footer(input_path, output_path, header_left='',
     substituted per page -- e.g. ``"Page {page} of {pages}"``.
 
     ``color`` is a ``#rgb``/``#rrggbb`` hex string; ``margin`` is the inset (in
-    points) from the page edges. Overlays are sized per page to each page's
-    mediabox.
+    points) from the page edges. Overlays are sized per page to the page as a
+    viewer shows it (crop box and ``/Rotate``).
     """
     slots = {
         'header_left': (header_left or ''),
@@ -109,13 +138,12 @@ def apply_header_footer(input_path, output_path, header_left='',
         # Attach the page to the writer *first*; pypdf only supports merging
         # onto pages that already belong to a writer.
         new_page = writer.add_page(page)
-        width = float(new_page.mediabox.width)
-        height = float(new_page.mediabox.height)
+        width, height = shown_size(new_page)
         stamp = _make_headerfooter_stamp(
             width, height, slots, index + 1, page_count,
             font_size, color, margin,
         )
-        new_page.merge_page(stamp.pages[0])
+        merge_upright(new_page, stamp.pages[0])
 
     with open(output_path, 'wb') as fh:
         writer.write(fh)
@@ -201,12 +229,11 @@ def apply_bates_numbers(input_path, output_path, prefix='', start=1, digits=6,
     for page in reader.pages:
         label = format_bates(prefix, number, digits)
         new_page = writer.add_page(page)
-        width = float(new_page.mediabox.width)
-        height = float(new_page.mediabox.height)
+        width, height = shown_size(new_page)
         stamp = _make_bates_stamp(
             width, height, label, position, font_size, color, margin,
         )
-        new_page.merge_page(stamp.pages[0])
+        merge_upright(new_page, stamp.pages[0])
         last_label = label
         number += 1
 

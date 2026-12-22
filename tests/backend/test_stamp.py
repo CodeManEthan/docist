@@ -307,3 +307,71 @@ def test_route_bates_bad_start_400(client, tmp_path):
     })
     assert resp.status_code == 400
     assert "start" in resp.get_json()["error"].lower()
+
+
+# --------------------------------------------------------------------------
+# Stamps land where a viewer shows the page: its /Rotate and crop box
+# --------------------------------------------------------------------------
+def _turned_page(path, rotate=0, cropbox=None):
+    """A blank 612 x 792 page with /Rotate and/or a crop box."""
+    from pypdf import PdfWriter
+    from pypdf.generic import RectangleObject
+    writer = PdfWriter()
+    page = writer.add_blank_page(612, 792)
+    if rotate:
+        page.rotate(rotate)
+    if cropbox:
+        page.cropbox = RectangleObject(cropbox)
+    with open(path, "wb") as fh:
+        writer.write(fh)
+    return str(path)
+
+
+def _char_box(pdf_path, marker):
+    """(left, bottom, right, top) of ``marker``'s first character in page space."""
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(str(pdf_path))
+    try:
+        text = doc[0].get_textpage()
+        found = text.get_text_range().find(marker)
+        assert found >= 0, marker
+        return text.get_charbox(found)
+    finally:
+        doc.close()
+
+
+def test_header_goes_at_the_top_left_of_a_rotated_page(tmp_path):
+    # Turned 90 degrees clockwise, the shown top-left corner is the page's
+    # own bottom-left one.
+    src = _turned_page(tmp_path / "rot.pdf", rotate=90)
+    out = tmp_path / "out.pdf"
+    apply_header_footer(str(src), str(out), header_left="HDRQ")
+    left, bottom, right, top = _char_box(out, "HDRQ")
+    assert left < 60 and bottom < 60
+
+
+def test_bates_goes_at_the_bottom_right_of_an_upside_down_page(tmp_path):
+    # Turned 180 degrees, the shown bottom-right corner is the page's top-left.
+    src = _turned_page(tmp_path / "rot.pdf", rotate=180)
+    out = tmp_path / "out.pdf"
+    apply_bates_numbers(str(src), str(out), prefix="BTQ", position="bottom-right")
+    left, bottom, right, top = _char_box(out, "BTQ")
+    assert right < 150 and top > 730
+
+
+def test_footer_stays_inside_the_crop_box(tmp_path):
+    src = _turned_page(tmp_path / "crop.pdf", cropbox=(100, 200, 500, 700))
+    out = tmp_path / "out.pdf"
+    apply_header_footer(str(src), str(out), footer_left="FTQ")
+    left, bottom, right, top = _char_box(out, "FTQ")
+    assert 100 < left < 160 and 200 < bottom < 260
+
+
+def test_watermark_header_goes_at_the_top_of_a_rotated_page(tmp_path):
+    # Turned 270 degrees clockwise, the shown top edge is the page's right edge.
+    from pdf_ops.watermark import apply_text_watermark
+    src = _turned_page(tmp_path / "rot.pdf", rotate=270)
+    out = tmp_path / "out.pdf"
+    apply_text_watermark(str(src), str(out), "WMQ", position="header", font_size=20)
+    left, bottom, right, top = _char_box(out, "WMQ")
+    assert left > 540

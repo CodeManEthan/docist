@@ -11,6 +11,8 @@ from pypdf import PdfReader, PdfWriter
 from reportlab.lib.colors import HexColor
 from reportlab.pdfgen import canvas
 
+from pdf_ops.stamp import merge_upright, shown_size
+
 # Positions that draw the text centred horizontally with no rotation.
 _FLAT_POSITIONS = ('header', 'footer')
 VALID_POSITIONS = ('center',) + _FLAT_POSITIONS
@@ -85,11 +87,10 @@ def apply_text_watermark(input_path, output_path, text, position='center',
         # Attach the page to the writer *first*; pypdf only supports merging
         # onto pages that already belong to a writer.
         new_page = writer.add_page(page)
-        width = float(new_page.mediabox.width)
-        height = float(new_page.mediabox.height)
+        width, height = shown_size(new_page)
         stamp = _make_stamp(width, height, text, position, opacity,
                             font_size, rotation, color)
-        new_page.merge_page(stamp.pages[0])
+        merge_upright(new_page, stamp.pages[0])
 
     with open(output_path, 'wb') as fh:
         writer.write(fh)
