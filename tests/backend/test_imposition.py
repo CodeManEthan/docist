@@ -9,7 +9,7 @@ import io
 import pytest
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 from pdf_ops.imposition import (
     booklet_page_order,
@@ -412,3 +412,71 @@ def test_slots_still_split_the_sheet(paper):
     assert two[:2] == [(0.0, 0.0, lw / 2, lh), (lw / 2, 0.0, lw / 2, lh)]
     assert four == [(0.0, ph / 2, pw / 2, ph / 2), (pw / 2, ph / 2, pw / 2, ph / 2),
                     (0.0, 0.0, pw / 2, ph / 2), (pw / 2, 0.0, pw / 2, ph / 2)]
+
+
+# --------------------------------------------------------------------------
+# A page's own /Rotate and crop box are placed as a viewer shows them
+# --------------------------------------------------------------------------
+def _marker_box(pdf_path, sheet_index, marker):
+    """(left, bottom) of ``marker``'s first character on a sheet, via pdfium."""
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(str(pdf_path))
+    try:
+        text = doc[sheet_index].get_textpage()
+        found = text.get_text_range().find(marker)
+        assert found >= 0, f"{marker} not on sheet {sheet_index + 1}"
+        left, bottom, _right, _top = text.get_charbox(found)
+        return left, bottom
+    finally:
+        doc.close()
+
+
+def _page_with_marker(path, at, rotate=0, cropbox=None):
+    from pypdf.generic import RectangleObject
+    from reportlab.pdfgen import canvas as rl_canvas
+    c = rl_canvas.Canvas(str(path), pagesize=(612, 792))
+    c.setFont("Helvetica", 10)
+    c.drawString(at[0], at[1], "MARKQ")
+    c.showPage()
+    c.save()
+    reader = PdfReader(str(path))
+    writer = PdfWriter()
+    page = writer.add_page(reader.pages[0])
+    if rotate:
+        page.rotate(rotate)
+    if cropbox:
+        page.cropbox = RectangleObject(cropbox)
+    with open(path, "wb") as fh:
+        writer.write(fh)
+    return str(path)
+
+
+def test_nup_turns_a_rotated_page_as_a_viewer_shows_it(tmp_path):
+    # Shown turned 90 degrees clockwise, the page is 792 x 612 and its
+    # bottom-left corner is the top-left one. On a 2-up Letter sheet its slot
+    # is 396 x 612: scale 0.5, centred from y = 153 to 459.
+    src = _page_with_marker(tmp_path / "rot.pdf", (20, 20), rotate=90)
+    out = tmp_path / "out.pdf"
+    nup_pdf(src, str(out), n=2)
+    left, bottom = _marker_box(out, 0, "MARKQ")
+    assert 0 <= left <= 25 and 400 <= bottom <= 459
+
+
+def test_booklet_turns_a_rotated_page_as_a_viewer_shows_it(tmp_path):
+    src = _page_with_marker(tmp_path / "rot.pdf", (20, 20), rotate=90)
+    out = tmp_path / "out.pdf"
+    booklet_pdf(src, str(out))
+    left, bottom = _marker_box(out, 0, "MARKQ")
+    # Page 1 is the right half of the first sheet.
+    assert 396 <= left <= 421 and 400 <= bottom <= 459
+
+
+def test_nup_sizes_a_cropped_page_by_its_crop_box(tmp_path):
+    # Only the top-left quarter (306 x 396) is shown; it fills the 396 x 612
+    # slot at scale 396 / 306, from y = 49.8 to 562.2.
+    src = _page_with_marker(tmp_path / "crop.pdf", (280, 406),
+                            cropbox=(0, 396, 306, 792))
+    out = tmp_path / "out.pdf"
+    nup_pdf(src, str(out), n=2)
+    left, bottom = _marker_box(out, 0, "MARKQ")
+    assert 350 <= left <= 370 and 55 <= bottom <= 75

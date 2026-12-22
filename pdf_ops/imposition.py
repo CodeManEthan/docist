@@ -84,30 +84,43 @@ def booklet_page_order(page_count):
 def _place(sheet_page, src_page, x, y, w, h):
     """Scale ``src_page`` to fit the ``(x, y, w, h)`` slot and merge it centered.
 
-    Aspect ratio is preserved. ``sheet_page`` is mutated in place (it must
-    already belong to a ``PdfWriter``); ``src_page`` is left untouched -- the
-    placement matrix is handed to :meth:`PageObject.merge_transformed_page`
-    rather than baked into the source page. The source page's mediabox origin
-    is normalized to (0, 0) first, so pages whose box is offset still land
-    correctly.
+    The page is placed as a viewer shows it: its crop box (the visible area,
+    which pypdf also clips the merged content to) is what is fitted, turned by
+    the page's own ``/Rotate``. Aspect ratio is preserved. ``sheet_page`` is
+    mutated in place (it must already belong to a ``PdfWriter``);
+    ``src_page`` is left untouched -- the placement matrix is handed to
+    :meth:`PageObject.merge_transformed_page` rather than baked into the
+    source page. The box origin is normalized to (0, 0) first, so pages
+    whose box is offset still land correctly.
     """
-    box = src_page.mediabox
+    box = src_page.cropbox
     llx, lly = float(box.left), float(box.bottom)
-    src_w, src_h = float(box.width), float(box.height)
-    if src_w <= 0 or src_h <= 0:
+    box_w, box_h = float(box.width), float(box.height)
+    if box_w <= 0 or box_h <= 0:
         return
+
+    # /Rotate turns the page clockwise for display: rotate the content the
+    # same way (pypdf's rotate is counter-clockwise) and move it back into
+    # the first quadrant.
+    rotation = (src_page.rotation or 0) % 360
+    transform = Transformation().translate(-llx, -lly)
+    if rotation == 90:
+        transform = transform.rotate(-90).translate(0, box_w)
+    elif rotation == 180:
+        transform = transform.rotate(180).translate(box_w, box_h)
+    elif rotation == 270:
+        transform = transform.rotate(90).translate(box_h, 0)
+    if rotation in (90, 270):
+        src_w, src_h = box_h, box_w
+    else:
+        src_w, src_h = box_w, box_h
 
     scale = min(w / src_w, h / src_h)
     # Center the scaled page within the slot.
     tx = x + (w - src_w * scale) / 2.0
     ty = y + (h - src_h * scale) / 2.0
 
-    transform = (
-        Transformation()
-        .translate(-llx, -lly)
-        .scale(scale)
-        .translate(tx, ty)
-    )
+    transform = transform.scale(scale).translate(tx, ty)
     sheet_page.merge_transformed_page(src_page, transform)
 
 
