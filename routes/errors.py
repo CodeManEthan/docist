@@ -11,7 +11,7 @@ none.
 
 This module defines no ``bp``, so app.py's blueprint discovery skips it.
 """
-from flask import current_app, jsonify, render_template, request
+from flask import current_app, g, jsonify, render_template, request
 
 SERVER_ERROR_MESSAGE = "Docist couldn't finish this. Try again, or try another file."
 SERVER_ERROR_TITLE = 'Something went wrong'
@@ -58,3 +58,39 @@ def server_error_page():
         current_app.logger.exception('error page failed to render')
         body = _PLAIN_PAGE
     return body, 500, {'Content-Type': 'text/html; charset=utf-8'}
+
+
+_CLIENT_ERRORS = {
+    404: ('Page not found', "There's no page at this address. It may have "
+          'moved, or the link may be mistyped.', 'Not found.'),
+    405: ('Not allowed here', "This address doesn't take that kind of "
+          'request.', 'Method not allowed.'),
+}
+
+
+def client_error(exc):
+    """A 404 or 405 no route answered itself: JSON under ``/api/v1/`` (the
+    /api page promises every API error is JSON), the message page otherwise.
+    A 405 keeps its ``Allow`` header."""
+    title, body, short = _CLIENT_ERRORS[exc.code]
+    headers = {}
+    if exc.code == 405 and getattr(exc, 'valid_methods', None):
+        headers['Allow'] = ', '.join(exc.valid_methods)
+    if request.path.startswith('/api/v1/'):
+        response = jsonify({'error': short})
+        response.status_code = exc.code
+        response.headers.update(headers)
+        return response
+    g.error_page = True   # no page meta: a 404 must not describe a hidden page
+    try:
+        if 'user' not in g:
+            # A connector path's 404 is raised before the session is read;
+            # the page must look the same as any unknown address's.
+            from utils import identity
+            identity.load_identity()
+        page = render_template('message.html', title=title, body=body,
+                               link_href='/', link_text='Back to Docist')
+    except Exception:   # noqa: BLE001 - the page must not fail the error answer
+        current_app.logger.exception('error page failed to render')
+        return exc.get_response()
+    return page, exc.code, headers

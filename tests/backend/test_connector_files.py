@@ -116,12 +116,12 @@ def test_switch_off_every_files_route_is_the_404_even_for_the_owner(client, make
     user = make_user()
     login(client, user)
     file_id = put_file(client.files_dir, user.id)
-    unknown = client.get('/no-such-page-anywhere')
     for method, path in (('GET', '/files'), ('POST', '/files'), ('GET', f'/files/{file_id}'),
                          ('POST', f'/files/{file_id}/delete')):
+        unknown = client.open('/no-such-page-anywhere', method=method)
         resp = client.open(path, method=method)
         assert resp.status_code == 404, (method, path)
-        assert resp.data == unknown.data
+        assert resp.data == unknown.data, (method, path)
         assert 'X-Frame-Options' not in resp.headers
     assert _on_disk(client) == [file_id]
 

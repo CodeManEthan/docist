@@ -25,7 +25,7 @@ visitor used. With the setting unset they fall back to the scheme and host of
 the current request (right behind a proxy when ``DOCIST_TRUSTED_PROXIES`` is
 set, app.py).
 """
-from flask import request, url_for
+from flask import g, request, url_for
 
 from utils import public_url
 from utils.convert_pages import pair_page, pair_pages
@@ -222,7 +222,10 @@ def site_origin():
 def page_meta():
     """The current page's title, description and URL for its meta tags, or
     None for a page not in ``PAGES``. The URL has no query string, and is
-    the page's canonical address (:func:`canonical_path`)."""
+    the page's canonical address (:func:`canonical_path`). An error page
+    (routes/errors.client_error) has none, whatever address it answers."""
+    if g.get('error_page'):
+        return None
     endpoint = request.endpoint
     if endpoint == PAIR_ENDPOINT:
         page = pair_page((request.view_args or {}).get('slug'))
