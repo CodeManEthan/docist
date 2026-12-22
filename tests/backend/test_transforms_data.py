@@ -341,3 +341,23 @@ def test_xlsx_date_cell_has_no_midnight_time_in_pdf(tmp_path):
     text = PdfReader(str(out)).pages[0].extract_text()
     assert "2026-01-02" in text and "00:00:00" not in text, text
     assert "2026-12-01 14:30:00" in text, text
+
+
+def test_yaml_unquoted_dates_become_iso_strings(tmp_path):
+    """YAML reads an unquoted 2024-03-01 as a date, which JSON has no type
+    for: it was a server error. It is written as the ISO date string."""
+    src = tmp_path / "in.yaml"
+    src.write_text("joined: 2024-03-01\nwhen: 2024-03-01 10:30:00\n", encoding="utf-8")
+    out = tmp_path / "out.json"
+    transforms.get_transform(".yaml", ".json")(str(src), str(out))
+    assert json.loads(out.read_text(encoding="utf-8")) == {
+        "joined": "2024-03-01", "when": "2024-03-01T10:30:00"}
+
+
+@pytest.mark.parametrize("body", ["? !!set {a, b}\n: x\n", "data: !!binary aGVsbG8=\n"])
+def test_yaml_value_json_cannot_hold_is_a_clear_error(tmp_path, body):
+    src = tmp_path / "odd.yaml"
+    src.write_text(body, encoding="utf-8")
+    with pytest.raises(TransformError) as exc:
+        transforms.get_transform(".yaml", ".json")(str(src), str(tmp_path / "out.json"))
+    assert "odd.yaml" in str(exc.value)

@@ -244,9 +244,17 @@ def _unreadable_text(input_path, exc):
     return logged_error(TransformError, message, exc)
 
 
+def _json_default(value):
+    """A date or date-time (YAML reads an unquoted 2024-03-01 as one) as its
+    ISO string; anything else JSON has no type for raises ``TypeError``."""
+    if isinstance(value, (datetime.date, datetime.datetime)):
+        return value.isoformat()
+    raise TypeError(f'{type(value).__name__} is not JSON serializable')
+
+
 def _dump_json(data, output_path):
     with open(output_path, 'w', encoding='utf-8') as fh:
-        json.dump(data, fh, indent=2, ensure_ascii=False)
+        json.dump(data, fh, indent=2, ensure_ascii=False, default=_json_default)
         fh.write('\n')
 
 
@@ -417,6 +425,13 @@ def yaml_to_json(input_path, output_path):
         if isinstance(exc, limits.LimitError):
             raise
         raise TransformError(limits.YAML_MESSAGE) from exc
+    except TypeError as exc:
+        # A !!binary or !!set value, or a key that isn't text or a number.
+        raise logged_error(
+            TransformError,
+            f"'{upload_name(input_path)}' holds a value JSON has no type for, "
+            "such as binary data or a set.", exc
+        ) from exc
     return output_path
 
 
