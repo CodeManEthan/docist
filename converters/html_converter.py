@@ -7,8 +7,9 @@ URIs render. This plugin targets straightforward, self-contained documents.
 
 Page size: a document that sets its own (``@page { size: ... }`` anywhere in a
 ``<style>`` block, ``@media`` included) keeps it. Otherwise Docist adds the
-chosen paper to pisa's own default CSS. The rule is added only when the
-document has no size, because pisa keeps the first page template it sees, so
+chosen paper to pisa's own default CSS, with the same margin Markdown and
+Word get (pisa's own is none, which puts text at the edge of the paper). The
+rule is added only when the document has no size, because pisa keeps the first page template it sees, so
 a default rule beside a document ``@page`` would override the document.
 """
 import os
@@ -142,7 +143,7 @@ def _default_css(source, opts):
     if document_sets_page_size(source):
         return None
     from xhtml2pdf import default
-    return default.DEFAULT_CSS + '@page { size: %s; }' % paper_css(opts)
+    return default.DEFAULT_CSS + '@page { size: %s; margin: 1in 0.9in; }' % paper_css(opts)
 
 
 def convert(input_path, output_path, opts=None):

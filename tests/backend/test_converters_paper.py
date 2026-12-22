@@ -216,3 +216,22 @@ def test_html_sgml_comment_markers_dont_hide_page_size(tmp_path, style, paper):
 
 def test_sgml_comment_markers_alone_follow_paper(tmp_path):
     _assert_size(_render_html(tmp_path, '<!-- p { color: red } -->', 'a4'), A4)
+
+
+@pytest.mark.parametrize('paper', ['letter', 'a4'])
+def test_html_without_page_rule_gets_a_printable_margin(tmp_path, paper):
+    """HTML that sets no page rule isn't laid out to the edge of the paper,
+    where a printer would cut it off: the text keeps a margin like
+    Markdown's and Word's."""
+    out = _render_html(tmp_path, 'p { color: #333 }', paper)
+    width, height = _first_page_size(out)
+    origins = []
+
+    def visit(text, cm, tm, _font, _size):
+        if text.strip():
+            origins.append((tm[4] * cm[0] + cm[4], tm[5] * cm[3] + cm[5]))
+
+    PdfReader(str(out)).pages[0].extract_text(visitor_text=visit)
+    left = min(x for x, _ in origins)
+    top = max(y for _, y in origins)
+    assert left >= 36 and height - top >= 36, (left, height - top)
