@@ -210,6 +210,15 @@ const SAMPLE_FILES = [
 
 // ============================== DOM wiring =================================
 
+// A merged result belongs to the options it was made with: any change in
+// the options panel (numbers, blank pages, bookmarks, paper, mode) calls
+// `clear`, so the download never serves a PDF made with other options.
+function clearOnOptionChange(panel, clear) {
+    if (!panel) return;
+    panel.addEventListener('change', clear);
+    panel.addEventListener('input', clear);
+}
+
 function initApp() {
     const uploadArea = document.getElementById('uploadArea');
     const fileInput = document.getElementById('fileInput');
@@ -265,6 +274,10 @@ function initApp() {
             message.style.display = 'none';
             syncModeControls();
         });
+    });
+    clearOnOptionChange(document.getElementById('mergeOptions'), () => {
+        clearMergeResult();
+        message.style.display = 'none';
     });
 
     // Read the option panel into the shape buildMergeOptions expects.
@@ -674,6 +687,7 @@ if (typeof module !== 'undefined' && module.exports) {
         computeDropIndex,
         escapeHtml,
         buildMergeOptions,
+        clearOnOptionChange,
         NUMBER_POSITIONS,
         buildModeOptions,
         canMerge,

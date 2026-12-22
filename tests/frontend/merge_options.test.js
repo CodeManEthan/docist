@@ -87,3 +87,17 @@ test('buildMergeOptions: always returns the full set of keys', () => {
         'start_number',
     ]);
 });
+
+// --------------------------------------------------------------------------
+// clearOnOptionChange: a merged result belongs to the options it was made
+// with, so any option change after a merge drops its download.
+// --------------------------------------------------------------------------
+test('clearOnOptionChange: a change or an input in the options panel clears the result', () => {
+    const { clearOnOptionChange } = require(path.join(__dirname, '..', '..', 'static', 'app.js'));
+    const panel = new EventTarget();
+    let cleared = 0;
+    clearOnOptionChange(panel, () => { cleared += 1; });
+    panel.dispatchEvent(new Event('change'));
+    panel.dispatchEvent(new Event('input'));
+    assert.equal(cleared, 2);
+});
