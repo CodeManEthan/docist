@@ -255,3 +255,41 @@ def test_run_missing_file_is_400(client):
     resp = client.post("/export/run", data={"operation": "text"},
                        content_type="multipart/form-data")
     assert resp.status_code == 400
+
+
+def _pdf_without_trailing_newlines(path, pages):
+    """Pages whose extracted text has no final newline, as many PDF makers
+    write it (one text object, lines moved with Td)."""
+    from pypdf import PdfWriter
+    from pypdf.generic import (DecodedStreamObject, DictionaryObject,
+                               NameObject)
+    writer = PdfWriter()
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    for n in range(1, pages + 1):
+        page = writer.add_blank_page(612, 792)
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 12 Tf 72 720 Td (Body of page {n}) Tj ET".encode())
+        page[NameObject("/Contents")] = writer._add_object(stream)
+        page[NameObject("/Resources")] = DictionaryObject({
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): font}),
+        })
+    with open(path, "wb") as fh:
+        writer.write(fh)
+    return path
+
+
+def test_each_page_header_starts_its_own_line(tmp_path):
+    # Many editors don't break a line at a form feed, so a page's last line
+    # must end before the next '--- Page N ---' header.
+    src = _pdf_without_trailing_newlines(tmp_path / "src.pdf", 3)
+    out = tmp_path / "out.txt"
+    pdf_to_text(str(src), str(out))
+    text = out.read_text(encoding="utf-8")
+    for n in (1, 2):
+        assert f"Body of page {n}\n\f--- Page {n + 1} ---\n" in text
+    assert text.endswith("Body of page 3\n")
+    assert text.count("\f") == 2

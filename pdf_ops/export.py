@@ -175,7 +175,10 @@ def pdf_to_text_report(input_path, output_path, *, ocr_fallback=False, language=
                 page_texts[idx] = text
                 ocr_pages.append(idx + 1)
 
-    sections = [f"--- Page {i} ---\n{t}" for i, t in enumerate(page_texts, start=1)]
+    # Each page's text ends its own line, so the next '--- Page N ---' header
+    # starts a line even in editors that don't break at a form feed.
+    sections = [f"--- Page {i} ---\n{t}" + ("" if t.endswith("\n") else "\n")
+                for i, t in enumerate(page_texts, start=1)]
 
     # Join pages with a form-feed so downstream readers see a real page break.
     body = "\f".join(sections)
