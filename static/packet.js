@@ -95,14 +95,20 @@ function itemCodeText(code) {
 // The card's text for a quota refusal that remains after relief.
 function quotaMessage(body) {
     const b = body || {};
+    const after = ' Close other Docist tabs or wait a while, then retry.';
+    if (b.cap_files && b.subject_files >= b.cap_files) {
+        // The file count alone refuses another file, so it is what to name.
+        const mineFiles = b.holder_files || 0;
+        return 'Over your staging limit of ' + b.cap_files + ' files. This packet holds '
+            + plural(mineFiles, 'file') + '. Your other tabs, or other people on your network, hold '
+            + plural(Math.max(0, b.subject_files - mineFiles), 'file') + '.' + after;
+    }
     const capMb = formatMb(b.cap_bytes || 0);
     const mine = b.holder_bytes || 0;
     const others = Math.max(0, (b.subject_bytes || 0) - mine);
-    const files = b.cap_files && b.subject_files >= b.cap_files
-        ? ' You can stage at most ' + b.cap_files + ' files at once.' : '';
     return 'Over your staging limit of ' + capMb + '. This packet holds ' + formatMb(mine)
         + '. Your other tabs, or other people on your network, hold ' + formatMb(others)
-        + '.' + files + ' Close other Docist tabs or wait a while, then retry.';
+        + '.' + after;
 }
 
 async function readJson(response) {
