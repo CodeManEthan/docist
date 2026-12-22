@@ -186,6 +186,18 @@ function buildReadiness(state, opsLeft) {
     return { ok: true, reason: '' };
 }
 
+// The build errors (item id -> code) left once the files with these hashes
+// are added again: a re-added file's cards lose the mark a refused build
+// put on them, and every other card keeps its own.
+function clearBuildErrors(errors, packet, hashes) {
+    const again = new Set(hashes);
+    const left = new Map(errors);
+    PM.itemOrder(packet).forEach(({ item }) => {
+        if (item.kind === 'file' && again.has(item.hash)) left.delete(item.id);
+    });
+    return left;
+}
+
 // Is the last build's Download still for the packet on screen? Only while
 // the arrangement is the one that was built: a change after the build hides
 // it, and an undo back to the built arrangement shows it again.
@@ -1035,6 +1047,7 @@ function initPacket() {
                 : { stage_id: null, key: '', pages: null, bytes: file.size, name: file.name, type: PM.fileType(file.name), status: 'failed', reason: 'type', message: "This file type isn't supported." });
         });
         S = Object.assign({}, S, { table });
+        ui.buildErrors = clearBuildErrors(ui.buildErrors, S.packet, hashed.map(h => h.hash));
         if (added.length) {
             const before = S.packet;
             const next = PM.addFiles(S.packet, added, slotAt);
@@ -2012,6 +2025,11 @@ function initPacket() {
         build.textContent = ui.building ? 'Building…' : 'Build packet';
         build.setAttribute('aria-busy', String(ui.building));
         const msg = $('#pkBuildMsg');
+        // A refusal naming cards lasts while one of them is still marked.
+        if (msg.dataset.sticky === 'items' && !ui.buildErrors.size) {
+            delete msg.dataset.sticky;
+            msg.className = 'pk-build-msg';
+        }
         if (!ui.building && !msg.dataset.sticky) msg.textContent = ready.ok ? '' : ready.reason;
         const ops = $('#pkEmptyOps');
         if (cfg.opsLeft === 0) {
@@ -3458,6 +3476,7 @@ function initPacket() {
         else if (c.kind === 'bad_items') {
             const items = (res.body && res.body.items) || [];
             items.forEach(it => ui.buildErrors.set(it.id, it.code));
+            if (items.length) buildMsg.dataset.sticky = 'items';
             const expired = items.filter(it => it.code === 'expired').map(it => {
                 const found = PM.findItem(S.packet, it.id);
                 return found && found.item.kind === 'file' && S.table[found.item.hash] ? S.table[found.item.hash].stage_id : null;
@@ -3728,6 +3747,7 @@ if (typeof module !== 'undefined' && module.exports) {
         postHold,
         buildStages,
         buildReadiness,
+        clearBuildErrors,
         resultShown,
         postBuild,
         stageWithRelief,
