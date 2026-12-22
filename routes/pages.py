@@ -15,6 +15,7 @@ from werkzeug.utils import secure_filename
 
 from pdf_ops.pages import (
     parse_page_ranges,
+    readable_page_count,
     extract_pages,
     remove_pages,
     rotate_pages,
@@ -26,7 +27,6 @@ from pdf_ops.ocr_langs import language_choices
 from utils.render_opts import from_form, run_in_job
 from utils.naming import result_name
 from utils.uploads import upload_ext
-from pypdf import PdfReader
 from routes.errors import server_error
 
 bp = Blueprint('pages', __name__)
@@ -170,12 +170,7 @@ def run_operation():
 
             def work():
                 # Validate it is a readable PDF and get its page count.
-                try:
-                    page_count = len(PdfReader(input_path).pages)
-                except MemoryError:
-                    raise
-                except Exception:
-                    raise ValueError('Could not read the PDF file.')
+                page_count = readable_page_count(input_path)
 
                 if operation in ('extract', 'remove'):
                     indices = parse_page_ranges(ranges, page_count)

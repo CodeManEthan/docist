@@ -12,6 +12,8 @@ produces *and* older RC4-40/RC4-128/AES-128 documents created elsewhere.
 """
 from pypdf import PdfReader, PdfWriter
 
+from pdf_ops.pages import UNREADABLE_MESSAGE, readable_page_count
+
 # Encryption used by :func:`protect_pdf`. AES-256 (``/V 5 /R 6``) is the
 # strongest scheme in the PDF 2.0 spec; the older RC4-128 default is broken.
 ENCRYPTION_ALGORITHM = 'AES-256'
@@ -21,11 +23,13 @@ def protect_pdf(input_path, output_path, password):
     """Encrypt the PDF at ``input_path`` with ``password``.
 
     Encryption is AES-256 (see :data:`ENCRYPTION_ALGORITHM`).
-    Empty/whitespace-only passwords raise ``ValueError``.
+    Empty/whitespace-only passwords raise ``ValueError``, as does a PDF that
+    can't be read or already needs a password to open.
     """
     if password is None or str(password) == '':
         raise ValueError('Password must not be empty')
 
+    readable_page_count(input_path)
     reader = PdfReader(input_path)
     writer = PdfWriter()
     for page in reader.pages:
@@ -52,7 +56,12 @@ def unlock_pdf(input_path, output_path, password):
     if password is None or str(password) == '':
         raise ValueError('Password must not be empty')
 
-    reader = PdfReader(input_path)
+    try:
+        reader = PdfReader(input_path)
+    except MemoryError:
+        raise
+    except Exception:
+        raise ValueError(UNREADABLE_MESSAGE) from None
 
     if not reader.is_encrypted:
         raise ValueError('PDF is not password-protected')

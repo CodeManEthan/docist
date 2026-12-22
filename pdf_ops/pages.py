@@ -9,13 +9,35 @@ import math
 import os
 
 from pypdf import PdfReader, PdfWriter
+from pypdf.errors import FileNotDecryptedError
 
 from pdf_ops import limits
+
+UNREADABLE_MESSAGE = 'Could not read the PDF file.'
+PROTECTED_MESSAGE = ("This PDF is password-protected. Remove the password "
+                     "first with Unlock on the Watermark & Security page.")
 
 
 def _pages(count):
     """'1 page', '3 pages'."""
     return f"{count} page{'' if count == 1 else 's'}"
+
+
+def readable_page_count(path):
+    """The page count of the PDF at ``path``, which every tool reads first.
+
+    Raises ``ValueError``: :data:`PROTECTED_MESSAGE` for a PDF that needs a
+    password to open, :data:`UNREADABLE_MESSAGE` for one that can't be read.
+    A PDF encrypted with an empty open password reads as any other.
+    """
+    try:
+        return len(PdfReader(path).pages)
+    except MemoryError:
+        raise
+    except FileNotDecryptedError:
+        raise ValueError(PROTECTED_MESSAGE) from None
+    except Exception:
+        raise ValueError(UNREADABLE_MESSAGE) from None
 
 
 class TooManyPages(ValueError):

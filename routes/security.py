@@ -13,6 +13,7 @@ import tempfile
 
 from flask import Blueprint, current_app, render_template, request, jsonify
 
+from pdf_ops.pages import readable_page_count
 from pdf_ops.security import protect_pdf, unlock_pdf
 from pdf_ops.watermark import apply_text_watermark
 from pdf_ops.stamp import apply_header_footer, apply_bates_numbers, format_bates
@@ -92,6 +93,7 @@ def run():
                 rotation = form.get('rotation', 45)
 
                 def work():
+                    readable_page_count(input_path)
                     apply_text_watermark(
                         input_path, output_path, text,
                         position=position, opacity=opacity,
@@ -112,6 +114,7 @@ def run():
                 margin = form.get('margin', 36)
 
                 def work():
+                    readable_page_count(input_path)
                     apply_header_footer(
                         input_path, output_path,
                         font_size=font_size, color=color, margin=margin,
@@ -127,6 +130,7 @@ def run():
                 color = form.get('color', '#000000')
 
                 def work():
+                    readable_page_count(input_path)
                     last_label = apply_bates_numbers(
                         input_path, output_path,
                         prefix=prefix, start=start, digits=digits,

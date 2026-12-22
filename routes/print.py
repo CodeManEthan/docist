@@ -12,11 +12,11 @@ import tempfile
 from flask import Blueprint, current_app, render_template, request, jsonify
 
 from pdf_ops.imposition import nup_pdf, booklet_pdf
+from pdf_ops.pages import readable_page_count
 from routes.pages import upload_base
 from utils.naming import result_name
 from utils.uploads import upload_ext
 from utils.render_opts import RenderOptionsError, from_form, run_in_job
-from pypdf import PdfReader
 from routes.errors import server_error
 
 bp = Blueprint('print', __name__)
@@ -90,12 +90,7 @@ def run_print():
 
             def work():
                 # Validate it is a readable PDF (and confirm it has pages).
-                try:
-                    page_count = len(PdfReader(input_path).pages)
-                except MemoryError:
-                    raise
-                except Exception:
-                    raise ValueError('Could not read the PDF file.')
+                page_count = readable_page_count(input_path)
                 if page_count < 1:
                     raise ValueError('The PDF has no pages to impose.')
 

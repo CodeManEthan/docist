@@ -17,10 +17,10 @@ from pdf_ops.ocr import installed_languages
 from pdf_ops.ocr import is_available as ocr_is_available
 from pdf_ops.ocr_langs import language_choices
 from utils.render_opts import from_form, run_in_job
+from pdf_ops.pages import readable_page_count
 from routes.pages import upload_base
 from utils.naming import result_name
 from utils.uploads import upload_ext
-from pypdf import PdfReader
 from routes.errors import server_error
 
 bp = Blueprint('export', __name__)
@@ -123,12 +123,7 @@ def run_export():
 
             def work():
                 # Validate it is a readable PDF (and confirm it has pages).
-                try:
-                    page_count = len(PdfReader(input_path).pages)
-                except MemoryError:
-                    raise
-                except Exception:
-                    raise ValueError('Could not read the PDF file.')
+                page_count = readable_page_count(input_path)
                 if page_count < 1:
                     raise ValueError('The PDF has no pages to export.')
 
