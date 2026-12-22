@@ -72,11 +72,12 @@ def convert(input_path, output_path, opts=None):
 def render_text(text, output_path, opts, name):
     """Render ``text`` to a PDF at ``output_path``; ``name`` is the upload's
     name, for the message when rendering fails."""
-    # reportlab's Courier is a Latin-1 (WinAnsi) core font. Characters
-    # outside that range are dropped by the PDF renderer, so substitute a
+    # reportlab's Courier is a core font in WinAnsi, Windows-1252: Latin-1
+    # plus curly quotes, dashes, the euro sign and the like. Characters
+    # outside it are dropped by the PDF renderer, so substitute a
     # replacement for anything it cannot encode to keep output faithful.
     def _safe(text):
-        return text.encode('latin-1', errors='replace').decode('latin-1')
+        return text.encode('cp1252', errors='replace').decode('cp1252')
 
     try:
         from reportlab.pdfgen import canvas

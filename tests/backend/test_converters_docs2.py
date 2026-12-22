@@ -203,6 +203,24 @@ def test_rtf_converts_and_extracts_text(tmp_path):
     assert "Bold heading" in text  # text kept even though bold is dropped
 
 
+@pytest.mark.parametrize("ext, body", [
+    (".txt", "It\u2019s \u201cquoted\u201d \u2014 \u20ac5\u2026 done"),
+    (".rtf", r"{\rtf1\ansi It\rquote s \ldblquote quoted\rdblquote  \emdash  \u8364?5\u8230? done\par}"),
+])
+def test_typographic_punctuation_survives(tmp_path, ext, body):
+    """Curly quotes, dashes, the euro sign and the ellipsis, which text
+    copied from Word is full of, are in the PDF font's own encoding
+    (WinAnsi) and come out as themselves, not as question marks."""
+    src = tmp_path / f"in{ext}"
+    src.write_text(body, encoding="utf-8")
+    out = tmp_path / "out.pdf"
+    get_converter(ext)(str(src), str(out))
+    _, text = _extract(out)
+    for ch in "\u2019\u201c\u201d\u2014\u20ac\u2026":
+        assert ch in text, (ch, text)
+    assert "?" not in text, text
+
+
 def test_non_rtf_file_raises(tmp_path):
     src = tmp_path / "fake.rtf"
     src.write_text("this is just plain text, not rtf at all", encoding="utf-8")
