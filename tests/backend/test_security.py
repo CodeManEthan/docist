@@ -322,3 +322,28 @@ def test_route_unlock_success(client, tmp_path):
     reader = PdfReader(io.BytesIO(pdf_bytes))
     assert reader.is_encrypted is False
     assert len(reader.pages) == 2
+
+
+def test_protect_then_unlock_keeps_form_fields_and_bookmarks(tmp_path):
+    from reportlab.pdfgen import canvas
+    src = tmp_path / "form.pdf"
+    c = canvas.Canvas(str(src))
+    c.drawString(72, 720, "FormDoc page 1")
+    c.bookmarkPage("p1")
+    c.addOutlineEntry("Chapter 1", "p1")
+    c.acroForm.textfield(name="applicant", value="Jane Example", x=72, y=600,
+                         width=200, height=20)
+    c.showPage()
+    c.save()
+    locked = tmp_path / "locked.pdf"
+    opened = tmp_path / "opened.pdf"
+    protect_pdf(str(src), str(locked), "pw")
+    reader = PdfReader(str(locked))
+    reader.decrypt("pw")
+    assert reader.get_fields()["applicant"].get("/V") == "Jane Example"
+    assert [item.title for item in reader.outline] == ["Chapter 1"]
+    unlock_pdf(str(locked), str(opened), "pw")
+    reader = PdfReader(str(opened))
+    assert not reader.is_encrypted
+    assert reader.get_fields()["applicant"].get("/V") == "Jane Example"
+    assert [item.title for item in reader.outline] == ["Chapter 1"]

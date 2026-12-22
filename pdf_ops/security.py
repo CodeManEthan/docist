@@ -30,11 +30,8 @@ def protect_pdf(input_path, output_path, password):
         raise ValueError('Password must not be empty')
 
     readable_page_count(input_path)
-    reader = PdfReader(input_path)
-    writer = PdfWriter()
-    for page in reader.pages:
-        writer.add_page(page)
-
+    # A clone keeps the whole document: form, bookmarks, links, metadata.
+    writer = PdfWriter(clone_from=PdfReader(input_path))
     writer.encrypt(password, algorithm=ENCRYPTION_ALGORITHM)
 
     with open(output_path, 'wb') as fh:
@@ -76,9 +73,7 @@ def unlock_pdf(input_path, output_path, password):
     if not result:
         raise ValueError('Incorrect password')
 
-    writer = PdfWriter()
-    for page in reader.pages:
-        writer.add_page(page)
+    writer = PdfWriter(clone_from=reader)
 
     with open(output_path, 'wb') as fh:
         writer.write(fh)

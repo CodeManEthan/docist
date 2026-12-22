@@ -397,3 +397,65 @@ def test_run_missing_file_is_400(client):
     resp = client.post("/pages/run", data={"operation": "extract", "ranges": "1"},
                        content_type="multipart/form-data")
     assert resp.status_code == 400
+
+
+# --------------------------------------------------------------------------
+# A filled form and bookmarks survive the page operations
+# --------------------------------------------------------------------------
+def _form_with_bookmarks(path, pages=3):
+    """A PDF with a filled text field on page 2 and a bookmark per page."""
+    from reportlab.pdfgen import canvas
+    c = canvas.Canvas(str(path))
+    for i in range(pages):
+        c.drawString(72, 720, f"FormDoc page {i + 1}")
+        c.bookmarkPage(f"p{i + 1}")
+        c.addOutlineEntry(f"Chapter {i + 1}", f"p{i + 1}")
+        if i == 1:
+            c.acroForm.textfield(name="applicant", value="Jane Example",
+                                 x=72, y=600, width=200, height=20)
+        c.showPage()
+    c.save()
+    return str(path)
+
+
+def _field_values(path):
+    return {name: field.get("/V")
+            for name, field in (PdfReader(path).get_fields() or {}).items()}
+
+
+def _titles(path):
+    return [item.title for item in PdfReader(path).outline if not isinstance(item, list)]
+
+
+def test_rotate_keeps_form_fields_and_bookmarks(tmp_path):
+    src = _form_with_bookmarks(tmp_path / "form.pdf")
+    out = str(tmp_path / "out.pdf")
+    rotate_pages(src, out, 90, [0])
+    assert _field_values(out) == {"applicant": "Jane Example"}
+    assert _titles(out) == ["Chapter 1", "Chapter 2", "Chapter 3"]
+    assert [p.rotation for p in PdfReader(out).pages] == [90, 0, 0]
+
+
+def test_extract_keeps_the_form_and_bookmarks_of_its_pages(tmp_path):
+    src = _form_with_bookmarks(tmp_path / "form.pdf")
+    out = str(tmp_path / "out.pdf")
+    extract_pages(src, out, [1, 2])
+    assert _field_values(out) == {"applicant": "Jane Example"}
+    assert _titles(out) == ["Chapter 2", "Chapter 3"]
+
+
+def test_remove_keeps_the_form_of_the_pages_left(tmp_path):
+    src = _form_with_bookmarks(tmp_path / "form.pdf")
+    out = str(tmp_path / "out.pdf")
+    remove_pages(src, out, [0])
+    assert _field_values(out) == {"applicant": "Jane Example"}
+    assert _titles(out) == ["Chapter 2", "Chapter 3"]
+
+
+def test_split_keeps_the_form_in_its_part(tmp_path):
+    src = _form_with_bookmarks(tmp_path / "form.pdf")
+    parts_dir = tmp_path / "parts"
+    parts_dir.mkdir()
+    parts = split_pdf(src, str(parts_dir), "ranges", ["1", "2-3"])
+    assert _field_values(parts[0]) == {}
+    assert _field_values(parts[1]) == {"applicant": "Jane Example"}

@@ -40,6 +40,18 @@ def readable_page_count(path):
         raise ValueError(UNREADABLE_MESSAGE) from None
 
 
+def _writer_with(reader, indices):
+    """A writer holding ``reader``'s pages at ``indices`` (0-based), in order.
+
+    ``PdfWriter.append`` keeps what belongs to those pages: form fields and
+    their values, and the bookmarks that point at them. ``add_page`` alone
+    leaves a filled form's answers behind.
+    """
+    writer = PdfWriter()
+    writer.append(reader, pages=list(indices))
+    return writer
+
+
 class TooManyPages(ValueError):
     """A page spec that names more than ``limit`` pages, repeats counted."""
 
@@ -199,13 +211,12 @@ def extract_pages(input_path, output_path, indices):
     page_count = len(reader.pages)
     if not indices:
         raise ValueError("No pages selected to extract.")
-    writer = PdfWriter()
     for idx in indices:
         if idx < 0 or idx >= page_count:
             raise ValueError(
                 f"Page index {idx} is out of range (the PDF has {_pages(page_count)})."
             )
-        writer.add_page(reader.pages[idx])
+    writer = _writer_with(reader, indices)
     with open(output_path, "wb") as fh:
         writer.write(fh)
     return output_path
@@ -227,9 +238,7 @@ def remove_pages(input_path, output_path, indices):
     keep = [i for i in range(page_count) if i not in remove]
     if not keep:
         raise ValueError("Cannot remove every page — at least one page must remain.")
-    writer = PdfWriter()
-    for i in keep:
-        writer.add_page(reader.pages[i])
+    writer = _writer_with(reader, keep)
     with open(output_path, "wb") as fh:
         writer.write(fh)
     return output_path
@@ -254,12 +263,10 @@ def rotate_pages(input_path, output_path, angle, indices=None):
                 raise ValueError(
                     f"Page index {idx} is out of range (the PDF has {_pages(page_count)})."
                 )
-    writer = PdfWriter()
-    for i in range(page_count):
-        page = reader.pages[i]
-        if i in targets:
-            page.rotate(angle)
-        writer.add_page(page)
+    # A clone keeps the whole document: form, bookmarks, links, metadata.
+    writer = PdfWriter(clone_from=reader)
+    for i in sorted(targets):
+        writer.pages[i].rotate(angle)
     with open(output_path, "wb") as fh:
         writer.write(fh)
     return output_path
@@ -316,9 +323,7 @@ def split_pdf(input_path, output_dir, mode, value, opts=None):
 
     created = []
     for part_no, idxs in enumerate(chunks, start=1):
-        writer = PdfWriter()
-        for idx in idxs:
-            writer.add_page(reader.pages[idx])
+        writer = _writer_with(reader, idxs)
         out_path = os.path.join(output_dir, f"{base}_part{part_no}.pdf")
         with open(out_path, "wb") as fh:
             writer.write(fh)
