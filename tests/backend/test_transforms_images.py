@@ -278,8 +278,9 @@ def test_matrix_populated_for_image_sources():
 
 def test_transform_count_is_full_cross_codec_matrix():
     # 10 extensions, 7 codecs of sizes 1,2,1,1,2,1,2 -> 16 same-codec pairs.
-    # 10*10 - 16 = 84 registered cross-codec transforms.
-    assert len(images.TRANSFORMS) == 84
+    # 10*10 - 16 = 84 registered cross-codec transforms, plus .jpeg -> .jpg,
+    # which the PDF pivot would otherwise answer with a rendered page.
+    assert len(images.TRANSFORMS) == 85
 
 
 # --------------------------------------------------------------------------
@@ -308,3 +309,25 @@ def test_exif_orientation_is_applied(tmp_path, dst_ext):
         assert result.size == (100, 200)
         top = result.convert("RGB").getpixel((50, 20))
     assert top[0] > 200 and top[2] < 60, top
+
+
+def test_jpeg_to_jpg_is_the_photo_not_a_page(tmp_path):
+    """The matrix offers .jpeg -> .jpg (no other alias pair) because the PDF
+    pivot reaches it; through the pivot it gave a rendered Letter page with
+    the photo shrunk in its middle. It is the photo itself, at its own size."""
+    assert ".jpg" in transforms.targets_for(".jpeg")
+    assert not transforms.renders_pages(".jpeg", ".jpg")
+    src = make_rgb_jpg(tmp_path / "photo.jpeg", size=(160, 120))
+    out = tmp_path / "photo.jpg"
+    run(".jpeg", ".jpg", src, out)
+    with Image.open(out) as result:
+        assert result.format == "JPEG"
+        assert result.size == (160, 120)
+
+
+def test_no_other_alias_pair_is_offered():
+    """Two names for one codec are never offered as a conversion, except
+    .jpeg -> .jpg above."""
+    aliases = [(s, d) for s in images.FORMATS for d in transforms.targets_for(s)
+               if d in images.FORMATS and images._CODEC[s] == images._CODEC[d]]
+    assert aliases == [(".jpeg", ".jpg")]

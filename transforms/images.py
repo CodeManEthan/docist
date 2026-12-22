@@ -20,7 +20,8 @@ as one:
 Pairs whose source and destination share a codec (e.g. ``.jpg -> .jpeg`` or
 ``.tif -> .tiff``) are **skipped** -- they would be a byte-for-byte re-encode
 of an identical format, which the registry treats as a no-op anyway
-(``get_transform`` returns ``None`` when ``src == dst``). Every *cross-codec*
+(``get_transform`` returns ``None`` when ``src == dst``). The exception is
+``.jpeg -> .jpg``: the PDF pivot would offer it anyway, as a rendered page. Every *cross-codec*
 ordered pair is generated, including all alias source variants, so both
 ``.tif -> .png`` and ``.tiff -> .png`` (and ``.heic -> .jpg`` and
 ``.heif -> .jpg``) are registered.
@@ -211,3 +212,8 @@ for _src in FORMATS:
         if _CODEC[_src] == _CODEC[_dst]:
             continue  # same codec (identity or alias pair) -> skip
         TRANSFORMS[(_src, _dst)] = _make_transform(_CODEC[_dst])
+
+# The one alias pair the PDF pivot reaches (``.pdf -> .jpg`` exists, and
+# ``.pdf -> .jpeg`` doesn't). Through the pivot it rendered the photo onto a
+# page; here it is the photo, saved again under the other name.
+TRANSFORMS[('.jpeg', '.jpg')] = _make_transform('JPEG')
