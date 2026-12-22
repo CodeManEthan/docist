@@ -333,3 +333,62 @@ def test_number_xy_gives_the_alignment():
     assert _number_xy("bottom-left", 612) == (50, 30, "left")
     assert _number_xy("bottom-center", 612) == (306, 30, "center")
     assert _number_xy("bottom-right", 612) == (562, 30, "left")
+
+
+# ---------------------------------------------------------------------------
+# A PDF that can't be read: the merge names the file and the cause (a 400),
+# as the Packet Builder's cards do, instead of a server error.
+# ---------------------------------------------------------------------------
+def _merge_upload(client, named):
+    data = {"files[]": [(io.BytesIO(raw), name) for name, raw in named]}
+    return client.post("/upload", data=data, content_type="multipart/form-data")
+
+
+def _locked_pdf(tmp_path, builders, user_password):
+    from pypdf import PdfWriter
+    src = builders.pdf(tmp_path / "src.pdf", pages=2, marker="LOCKED")
+    writer = PdfWriter(clone_from=str(src))
+    writer.encrypt(user_password=user_password, owner_password="owner-only-secret")
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_upload_damaged_pdf_names_it(client, tmp_path, builders):
+    good = builders.pdf(tmp_path / "good.pdf", pages=1, marker="A").read_bytes()
+    damaged = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R"
+    resp = _merge_upload(client, [("broken-scan.pdf", damaged), ("good.pdf", good)])
+    assert resp.status_code == 400
+    error = resp.get_json()["error"]
+    assert "broken-scan.pdf" in error
+    assert "damaged" in error
+
+
+def test_upload_password_pdf_names_it(client, tmp_path, builders):
+    good = builders.pdf(tmp_path / "good.pdf", pages=1, marker="A").read_bytes()
+    locked = _locked_pdf(tmp_path, builders, "a-user-password")
+    resp = _merge_upload(client, [("locked.pdf", locked), ("good.pdf", good)])
+    assert resp.status_code == 400
+    error = resp.get_json()["error"]
+    assert "locked.pdf" in error
+    assert "password" in error
+
+
+def test_upload_pdf_locked_only_for_editing_merges(client, tmp_path, builders):
+    good = builders.pdf(tmp_path / "good.pdf", pages=1, marker="A").read_bytes()
+    locked = _locked_pdf(tmp_path, builders, "")
+    resp = _merge_upload(client, [("locked.pdf", locked), ("good.pdf", good)])
+    assert resp.status_code == 200
+    reader = PdfReader(str(client.output_dir / resp.get_json()["filename"]))
+    assert len(reader.pages) == 3
+
+
+@pytest.mark.parametrize("mode", ["standard", "interleave"])
+def test_upload_damaged_pdf_names_it_in_either_mode(client, tmp_path, builders, mode):
+    good = builders.pdf(tmp_path / "good.pdf", pages=1, marker="A").read_bytes()
+    damaged = b"%PDF-1.4\n%%EOF\n"
+    data = {"files[]": [(io.BytesIO(good), "good.pdf"), (io.BytesIO(damaged), "backs.pdf")],
+            "mode": mode}
+    resp = client.post("/upload", data=data, content_type="multipart/form-data")
+    assert resp.status_code == 400
+    assert "backs.pdf" in resp.get_json()["error"]

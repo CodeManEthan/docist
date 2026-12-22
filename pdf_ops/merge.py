@@ -279,6 +279,7 @@ def convert_and_merge(items, options, render_opts, out_path):
     scratch = None
     for index, (path, ext, title, shown) in enumerate(items):
         if ext == '.pdf':
+            _check_pdf(path, shown)
             sources.append((path, title))
             continue
         if scratch is None:
@@ -294,6 +295,25 @@ def convert_and_merge(items, options, render_opts, out_path):
         writer.write(fh)
     notes = list(render_opts.notes) if render_opts is not None else []
     return {'count': len(sources), 'notes': notes}
+
+
+def _check_pdf(path, shown):
+    """Raise a :class:`SourceError` naming ``shown`` when the uploaded PDF
+    at ``path`` can't be merged: it needs a password, it is damaged, or it
+    has no page. A PDF locked only against editing opens with no password
+    and passes. Memory and the per-request limits pass through."""
+    try:
+        reader = PdfReader(path)
+        if reader.is_encrypted and not reader.decrypt(''):
+            raise SourceError(f'{shown} needs a password. Remove the password and add it again.')
+        pages = len(reader.pages)
+    except (SourceError, MemoryError, LimitError):
+        raise
+    except Exception as exc:   # noqa: BLE001 - any library error reads as damaged
+        log.warning('Could not read %s (%s: %s)', shown, type(exc).__name__, exc)
+        raise SourceError(f"{shown} is damaged and can't be read.") from exc
+    if pages < 1:
+        raise SourceError(f'{shown} has no pages.')
 
 
 def _source_message(shown, exc, conversion_error):
