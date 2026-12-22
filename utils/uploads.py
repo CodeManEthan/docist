@@ -112,6 +112,20 @@ def upload_ext(upload):
     return os.path.splitext(upload.filename or '')[1].lower()
 
 
+# The longest stem kept from an upload's name. A file name may be 255 bytes,
+# and a result's stored name adds a 49-character key and a suffix such as
+# "-merged.pdf" to it (utils/naming.py).
+MAX_STEM = 100
+
+
+def safe_stem(raw, ext):
+    """The ASCII stem ``secure_filename`` makes of the name ``raw``, without
+    ``ext`` and cut to ``MAX_STEM``; '' when nothing of it is left."""
+    safe = secure_filename(raw)
+    stem = safe[:-len(ext)] if ext and safe.lower().endswith(ext) else ''
+    return stem[:MAX_STEM]
+
+
 def merge_plan(files, convertible):
     """Where each of a merge request's files is saved, checked before any is.
 
@@ -135,8 +149,7 @@ def merge_plan(files, convertible):
         if ext != '.pdf' and not convertible(ext):
             unsupported.append(raw)
             continue
-        safe = secure_filename(raw)
-        stem = safe[:-len(ext)] if ext and safe.lower().endswith(ext) else ''
+        stem = safe_stem(raw, ext)
         if stem:
             name, title = f'{stem}{ext}', stem
         else:

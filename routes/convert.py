@@ -17,7 +17,6 @@ import shutil
 import tempfile
 
 from flask import Blueprint, abort, current_app, render_template, request, jsonify
-from werkzeug.utils import secure_filename
 
 from transforms import (
     TransformError,
@@ -41,7 +40,7 @@ from utils.render_opts import (
     take_notes,
     with_notes,
 )
-from utils.uploads import charge_uploads, convert_large_ok
+from utils.uploads import charge_uploads, convert_large_ok, safe_stem, upload_ext
 from utils.validation import UploadValidationError, validate_upload
 from routes.errors import server_error
 
@@ -120,8 +119,10 @@ def run_convert():
     if not upload or upload.filename == '':
         return jsonify({'error': 'No file selected.'}), 400
 
-    filename = secure_filename(upload.filename)
-    src_ext = os.path.splitext(filename)[1].lower()
+    # The extension from the name sent: secure_filename turns 'отчёт.csv'
+    # into 'csv'. The stem is cut short enough for the file system.
+    src_ext = upload_ext(upload)
+    filename = f"{safe_stem(upload.filename, src_ext) or 'document'}{src_ext}"
 
     sources = supported_sources()
     if src_ext not in sources:

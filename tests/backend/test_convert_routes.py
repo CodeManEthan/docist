@@ -137,6 +137,30 @@ def test_run_happy_path(client, fake_registry):
     assert out.read_bytes() == b'converted-bytes'
 
 
+@pytest.mark.parametrize('name', ['отчёт.csv', '报告.csv', '🎉.csv'])
+def test_run_name_with_no_latin_letters_keeps_its_extension(client, fake_registry, name):
+    """secure_filename drops every character of such a name but the
+    extension's, and its dot: the extension comes from the name sent."""
+    resp = client.post('/convert/run', data={
+        'target': '.xlsx',
+        'file': (io.BytesIO(b'a,b,c\n1,2,3\n'), name),
+    }, content_type='multipart/form-data')
+    assert resp.status_code == 200, resp.get_json()
+    assert display_name(resp.get_json()['filename']).endswith('.xlsx')
+
+
+def test_run_very_long_name_converts(client, fake_registry):
+    """A name longer than the file system allows is shortened, not a 500."""
+    resp = client.post('/convert/run', data={
+        'target': '.xlsx',
+        'file': (io.BytesIO(b'a,b,c\n1,2,3\n'), 'q' * 300 + '.csv'),
+    }, content_type='multipart/form-data')
+    assert resp.status_code == 200, resp.get_json()
+    name = resp.get_json()['filename']
+    assert display_name(name).startswith('qqq') and name.endswith('.xlsx')
+    assert len(name.encode()) <= 255
+
+
 def test_run_actual_path_differs_returns_zip(client, fake_registry):
     # pdf -> png produces a .zip; the route must honour the actual filename.
     resp = client.post('/convert/run', data={

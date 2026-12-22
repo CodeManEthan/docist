@@ -59,6 +59,17 @@ def test_an_unsupported_file_refuses_the_whole_request(api, path):
 
 
 @pytest.mark.parametrize('path', ['/upload', '/api/v1/merge'])
+def test_a_very_long_name_merges(api, path):
+    """A name near or past the file system's 255 bytes is shortened, not a 500."""
+    response = api.post(path, data={'files[]': [
+        (io.BytesIO(pdf_of_width(150)), 'q' * 300 + '.pdf'),
+        (io.BytesIO(pdf_of_width(250)), 'r' * 200 + '.pdf'),
+    ], 'page_numbers': 'false'}, content_type='multipart/form-data')
+    reader = merged_pdf(api, response)
+    assert [float(p.mediabox.width) for p in reader.pages] == [150.0, 250.0]
+
+
+@pytest.mark.parametrize('path', ['/upload', '/api/v1/merge'])
 def test_a_non_ascii_pdf_name_merges(api, path):
     response = api.post(path, data={'files[]': [
         (io.BytesIO(pdf_of_width(150)), 'отчёт.pdf'),
