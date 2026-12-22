@@ -512,6 +512,15 @@ input[type="file"] {
     display: none;
 }
 
+/* The /files page has no drop area or script to open a hidden input: its
+   own input is how a file is chosen. */
+.files-upload input[type="file"] {
+    display: block;
+    max-width: 100%;
+    margin-bottom: 12px;
+    color: var(--ink-soft);
+}
+
 .file-list {
     margin-top: 20px;
     max-height: 420px;
