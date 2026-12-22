@@ -303,3 +303,17 @@ def test_soft_real_pair_integration(client, builders, tmp_path):
         assert (client.output_dir / payload['filename']).exists()
     else:
         assert 'error' in payload
+
+
+@pytest.mark.parametrize('target', ['.json', '.xlsx', '.pdf'])
+def test_run_csv_with_an_unclosed_quote_is_a_clear_400(client, target):
+    """A quote mark that is never closed makes the rest of the file one
+    field; past the csv module's 128 KB field limit that was a server error."""
+    body = b'name,note\nalpha,"never closed\n' + b'more text,\n' * 20000
+    resp = client.post('/convert/run', data={
+        'target': target,
+        'file': (io.BytesIO(body), 'broken.csv'),
+    }, content_type='multipart/form-data')
+    assert resp.status_code == 400, resp.get_data()[:200]
+    error = resp.get_json()['error']
+    assert 'broken.csv' in error and 'quote' in error, error

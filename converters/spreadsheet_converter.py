@@ -83,8 +83,19 @@ def _read_csv_rows(input_path):
         dialect = csv.excel  # comma-delimited default
 
     reader = csv.reader(io.StringIO(text), dialect)
-    rows = [list(row) for row in reader]
+    try:
+        rows = [list(row) for row in reader]
+    except csv.Error as exc:
+        raise logged_error(ConversionError, malformed_csv_message(input_path), exc) from exc
     return rows
+
+
+def malformed_csv_message(input_path):
+    """The message for a CSV the csv module refuses: most often a quote mark
+    that is never closed, which runs the rest of the file into one field
+    longer than the module reads."""
+    return (f"Could not read '{upload_name(input_path)}' as CSV. Check it for "
+            'a quote mark (") that is opened and never closed.')
 
 
 def check_xlsx(input_path, error_type):

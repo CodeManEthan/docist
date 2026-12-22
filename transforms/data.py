@@ -51,7 +51,11 @@ import openpyxl
 import yaml
 
 from converters import logged_error, upload_name
-from converters.spreadsheet_converter import check_xlsx, unreadable_xlsx_message
+from converters.spreadsheet_converter import (
+    check_xlsx,
+    malformed_csv_message,
+    unreadable_xlsx_message,
+)
 from pdf_ops import limits
 
 from . import TransformError
@@ -133,7 +137,10 @@ def _read_csv_rows(input_path):
         dialect = csv.excel  # comma-delimited default
 
     reader = csv.reader(io.StringIO(text), dialect)
-    rows = [list(row) for row in reader]
+    try:
+        rows = [list(row) for row in reader]
+    except csv.Error as exc:
+        raise logged_error(TransformError, malformed_csv_message(input_path), exc) from exc
     if rows:
         width = max(len(r) for r in rows)
         for r in rows:
