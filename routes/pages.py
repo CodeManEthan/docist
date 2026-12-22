@@ -25,6 +25,7 @@ from pdf_ops import ocr as ocr_ops
 from pdf_ops.ocr_langs import language_choices
 from utils.render_opts import from_form, run_in_job
 from utils.naming import result_name
+from utils.uploads import upload_ext
 from pypdf import PdfReader
 from routes.errors import server_error
 
@@ -36,6 +37,25 @@ VALID_OPERATIONS = {'extract', 'remove', 'rotate', 'split', 'compress', 'ocr'}
 def _is_truthy(raw):
     """Interpret a form value as a boolean (checkboxes send 'on'/'true'/'1')."""
     return str(raw).strip().lower() in ('1', 'true', 'on', 'yes')
+
+
+# The longest file-name stem kept from an upload: a stored result name adds
+# 49 characters and must stay under the file system's 255.
+_MAX_STEM = 100
+
+
+def upload_base(upload):
+    """A safe file-name stem for an upload, or 'document'.
+
+    Taken from ``secure_filename`` but cut to ``_MAX_STEM`` characters, so a
+    long name can't make the saved file's name too long. A name that
+    ``secure_filename`` empties (``отчёт.pdf`` becomes ``pdf``) gives
+    'document'.
+    """
+    ext = upload_ext(upload)
+    safe = secure_filename(upload.filename or '')
+    stem = safe[:-len(ext)] if ext and safe.lower().endswith(ext) else ''
+    return stem[:_MAX_STEM].strip('._') or 'document'
 
 
 def _human_size(num_bytes):
@@ -69,9 +89,7 @@ def run_operation():
     if not upload or upload.filename == '':
         return jsonify({'error': 'No file selected.'}), 400
 
-    filename = secure_filename(upload.filename)
-    ext = os.path.splitext(filename)[1].lower()
-    if ext != '.pdf':
+    if upload_ext(upload) != '.pdf':
         return jsonify({'error': 'Only .pdf files are supported here.'}), 400
 
     operation = (request.form.get('operation') or '').strip().lower()
@@ -80,7 +98,8 @@ def run_operation():
             'error': "Choose an operation: extract, remove, rotate or split."
         }), 400
 
-    base = os.path.splitext(filename)[0] or 'document'
+    base = upload_base(upload)
+    filename = base + '.pdf'
     output_folder = current_app.config['OUTPUT_FOLDER']
     form = request.form
 

@@ -10,10 +10,11 @@ import shutil
 import tempfile
 
 from flask import Blueprint, current_app, render_template, request, jsonify
-from werkzeug.utils import secure_filename
 
 from pdf_ops.imposition import nup_pdf, booklet_pdf
+from routes.pages import upload_base
 from utils.naming import result_name
+from utils.uploads import upload_ext
 from utils.render_opts import RenderOptionsError, from_form, run_in_job
 from pypdf import PdfReader
 from routes.errors import server_error
@@ -57,9 +58,7 @@ def run_print():
     if not upload or upload.filename == '':
         return jsonify({'error': 'No file selected.'}), 400
 
-    filename = secure_filename(upload.filename)
-    ext = os.path.splitext(filename)[1].lower()
-    if ext != '.pdf':
+    if upload_ext(upload) != '.pdf':
         return jsonify({'error': 'Only .pdf files are supported here.'}), 400
 
     operation = (request.form.get('operation') or '').strip().lower()
@@ -73,7 +72,8 @@ def run_print():
     except RenderOptionsError as exc:
         return jsonify({'error': str(exc)}), 400
 
-    base = os.path.splitext(filename)[0] or 'document'
+    base = upload_base(upload)
+    filename = base + '.pdf'
     output_folder = current_app.config['OUTPUT_FOLDER']
 
     try:

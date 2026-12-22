@@ -12,12 +12,13 @@ import shutil
 import tempfile
 
 from flask import Blueprint, current_app, render_template, request, jsonify
-from werkzeug.utils import secure_filename
 
 from pdf_ops.security import protect_pdf, unlock_pdf
 from pdf_ops.watermark import apply_text_watermark
 from pdf_ops.stamp import apply_header_footer, apply_bates_numbers, format_bates
+from routes.pages import upload_base
 from utils.naming import result_name
+from utils.uploads import upload_ext
 from utils.render_opts import run_in_job
 from utils.validation import UploadValidationError, validate_upload
 from routes.errors import server_error
@@ -32,9 +33,8 @@ def security():
     return render_template('security.html')
 
 
-def _output_name(operation, original):
+def _output_name(operation, base):
     """An unguessable OUTPUT_FOLDER filename for a processed document."""
-    base = os.path.splitext(secure_filename(original) or 'document.pdf')[0] or 'document'
     suffix = {
         'watermark': 'watermarked',
         'protect': 'protected',
@@ -57,8 +57,7 @@ def run():
     if file is None or not file.filename:
         return jsonify({'error': 'No file provided'}), 400
 
-    filename = secure_filename(file.filename)
-    if os.path.splitext(filename)[1].lower() != '.pdf':
+    if upload_ext(file) != '.pdf':
         return jsonify({'error': 'Only .pdf files are supported'}), 400
 
     operation = request.form.get('operation', '')
@@ -66,7 +65,9 @@ def run():
         return jsonify({'error': f'Unknown operation {operation!r}'}), 400
 
     output_folder = current_app.config['OUTPUT_FOLDER']
-    output_name = _output_name(operation, file.filename)
+    base = upload_base(file)
+    filename = base + '.pdf'
+    output_name = _output_name(operation, base)
     form = request.form
 
     try:

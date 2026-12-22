@@ -11,14 +11,15 @@ import tempfile
 import zipfile
 
 from flask import Blueprint, current_app, render_template, request, jsonify
-from werkzeug.utils import secure_filename
 
 from pdf_ops.export import pdf_to_images, pdf_to_text, pdf_to_text_report
 from pdf_ops.ocr import installed_languages
 from pdf_ops.ocr import is_available as ocr_is_available
 from pdf_ops.ocr_langs import language_choices
 from utils.render_opts import from_form, run_in_job
+from routes.pages import upload_base
 from utils.naming import result_name
+from utils.uploads import upload_ext
 from pypdf import PdfReader
 from routes.errors import server_error
 
@@ -82,9 +83,7 @@ def run_export():
     if not upload or upload.filename == '':
         return jsonify({'error': 'No file selected.'}), 400
 
-    filename = secure_filename(upload.filename)
-    ext = os.path.splitext(filename)[1].lower()
-    if ext != '.pdf':
+    if upload_ext(upload) != '.pdf':
         return jsonify({'error': 'Only .pdf files are supported here.'}), 400
 
     operation = (request.form.get('operation') or '').strip().lower()
@@ -93,7 +92,8 @@ def run_export():
             'error': "Choose an operation: images or text."
         }), 400
 
-    base = os.path.splitext(filename)[0] or 'document'
+    base = upload_base(upload)
+    filename = base + '.pdf'
     output_folder = current_app.config['OUTPUT_FOLDER']
 
     try:
