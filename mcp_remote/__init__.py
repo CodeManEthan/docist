@@ -116,7 +116,10 @@ def init_app(app):
             'usable https origin with no path, and the sign-in needs it as its issuer. '
             'Every connector route answers 404 until it is fixed.', public_url.ENV)
     elif resource:
-        app.logger.info('Remote connector on, issuer %s, MCP endpoint %s.', issuer, resource)
+        # WARNING, as the other start notes are: neither the dev server nor
+        # gunicorn shows the app logger's INFO, and CONNECTOR.md has the
+        # operator check this line after turning the connector on.
+        app.logger.warning('Remote connector on, issuer %s, MCP endpoint %s.', issuer, resource)
 
 
 def enabled():
