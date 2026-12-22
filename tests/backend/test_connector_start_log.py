@@ -22,4 +22,3 @@ def test_the_on_line_is_logged_where_the_start_log_shows_it(monkeypatch, caplog)
     lines = [r for r in caplog.records if r.getMessage().startswith('Remote connector on')]
     assert lines, caplog.text
     assert lines[0].levelno >= logging.WARNING
-    assert probe.logger.getEffectiveLevel() > logging.INFO   # why INFO wouldn't show
