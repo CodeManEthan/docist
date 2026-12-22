@@ -119,6 +119,19 @@ def test_html_to_txt_clean(tmp_path, builders):
     assert "#" not in text
 
 
+def test_html_to_txt_keeps_table_cells_apart(tmp_path):
+    """A table written with no space between its cells, as minified and
+    exported HTML is, gives words apart, not "DayTask" and "LundiCompost"."""
+    src = tmp_path / "in.html"
+    src.write_text(
+        "<table><tr><th>Day</th><th>Task</th></tr>"
+        "<tr><td>Lundi</td><td>Compost</td></tr></table>", encoding="utf-8")
+    out = tmp_path / "out.txt"
+    docs.html_to_txt(str(src), str(out))
+    words = out.read_text(encoding="utf-8").split()
+    assert words == ["Day", "Task", "Lundi", "Compost"], words
+
+
 # --------------------------------------------------------------------------
 # DOCX -> HTML / Markdown / Text
 # --------------------------------------------------------------------------

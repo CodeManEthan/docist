@@ -153,6 +153,9 @@ def _new_html2text(*, ignore_links=False, ignore_emphasis=False,
 # emits for <h1>..<h6>; stripped for the plain-text targets.
 _HEADING_MARKER = re.compile(r'^\s{0,3}#{1,6}\s+', re.MULTILINE)
 
+# The start of a table cell (``<td>``, ``<th>``; not ``<thead>``).
+_CELL_START = re.compile(r'<t[dh](?=[\s>/])', re.IGNORECASE)
+
 
 def _html_to_plain_text(html):
     """Render HTML to genuinely marker-free plain text.
@@ -167,7 +170,9 @@ def _html_to_plain_text(html):
     conv.ul_item_mark = ''        # no "*"/"-" bullet markers
     conv.emphasis_mark = ''
     conv.strong_mark = ''
-    text = conv.handle(html)
+    # With the grid dropped html2text writes cells back to back, so a table
+    # with no space between its cells ran them together: a space before each.
+    text = conv.handle(_CELL_START.sub(lambda m: ' ' + m.group(0), html))
     return _HEADING_MARKER.sub('', text)
 
 
