@@ -34,7 +34,8 @@ Mode / channel policy per target codec
 * GIF          -- flattened to RGB (alpha onto white) then quantised with an
                   adaptive 256-colour palette.
 
-JPEG is written at quality 90.
+JPEG is written at quality 90. A source with an EXIF orientation tag (a phone
+photo stored on its side) is turned upright first, since no output keeps the tag.
 
 Animation / multi-frame policy
 ------------------------------
@@ -58,6 +59,7 @@ from PIL import Image, ImageOps
 from pdf_ops import limits
 
 from converters import logged_error, upload_name
+from converters.image_converter import upright
 
 from . import TransformError
 
@@ -100,6 +102,7 @@ def _open(input_path):
         # Its one frame is checked before it is decoded.
         limits.check_frame(img.width, img.height)
         img.load()  # force a real decode so truncated/corrupt data fails here
+        img = upright(img)  # a phone photo stored on its side
     except limits.LimitError:
         raise
     except Image.DecompressionBombError as exc:

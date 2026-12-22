@@ -109,6 +109,22 @@ def test_jpg_to_txt_recovers_text(tmp_path):
 
 
 @requires_tesseract
+def test_sideways_phone_photo_is_read_upright(tmp_path):
+    """A photo stored on its side with EXIF orientation 6 is read the way the
+    phone showed it; Tesseract alone can't read text lying on its side."""
+    text = "OcrUpright"
+    upright = _draw_text_image(text=text)
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    src = tmp_path / "in.jpg"
+    upright.transpose(Image.Transpose.ROTATE_90).save(
+        src, "JPEG", quality=95, exif=exif.tobytes())
+    out = tmp_path / "out.txt"
+    _run(".jpg", ".txt", src, out)
+    assert text in out.read_text(encoding="utf-8").replace(" ", "")
+
+
+@requires_tesseract
 def test_rgba_transparent_background_ocrs_after_flatten(tmp_path):
     """Transparent-background RGBA still recovers text once flattened to white."""
     text = "OcrAlphaFlat"

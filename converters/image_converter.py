@@ -1,14 +1,15 @@
 """Image converter plugin: turns raster images into PDF pages on the chosen paper.
 
 Handles common raster formats. Each image is normalised to RGB (transparency
-is composited onto a white background), then scaled to fit inside the printable
+is composited onto a white background) and turned the way its EXIF
+orientation tag says (a phone photo is often stored on its side), then scaled to fit inside the printable
 area of the page (Letter by default, with margins) without upscaling, and centred on a
 white page. Multi-frame images (e.g. animated GIFs, multi-page TIFFs) produce
 one PDF page per frame.
 """
 import io
 
-from PIL import Image, ImageSequence
+from PIL import Image, ImageOps, ImageSequence
 from pypdf import PdfReader, PdfWriter
 
 from converters import ConversionError, logged_error, upload_name
@@ -20,6 +21,26 @@ EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.tiff', '.tif']
 # Page geometry in pixels at the working resolution below.
 DPI = 150
 MARGIN = int(0.5 * DPI)     # 75 px margin on every side
+
+
+# EXIF tag 274: how a viewer turns the stored pixels to show the photo.
+_ORIENTATION = 0x0112
+
+
+def upright(frame):
+    """``frame`` turned the way its EXIF orientation tag says it is shown, or
+    ``frame`` itself when it has no such tag (or one that can't be read).
+
+    A phone saves a photo taken upright as landscape pixels plus a tag; every
+    viewer applies the tag, so a converter that ignores it gives the visitor
+    the photo on its side. The turned copy carries no orientation tag.
+    """
+    try:
+        if frame.getexif().get(_ORIENTATION, 1) in (0, 1):
+            return frame
+        return ImageOps.exif_transpose(frame)
+    except Exception:  # noqa: BLE001 - damaged EXIF: keep the pixels as stored
+        return frame
 
 
 def page_pixels(opts=None):
@@ -96,7 +117,7 @@ def convert(input_path, output_path, opts=None):
         page_w, page_h = page_pixels(opts)
         for frame in ImageSequence.Iterator(image):
             limits.check_frame(frame.width, frame.height)
-            page = _compose_page(frame, page_w, page_h)
+            page = _compose_page(upright(frame), page_w, page_h)
             buf = _page_pdf(page)
             del page
             writer.append(PdfReader(buf))

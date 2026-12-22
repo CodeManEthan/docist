@@ -280,3 +280,31 @@ def test_transform_count_is_full_cross_codec_matrix():
     # 10 extensions, 7 codecs of sizes 1,2,1,1,2,1,2 -> 16 same-codec pairs.
     # 10*10 - 16 = 84 registered cross-codec transforms.
     assert len(images.TRANSFORMS) == 84
+
+
+# --------------------------------------------------------------------------
+# Phone photos: the EXIF orientation tag
+# --------------------------------------------------------------------------
+def make_sideways_jpg(path):
+    """A JPEG stored 200 x 100, red on the left and blue on the right, with
+    EXIF orientation 6 (a phone held upright): it shows 100 x 200, red on top."""
+    img = Image.new("RGB", (200, 100), (0, 0, 255))
+    img.paste((255, 0, 0), (0, 0, 100, 100))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    img.save(path, "JPEG", quality=95, exif=exif.tobytes())
+    return path
+
+
+@pytest.mark.parametrize("dst_ext", [".png", ".webp", ".bmp", ".gif", ".tiff", ".heic"])
+def test_exif_orientation_is_applied(tmp_path, dst_ext):
+    """The output has no orientation tag, so the photo is turned the way the
+    phone showed it, not left lying on its side."""
+    src = make_sideways_jpg(tmp_path / "phone.jpg")
+    out = tmp_path / f"out{dst_ext}"
+    run(".jpg", dst_ext, src, out)
+    with Image.open(out) as result:
+        assert result.getexif().get(0x0112, 1) == 1
+        assert result.size == (100, 200)
+        top = result.convert("RGB").getpixel((50, 20))
+    assert top[0] > 200 and top[2] < 60, top

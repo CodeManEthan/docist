@@ -69,6 +69,7 @@ from PIL import Image, ImageOps, ImageSequence
 from pdf_ops import limits
 
 from converters import logged_error, upload_name
+from converters.image_converter import upright
 
 from . import TransformError
 # Import ONLY the stable read-only availability helpers. pdf_ops.ocr is being
@@ -169,7 +170,7 @@ def image_to_text(input_path, output_path, opts=None):
     texts = []
     for frame in ImageSequence.Iterator(img):
         limits.check_frame(frame.width, frame.height)
-        flat = _flatten_to_white(frame)
+        flat = _flatten_to_white(upright(frame))
         texts.append(_ocr_frame(flat, language, name))
         del flat
     if not texts:  # extremely defensive: a decoded image always has >=1 frame

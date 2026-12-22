@@ -208,3 +208,24 @@ def test_upload_svg_route(client, tmp_path):
     assert resp.status_code == 200, resp.get_data(as_text=True)
     payload = resp.get_json()
     assert payload["success"] is True
+
+
+def test_jpeg_exif_orientation_is_applied_on_the_page(tmp_path):
+    """A phone photo stored on its side with EXIF orientation 6 is put on the
+    page upright, the way the phone and every viewer show it."""
+    from PIL import Image, ImageOps
+
+    img = Image.new('RGB', (400, 200), (0, 0, 255))
+    img.paste((255, 0, 0), (0, 0, 200, 200))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    src = tmp_path / 'phone.jpg'
+    img.save(src, 'JPEG', quality=95, exif=exif.tobytes())
+    out = tmp_path / 'phone.pdf'
+    converters.get_converter('.jpg')(str(src), str(out))
+
+    page = PdfReader(str(out)).pages[0].images[0].image.convert('RGB')
+    left, top, right, bottom = ImageOps.invert(page).getbbox()
+    assert bottom - top > right - left, (left, top, right, bottom)
+    red = page.getpixel(((left + right) // 2, top + 10))
+    assert red[0] > 200 and red[2] < 60, red
