@@ -182,6 +182,30 @@ def test_xlsx_wide_table_does_not_error(tmp_path):
     assert "val5" in text
 
 
+@pytest.mark.parametrize("ncols", [40, 80])
+def test_very_wide_csv_keeps_every_column_on_the_page(tmp_path, ncols):
+    """Past about 29 columns the narrowest a column can be makes the table
+    wider than landscape paper, and the centred table lost its first and last
+    columns off both edges. Every column is on the page."""
+    src = tmp_path / "wide.csv"
+    src.write_text(",".join(f"h{i}" for i in range(ncols)) + "\n"
+                   + ",".join(f"v{i}" for i in range(ncols)) + "\n", encoding="utf-8")
+    out = tmp_path / "wide.pdf"
+    get_converter(".csv")(str(src), str(out))
+    seen = set()
+    for page in PdfReader(str(out)).pages:
+        width = float(page.mediabox.width)
+
+        def visit(text, cm, tm, _font, _size):
+            if text.strip():
+                x = tm[4] * cm[0] + cm[4]
+                assert 0 <= x and x + 10 <= width, (text, x, width)
+                seen.update(text.split())
+
+        page.extract_text(visitor_text=visit)
+    assert {f"v{i}" for i in range(ncols)} <= seen
+
+
 def test_corrupt_xlsx_raises(tmp_path):
     src = tmp_path / "broken.xlsx"
     src.write_bytes(b"this is definitely not a real xlsx zip payload")

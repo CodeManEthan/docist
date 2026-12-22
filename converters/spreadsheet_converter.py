@@ -9,7 +9,9 @@ Wide-table strategy
     to win back horizontal room. Column widths are then capped to a maximum
     and individual cells whose text is far too long are truncated with an
     ellipsis so nothing overflows the page. Very wide tables therefore stay
-    readable (if abbreviated) rather than spilling off the edge.
+    readable (if abbreviated) rather than spilling off the edge. A table with
+    more columns than fit side by side even at their narrowest is split into
+    bands of columns, each a table of its own, one below the other.
 
 Empty-file policy
     An empty CSV, or an XLSX whose sheets are all empty, produces a valid
@@ -196,18 +198,40 @@ def _column_widths(rows, usable_width):
     return [max(w * scale, 24) for w in natural]
 
 
-def _make_table(rows, usable_width, body_style, header_style):
-    """Build a styled platypus Table from string rows (row 0 = header)."""
-    col_widths = _column_widths(rows, usable_width)
+def _column_bands(col_widths, usable_width):
+    """Consecutive ``(start, stop)`` column ranges whose widths fit
+    ``usable_width`` side by side: one range, unless even the narrowest the
+    columns can be makes the table wider than the page."""
+    bands = []
+    start, width = 0, 0.0
+    for i, w in enumerate(col_widths):
+        if i > start and width + w > usable_width + 0.01:
+            bands.append((start, i))
+            start, width = i, 0.0
+        width += w
+    bands.append((start, len(col_widths)))
+    return bands
 
+
+def _make_tables(rows, usable_width, body_style, header_style):
+    """Styled platypus Tables from string rows (row 0 = header): one, or one
+    per band of columns (:func:`_column_bands`)."""
+    col_widths = _column_widths(rows, usable_width)
+    return [_make_table(rows, col_widths, start, stop, body_style, header_style)
+            for start, stop in _column_bands(col_widths, usable_width)]
+
+
+def _make_table(rows, col_widths, start, stop, body_style, header_style):
+    """Build a styled platypus Table from columns ``start`` to ``stop`` of
+    string rows (row 0 = header)."""
     data = []
     for i, row in enumerate(rows):
         style = header_style if i == 0 else body_style
         cells = [_wrap_cell(row[c] if c < len(row) else '', style)
-                 for c in range(len(col_widths))]
+                 for c in range(start, stop)]
         data.append(cells)
 
-    table = Table(data, colWidths=col_widths, repeatRows=1)
+    table = Table(data, colWidths=col_widths[start:stop], repeatRows=1)
     ts = [
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#3b5b8c')),
         ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
@@ -265,8 +289,9 @@ def _build_pdf(output_path, sections, opts=None, name='the spreadsheet'):
         if heading is not None:
             story.append(Paragraph(escape(str(heading)), heading_style))
             story.append(Spacer(1, 4))
-        story.append(_make_table(rows, usable_width, body_style, header_style))
-        story.append(Spacer(1, 12))
+        for table in _make_tables(rows, usable_width, body_style, header_style):
+            story.append(table)
+            story.append(Spacer(1, 12))
 
     if not story:
         story.append(Paragraph('This file is empty.', styles['Normal']))
