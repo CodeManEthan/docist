@@ -56,6 +56,18 @@ def test_an_unreadable_pdf_is_400(anonymous, path, fields, kind):
     assert response.get_json()["error"] != FIXED
 
 
+@pytest.mark.parametrize("kind", ["damaged", "encrypted"])
+def test_merge_with_an_unreadable_pdf_is_400_naming_it(anonymous, builders, tmp_path, kind):
+    good = builders.pdf(tmp_path / "good.pdf", pages=1).read_bytes()
+    content = DAMAGED if kind == "damaged" else _encrypted()
+    data = {"files[]": [(io.BytesIO(good), "good.pdf"),
+                        (io.BytesIO(content), "broken.pdf")]}
+    response = anonymous.post("/api/v1/merge", data=data,
+                              content_type="multipart/form-data")
+    assert response.status_code == 400, response.data
+    assert "broken.pdf" in response.get_json()["error"]
+
+
 @pytest.mark.parametrize("field", ["opacity", "font_size", "rotation"])
 def test_watermark_non_numeric_field_is_400_in_plain_words(anonymous, builders, tmp_path, field):
     pdf = builders.pdf(tmp_path / "doc.pdf", pages=1).read_bytes()

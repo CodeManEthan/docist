@@ -196,6 +196,18 @@ def _page_count(path):
         raise ValueError('Could not read the PDF file.')
 
 
+def _readable_pdf(path, shown):
+    """Refuse, naming the upload, a PDF that won't open (damaged, or locked
+    with a password); runs inside the request's job, before the merge."""
+    try:
+        len(PdfReader(path).pages)
+    except MemoryError:
+        raise
+    except Exception:
+        raise SourceError(f"Could not read '{shown}' as a PDF. It may be "
+                          'damaged or password-protected.') from None
+
+
 def _int_field(name, default, low, high, label):
     """A whole-number form field in [low, high]; ``default`` when blank."""
     raw = request.form.get(name)
@@ -371,9 +383,14 @@ def api_merge():
 
         base = os.path.splitext(first_filename)[0] or 'document'
         merged = os.path.join(tmpdir, 'merged.pdf')
+        def work():
+            for path, ext, _title, shown in items:
+                if ext == '.pdf':
+                    _readable_pdf(path, shown)
+            return convert_and_merge(items, options, render_opts, merged)
+
         try:
-            done = run_in_job(
-                lambda: convert_and_merge(items, options, render_opts, merged), tmpdir)
+            done = run_in_job(work, tmpdir)
         except (LimitError, SourceError, OptionsError) as exc:
             raise ApiError(str(exc))
         except Exception:
