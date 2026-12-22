@@ -308,3 +308,36 @@ def test_registry_targets_for_csv():
     targets = transforms.targets_for('.csv')
     for ext in ('.xlsx', '.json', '.html'):
         assert ext in targets
+
+
+def _dated_xlsx(path):
+    """A date cell (openpyxl reads it back as midnight) and a date-time."""
+    import datetime
+    wb = openpyxl.Workbook()
+    wb.active.append(["When", "Stamp"])
+    wb.active.append([datetime.date(2026, 1, 2), datetime.datetime(2026, 12, 1, 14, 30)])
+    wb.save(path)
+    return path
+
+
+@pytest.mark.parametrize("dst", [".csv", ".json"])
+def test_xlsx_date_cell_has_no_midnight_time(tmp_path, dst):
+    """A cell holding a date shows the date, as Excel does, not the date
+    with "00:00:00" after it; a date-time keeps its time."""
+    src = _dated_xlsx(tmp_path / "dates.xlsx")
+    out = tmp_path / f"out{dst}"
+    transforms.get_transform(".xlsx", dst)(str(src), str(out))
+    text = out.read_text(encoding="utf-8")
+    assert "2026-01-02" in text and "00:00:00" not in text, text
+    assert "2026-12-01 14:30:00" in text, text
+
+
+def test_xlsx_date_cell_has_no_midnight_time_in_pdf(tmp_path):
+    from pypdf import PdfReader
+    from converters import get_converter
+    src = _dated_xlsx(tmp_path / "dates.xlsx")
+    out = tmp_path / "out.pdf"
+    get_converter(".xlsx")(str(src), str(out))
+    text = PdfReader(str(out)).pages[0].extract_text()
+    assert "2026-01-02" in text and "00:00:00" not in text, text
+    assert "2026-12-01 14:30:00" in text, text

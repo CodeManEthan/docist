@@ -40,6 +40,7 @@ CSV reading (everywhere)
     right-padded with empty strings to a common width.
 """
 import csv
+import datetime
 import errno
 import html
 import io
@@ -101,6 +102,9 @@ def _stringify(value):
         return 'true' if value else 'false'
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
+    if isinstance(value, datetime.datetime) and value.time() == datetime.time():
+        # A date cell: openpyxl gives it as midnight, and Excel shows no time.
+        return value.date().isoformat()
     return str(value)
 
 

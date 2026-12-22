@@ -25,6 +25,7 @@ XLSX parsing
     as its own table preceded by a heading with the sheet name.
 """
 import csv
+import datetime
 import io
 
 from reportlab.lib import colors
@@ -150,6 +151,9 @@ def _stringify(value):
     """Turn a cell value into a display string."""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
+    if isinstance(value, datetime.datetime) and value.time() == datetime.time():
+        # A date cell: openpyxl gives it as midnight, and Excel shows no time.
+        return value.date().isoformat()
     return str(value)
 
 
