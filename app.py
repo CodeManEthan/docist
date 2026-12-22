@@ -546,6 +546,10 @@ def _limit_refused(exc):
     return jsonify({'error': str(exc)}), 400
 
 
+app.register_error_handler(404, errors.client_error)
+app.register_error_handler(405, errors.client_error)
+
+
 @app.errorhandler(InternalServerError)
 def _server_error(exc):
     """Every 500: an exception no route caught (Flask has already logged it,
