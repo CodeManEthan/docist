@@ -5,13 +5,15 @@ page, then pypdf merges the stamp onto the page. The stamp is drawn with a
 reduced fill alpha so the underlying content stays legible.
 """
 import io
+import math
 import re
 
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.colors import HexColor
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 
-from pdf_ops.stamp import merge_upright, shown_size
+from pdf_ops.stamp import fitted_size, merge_upright, parse_font_size, shown_size
 
 # Positions that draw the text centred horizontally with no rotation.
 _FLAT_POSITIONS = ('header', 'footer')
@@ -43,6 +45,20 @@ def _make_stamp(width, height, text, position, opacity, font_size, rotation, col
     """Build a single-page stamp PDF of the given size and return a PdfReader."""
     packet = io.BytesIO()
     can = canvas.Canvas(packet, pagesize=(width, height))
+    # Long text is made smaller to stay on the page: header and footer
+    # within 20 pt of each side, the turned centre text within 90% of the
+    # page both ways.
+    if position in _FLAT_POSITIONS:
+        font_size = fitted_size(text, 'Helvetica-Bold', font_size, width - 40)
+    else:
+        cos = abs(math.cos(math.radians(rotation)))
+        sin = abs(math.sin(math.radians(rotation)))
+        text_w = stringWidth(text, 'Helvetica-Bold', font_size)
+        fit = min(
+            0.9 * width / (text_w * cos + font_size * sin),
+            0.9 * height / (text_w * sin + font_size * cos),
+        )
+        font_size *= min(fit, 1.0)
     can.setFont('Helvetica-Bold', font_size)
     can.setFillColor(HexColor(color))
     can.setFillAlpha(opacity)
@@ -77,8 +93,13 @@ def apply_text_watermark(input_path, output_path, text, position='center',
     string. Invalid inputs raise ``ValueError``.
     """
     opacity = _validate(text, position, opacity, color)
-    font_size = float(font_size)
-    rotation = float(rotation)
+    font_size = parse_font_size(font_size)
+    try:
+        rotation = float(rotation)
+    except (TypeError, ValueError):
+        raise ValueError('Rotation must be a number of degrees') from None
+    if not math.isfinite(rotation):
+        raise ValueError('Rotation must be a number of degrees')
 
     reader = PdfReader(input_path)
     writer = PdfWriter()

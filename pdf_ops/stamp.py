@@ -14,11 +14,37 @@ import re
 
 from pypdf import PdfReader, PdfWriter, Transformation
 from reportlab.lib.colors import HexColor
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 
 _HEX_RE = re.compile(r'^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$')
 
 BATES_POSITIONS = ('bottom-right', 'bottom-left', 'top-right', 'top-left')
+
+
+MAX_FONT_SIZE = 1000
+
+
+def parse_font_size(raw):
+    """A stamp's font size from a form value; ``ValueError`` unless it is a
+    number from 1 to :data:`MAX_FONT_SIZE`."""
+    message = f'Font size must be a number from 1 to {MAX_FONT_SIZE}'
+    try:
+        size = float(raw)
+    except (TypeError, ValueError):
+        raise ValueError(message) from None
+    if not 1 <= size <= MAX_FONT_SIZE:
+        raise ValueError(message)
+    return size
+
+
+def fitted_size(text, font, size, room):
+    """``size``, made smaller when needed so ``text`` is at most ``room``
+    points wide, so long text stays on the page instead of running off it."""
+    width = stringWidth(text, font, size)
+    if width > room > 0:
+        return size * room / width
+    return size
 
 
 def shown_size(page):
@@ -79,6 +105,8 @@ def _make_headerfooter_stamp(width, height, slots, page_number, page_count,
         if not text:
             return
         rendered = _substitute(text, page_number, page_count)
+        can.setFont('Helvetica', fitted_size(rendered, 'Helvetica', font_size,
+                                             width - 2 * margin))
         if x_kind == 'left':
             can.drawString(margin, y, rendered)
         elif x_kind == 'center':
@@ -127,7 +155,7 @@ def apply_header_footer(input_path, output_path, header_left='',
         raise ValueError('At least one header/footer slot must be non-empty')
 
     _validate_color(color)
-    font_size = float(font_size)
+    font_size = parse_font_size(font_size)
     margin = float(margin)
 
     reader = PdfReader(input_path)
@@ -155,7 +183,8 @@ def _make_bates_stamp(width, height, text, position, font_size, color, margin):
     """Build a single stamp page with a Bates number in one corner."""
     packet = io.BytesIO()
     can = canvas.Canvas(packet, pagesize=(width, height))
-    can.setFont('Helvetica', font_size)
+    can.setFont('Helvetica', fitted_size(text, 'Helvetica', font_size,
+                                         width - 2 * margin))
     can.setFillColor(HexColor(color))
 
     top_y = height - margin
@@ -218,7 +247,7 @@ def apply_bates_numbers(input_path, output_path, prefix='', start=1, digits=6,
     _validate_color(color)
 
     prefix = '' if prefix is None else str(prefix)
-    font_size = float(font_size)
+    font_size = parse_font_size(font_size)
     margin = float(margin)
 
     reader = PdfReader(input_path)

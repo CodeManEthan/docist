@@ -375,3 +375,60 @@ def test_watermark_header_goes_at_the_top_of_a_rotated_page(tmp_path):
     apply_text_watermark(str(src), str(out), "WMQ", position="header", font_size=20)
     left, bottom, right, top = _char_box(out, "WMQ")
     assert left > 540
+
+
+# --------------------------------------------------------------------------
+# Long text is shrunk to fit the page; font sizes are checked
+# --------------------------------------------------------------------------
+LONG = "LONGQ " + "a very long line of stamp text " * 6
+
+
+def _text_span(pdf_path, marker):
+    """(left of the marker's first char, right of the page's last char)."""
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(str(pdf_path))
+    try:
+        text = doc[0].get_textpage()
+        found = text.get_text_range().find(marker)
+        assert found >= 0, marker
+        last = text.count_chars() - 1
+        return text.get_charbox(found)[0], text.get_charbox(last)[2]
+    finally:
+        doc.close()
+
+
+@pytest.mark.parametrize("position", ["header", "footer", "center"])
+def test_long_watermark_fits_the_page(tmp_path, position):
+    from pdf_ops.watermark import apply_text_watermark
+    src = build_pdf(tmp_path / "src.pdf", pages=1, marker="")
+    out = tmp_path / "out.pdf"
+    apply_text_watermark(str(src), str(out), LONG, position=position,
+                         font_size=72, rotation=0)
+    left, right = _text_span(out, "LONGQ")
+    assert left >= 0 and right <= 612
+
+
+def test_long_header_fits_the_page(tmp_path):
+    src = build_pdf(tmp_path / "src.pdf", pages=1, marker="")
+    out = tmp_path / "out.pdf"
+    apply_header_footer(str(src), str(out), header_center=LONG, font_size=12)
+    left, right = _text_span(out, "LONGQ")
+    assert left >= 36 - 1 and right <= 612 - 36 + 1
+
+
+@pytest.mark.parametrize("bad", ["0", "-4", "abc", ""])
+def test_watermark_font_size_is_checked(tmp_path, bad):
+    from pdf_ops.watermark import apply_text_watermark
+    src = build_pdf(tmp_path / "src.pdf", pages=1)
+    with pytest.raises(ValueError, match="Font size"):
+        apply_text_watermark(str(src), str(tmp_path / "o.pdf"), "X", font_size=bad)
+
+
+@pytest.mark.parametrize("bad", ["0", "abc"])
+def test_stamp_font_size_is_checked(tmp_path, bad):
+    src = build_pdf(tmp_path / "src.pdf", pages=1)
+    with pytest.raises(ValueError, match="Font size"):
+        apply_header_footer(str(src), str(tmp_path / "o.pdf"), header_left="X",
+                            font_size=bad)
+    with pytest.raises(ValueError, match="Font size"):
+        apply_bates_numbers(str(src), str(tmp_path / "o.pdf"), font_size=bad)
