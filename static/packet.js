@@ -186,6 +186,13 @@ function buildReadiness(state, opsLeft) {
     return { ok: true, reason: '' };
 }
 
+// Is the last build's Download still for the packet on screen? Only while
+// the arrangement is the one that was built: a change after the build hides
+// it, and an undo back to the built arrangement shows it again.
+function resultShown(result, packet) {
+    return !!result && result.packet === packet;
+}
+
 async function postBuild(fetchFn, state, holder) {
     const response = await fetchFn(BUILD_URL, {
         method: 'POST',
@@ -1873,6 +1880,7 @@ function initPacket() {
     }
 
     function render() {
+        $('#pkResult').hidden = !resultShown(ui.result, S.packet);
         const active = document.activeElement;
         const keepFocus = ui.focusKey || (active && list.contains(active) && active.dataset.fkey) || null;
         // A section name being typed survives a render (a stage finishing).
@@ -3409,6 +3417,7 @@ function initPacket() {
         ui.result = null;
         $('#pkResult').hidden = true;
         delete buildMsg.dataset.sticky;
+        const sent = S.packet;
         buildMsg.textContent = 'Building your packet…';
         buildMsg.className = 'pk-build-msg';
         render();
@@ -3436,7 +3445,8 @@ function initPacket() {
             link.href = '/download?filename=' + encodeURIComponent(b.filename);
             link.setAttribute('download', resultName(S.packet));
             $('#pkResultText').textContent = 'Your packet is ready: ' + plural(b.pages, 'page') + '.';
-            $('#pkResult').hidden = false;
+            ui.result = { packet: sent, filename: b.filename };
+            $('#pkResult').hidden = !resultShown(ui.result, S.packet);
             buildMsg.textContent = '';
             render();
             link.focus();
@@ -3466,6 +3476,7 @@ function initPacket() {
         render();
     });
     $('#pkKeepEditing').addEventListener('click', () => {
+        ui.result = null;
         $('#pkResult').hidden = true;
         delete buildMsg.dataset.sticky;
         render();
@@ -3717,6 +3728,7 @@ if (typeof module !== 'undefined' && module.exports) {
         postHold,
         buildStages,
         buildReadiness,
+        resultShown,
         postBuild,
         stageWithRelief,
         createStageQueue,
