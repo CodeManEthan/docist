@@ -331,3 +331,26 @@ def test_no_other_alias_pair_is_offered():
     aliases = [(s, d) for s in images.FORMATS for d in transforms.targets_for(s)
                if d in images.FORMATS and images._CODEC[s] == images._CODEC[d]]
     assert aliases == [(".jpeg", ".jpg")]
+
+
+# --------------------------------------------------------------------------
+# 16-bit greyscale (scanners, microscopes): Pillow's own conversion clips
+# every value over 255, so the image came out white
+# --------------------------------------------------------------------------
+def make_16bit_grey_png(path):
+    """A 16-bit grey PNG: a quarter grey on the left, three quarters on the right."""
+    img = Image.new("I;16", (200, 100), 16384)
+    img.paste(Image.new("I;16", (100, 100), 49152), (100, 0))
+    img.save(path)
+    return path
+
+
+@pytest.mark.parametrize("dst_ext", [".jpg", ".webp", ".bmp", ".gif", ".tiff"])
+def test_16bit_grey_keeps_its_greys(tmp_path, dst_ext):
+    src = make_16bit_grey_png(tmp_path / "deep.png")
+    out = tmp_path / f"out{dst_ext}"
+    run(".png", dst_ext, src, out)
+    with Image.open(out) as result:
+        rgb = result.convert("RGB")
+        left, right = rgb.getpixel((50, 50))[0], rgb.getpixel((150, 50))[0]
+    assert abs(left - 64) <= 3 and abs(right - 192) <= 3, (left, right)

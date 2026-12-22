@@ -60,7 +60,7 @@ from PIL import Image, ImageOps
 from pdf_ops import limits
 
 from converters import logged_error, upload_name
-from converters.image_converter import upright
+from converters.image_converter import eight_bit, upright
 
 from . import TransformError
 
@@ -103,7 +103,7 @@ def _open(input_path):
         # Its one frame is checked before it is decoded.
         limits.check_frame(img.width, img.height)
         img.load()  # force a real decode so truncated/corrupt data fails here
-        img = upright(img)  # a phone photo stored on its side
+        img = eight_bit(upright(img))  # a phone photo on its side; 16-bit grey
     except limits.LimitError:
         raise
     except Image.DecompressionBombError as exc:

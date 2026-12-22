@@ -43,6 +43,19 @@ def upright(frame):
         return frame
 
 
+# 16-bit grey (and 32-bit integer) modes, which Pillow's own conversion to
+# RGB or L clips at 255: every value above it comes out white.
+_DEEP_GREY = {'I;16', 'I;16L', 'I;16B', 'I;16N', 'I'}
+
+
+def eight_bit(frame):
+    """``frame`` as 8-bit grey when it is 16-bit grey, scaled rather than
+    clipped, or ``frame`` itself. A 16-bit scan was otherwise a white page."""
+    if frame.mode not in _DEEP_GREY:
+        return frame
+    return frame.convert('I').point(lambda v: v * (1 / 256)).convert('L')
+
+
 def page_pixels(opts=None):
     """Page ``(width, height)`` in pixels at DPI: 1275 x 1650 for Letter."""
     w_pt, h_pt = paper_size(opts)
@@ -117,7 +130,7 @@ def convert(input_path, output_path, opts=None):
         page_w, page_h = page_pixels(opts)
         for frame in ImageSequence.Iterator(image):
             limits.check_frame(frame.width, frame.height)
-            page = _compose_page(upright(frame), page_w, page_h)
+            page = _compose_page(eight_bit(upright(frame)), page_w, page_h)
             buf = _page_pdf(page)
             del page
             writer.append(PdfReader(buf))

@@ -229,3 +229,20 @@ def test_jpeg_exif_orientation_is_applied_on_the_page(tmp_path):
     assert bottom - top > right - left, (left, top, right, bottom)
     red = page.getpixel(((left + right) // 2, top + 10))
     assert red[0] > 200 and red[2] < 60, red
+
+
+def test_16bit_grey_png_is_not_a_white_page(tmp_path):
+    """Pillow clips 16-bit grey to white when it converts it to RGB."""
+    from PIL import Image
+
+    img = Image.new('I;16', (200, 100), 16384)
+    img.paste(Image.new('I;16', (100, 100), 49152), (100, 0))
+    src = tmp_path / 'deep.png'
+    img.save(src)
+    out = tmp_path / 'deep.pdf'
+    converters.get_converter('.png')(str(src), str(out))
+    page = PdfReader(str(out)).pages[0].images[0].image.convert('RGB')
+    w, h = page.size
+    left = page.getpixel((w // 2 - 50, h // 2))[0]
+    right = page.getpixel((w // 2 + 50, h // 2))[0]
+    assert abs(left - 64) <= 6 and abs(right - 192) <= 6, (left, right)
