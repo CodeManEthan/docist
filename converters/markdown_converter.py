@@ -9,6 +9,7 @@ from xhtml2pdf import pisa
 
 from . import ConversionError, logged_error, upload_name
 from .options import paper_css
+from .html_converter import pre_columns, wrap_pre
 from .safe_links import link_callback
 
 
@@ -162,6 +163,9 @@ def convert(input_path, output_path, opts=None):
             "plain-text Markdown file.", exc
         ) from exc
 
+    # pisa ignores the pre-wrap below, so break long code lines itself: the
+    # 9.5 pt code font, the 0.9 in side margins and the block's padding.
+    body_html = wrap_pre(body_html, pre_columns(opts, 9.5, 0.9 * 72, padding_pt=24))
     document = _HTML_TEMPLATE.format(css=_page_css(opts), body=body_html)
 
     try:

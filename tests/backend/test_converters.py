@@ -44,6 +44,40 @@ def test_markdown_produces_valid_pdf(tmp_path, builders):
     assert builders.MD_TABLE_CELL in text
 
 
+def _right_edges(pdf_path):
+    """``(page width, [right edge of each Courier run])`` of page 1, in points."""
+    page = _read(pdf_path).pages[0]
+    edges = []
+
+    def visit(text, cm, tm, font, size):
+        if text.strip() and font and 'Courier' in str(font.get('/BaseFont', '')):
+            scale = tm[0] * cm[0]
+            edges.append(tm[4] * cm[0] + cm[4] + len(text.rstrip()) * 0.6 * size * scale)
+
+    page.extract_text(visitor_text=visit)
+    return float(page.mediabox.width), edges
+
+
+@pytest.mark.parametrize("ext, wrap", [
+    (".md", "```\n{}\n```\n"),
+    (".html", "<html><body><pre>{}</pre></body></html>"),
+])
+def test_long_code_line_wraps_inside_the_page(tmp_path, ext, wrap):
+    """A code line wider than the page is broken onto more lines, not cut
+    off at the edge of the paper: pisa has no ``white-space: pre-wrap``."""
+    words = [f"w{i:03d}" for i in range(60)]
+    src = tmp_path / f"code{ext}"
+    src.write_text("intro\n\n" * (ext == ".md") + wrap.format(" ".join(words)),
+                   encoding="utf-8")
+    out = tmp_path / "code.pdf"
+    get_converter(ext)(str(src), str(out))
+    width, edges = _right_edges(out)
+    assert edges and max(edges) <= width - 18, (max(edges), width)
+    text = _all_text(out).replace("\n", " ")
+    for word in words:
+        assert word in text
+
+
 def test_text_produces_valid_pdf_and_spans_pages(tmp_path, builders):
     src = builders.text_rich(tmp_path / "doc.txt")
     out = tmp_path / "doc.pdf"

@@ -11,12 +11,17 @@ chosen paper to pisa's own default CSS, with the same margin Markdown and
 Word get (pisa's own is none, which puts text at the edge of the paper). The
 rule is added only when the document has no size, because pisa keeps the first page template it sees, so
 a default rule beside a document ``@page`` would override the document.
+
+pisa never wraps a ``<pre>`` line (it has no ``white-space: pre-wrap``), so a
+long code line ran off the paper. :func:`wrap_pre` breaks those lines where
+the page ends; on the chosen paper it assumes a 10 pt monospace font, the
+largest a page's code usually has.
 """
 import os
 import re
 
 from . import ConversionError, logged_error, upload_name
-from .options import paper_css
+from .options import paper_css, paper_size
 from .safe_links import link_callback
 
 EXTENSIONS = ['.html', '.htm']
@@ -134,6 +139,41 @@ def document_sets_page_size(source):
     return False
 
 
+# Page margin and the code font the chosen paper's ``<pre>`` breaks assume.
+_SIDE_MARGIN_PT = 0.9 * 72
+_PRE_FONT_PT = 10.0
+_PRE_RE = re.compile(r'(<pre\b[^>]*>)(.*?)(</pre\s*>)', re.IGNORECASE | re.DOTALL)
+# A tag, an entity, a newline or one character: what a <pre> holds.
+_PRE_TOKEN_RE = re.compile(r'<[^>]*>|&#?\w+;|\n|.', re.DOTALL)
+
+
+def pre_columns(opts, font_pt, side_margin_pt, padding_pt=0.0):
+    """How many monospace characters of ``font_pt`` fit across the chosen
+    paper inside its side margins and the block's own padding."""
+    width = paper_size(opts)[0] - 2 * side_margin_pt - padding_pt
+    return max(20, int(width / (0.6 * font_pt)))
+
+
+def wrap_pre(html, columns):
+    """``html`` with every ``<pre>`` line longer than ``columns`` characters
+    broken onto more lines. Tags inside the block don't count; an entity
+    counts as the one character it stands for."""
+    def wrap_block(match):
+        out = []
+        col = 0
+        for token in _PRE_TOKEN_RE.findall(match.group(2)):
+            if token == '\n':
+                col = 0
+            elif len(token) == 1 or not token.startswith('<'):
+                if col >= columns:
+                    out.append('\n')
+                    col = 0
+                col += 1
+            out.append(token)
+        return match.group(1) + ''.join(out) + match.group(3)
+    return _PRE_RE.sub(wrap_block, html)
+
+
 def _default_css(source, opts):
     """pisa's default CSS plus the paper rule, or ``None`` to leave pisa's own.
 
@@ -163,11 +203,16 @@ def convert(input_path, output_path, opts=None):
             ConversionError, f"Could not read '{name}'. Try uploading it again.", exc
         ) from exc
 
+    default_css = _default_css(source, opts)
+    if default_css is not None:
+        # On the chosen paper the width is known; a page of its own size isn't.
+        source = wrap_pre(source, pre_columns(opts, _PRE_FONT_PT, _SIDE_MARGIN_PT))
+
     try:
         with open(output_path, 'wb') as out:
             result = pisa.CreatePDF(
                 src=source, dest=out, encoding='utf-8', link_callback=link_callback,
-                default_css=_default_css(source, opts),
+                default_css=default_css,
             )
     except Exception as exc:  # noqa: BLE001 - surface any pisa failure
         raise logged_error(
